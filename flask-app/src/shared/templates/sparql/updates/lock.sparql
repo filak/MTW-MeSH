@@ -1,0 +1,26 @@
+## Update mesht: attribute
+## params: Descriptor URI + (un)lock
+
+{% include "sparql/_namespaces.sparql" %}
+
+{% if predicate == 'lock' %}
+
+  DELETE {
+      {{ uri|sparql_resource }} mesht:lockedBy ?o
+      } WHERE {
+      {{ uri|sparql_resource }} mesht:lockedBy ?o
+      };
+
+  INSERT DATA {
+      {{ uri|sparql_resource }} mesht:lockedBy {{ value|sparql_literal }}
+      };
+
+{% else %}
+
+  DELETE {
+      {{ uri|sparql_resource }} mesht:lockedBy ?o
+      } WHERE {
+      {{ uri|sparql_resource }} mesht:lockedBy ?o
+      };
+
+{% endif %}

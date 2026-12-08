@@ -1,0 +1,14 @@
+## Insert mesht:identifier
+## params: Custom Concept URI + value
+
+{% include "sparql/_namespaces.sparql" %}
+
+{% if predicate != '' %}
+
+  INSERT DATA {
+      {{ uri|sparql_resource }}
+          mesht:identifier
+              {{ value|sparql_literal }}
+      };
+
+{% endif %}

@@ -1,0 +1,305 @@
+## Update mesht: attribute
+## params: concept_list, term_list
+
+{% include "sparql/_namespaces.sparql" %}
+
+{% for con in concept_list %}
+
+   {% if con['operation'] == 'delete_terms' %}
+
+    ### DELETE ALL CONCEPT TERMS ###
+
+    DELETE {?term ?p ?o}
+    WHERE {
+        {{ con['concept']|sparql_resource }} ?pt ?term .
+        ?term ?p ?o .
+        FILTER (?pt IN (mesht:preferredTerm,mesht:term))
+        };
+
+   {% endif %}
+
+   {% if con['operation'] == 'delete' %}
+
+   ### DELETE CONCEPT ###
+
+    INSERT {
+        ?term mesht:active "false"^^xsd:boolean
+            }
+            WHERE {
+                {{ con['concept']|sparql_resource }} mesht:preferredTerm ?term
+        };
+
+    INSERT {
+        ?term mesht:active "false"^^xsd:boolean
+            }
+            WHERE {
+                {{ con['concept']|sparql_resource }} mesht:term ?term
+        };
+
+    INSERT DATA {
+        {{ con['concept']|sparql_resource }}
+            mesht:active "false"^^xsd:boolean
+        };
+
+    INSERT DATA {
+        {{ con['concept']|sparql_resource }}
+            mesht:dateDeleted
+                {{ tdate|sparql_literal }}^^xsd:date
+        };
+
+   {% endif %}
+
+   {% if con['operation'] == 'restore' %}
+
+   ### RESTORE DELETED CONCEPT ###
+
+    DELETE {
+        ?term mesht:active ?a
+            }
+            WHERE {
+                {{ con['concept']|sparql_resource }} mesht:preferredTerm ?term .
+                ?term mesht:active ?a
+        };
+
+    DELETE {
+        ?term mesht:active ?a
+            }
+            WHERE {
+                {{ con['concept']|sparql_resource }} mesht:term ?term .
+                ?term mesht:active ?a
+        };
+
+    DELETE WHERE {
+        {{ con['concept']|sparql_resource }} mesht:active ?a
+        };
+
+    DELETE WHERE {
+        {{ con['concept']|sparql_resource }} mesht:dateDeleted ?date
+        };
+
+   {% endif %}
+
+   {% if con['operation'] == 'purge' %}
+
+   ### PURGE CONCEPT AND ALL TERMS ###
+
+    DELETE {?term ?p ?o}
+    WHERE {
+        {{ con['concept']|sparql_resource }} ?pt ?term .
+        ?term ?p ?o .
+        FILTER (?pt IN (mesht:preferredTerm,mesht:term))
+        };
+
+    DELETE WHERE {
+          {{ con['concept']|sparql_resource }} ?p ?o
+        };
+
+    DELETE WHERE {
+          ?s ?p {{ con['concept']|sparql_resource }}
+        };
+
+   {% endif %}
+
+   {% if con['operation'] == 'insert' %}
+
+   ### INSERT CONCEPT ###
+
+      INSERT DATA {
+          mesh:{{ con['dui']|sparql_mesh_id }}
+             mesht:concept
+               {{ con['concept']|sparql_resource }}
+          };
+
+      INSERT DATA {
+          {{ con['pref_concept']|sparql_resource }}
+             {{ con['rel']|sparql_predicate('concept') }}
+               {{ con['concept']|sparql_resource }}
+          };
+
+      {% if con['cnote'] %}
+
+      INSERT DATA {
+          {{ con['concept']|sparql_resource }}
+             mesht:translatorsNote
+               {{ con['cnote']|sparql_literal('en') }}
+          };
+
+      {% endif %}
+
+   {% endif %}
+
+   {% if con['operation'] == 'upsert' %}
+
+   ### UPSERT CONCEPT ###
+
+      DELETE {
+            ?s ?p {{ con['concept']|sparql_resource }}
+            } WHERE {
+            ?s ?p {{ con['concept']|sparql_resource }} .
+            FILTER(?p IN(mesht:narrowerConcept,mesht:broaderConcept,mesht:relatedConcept))
+          };
+
+      DELETE WHERE {
+            {{ con['concept']|sparql_resource }} mesht:translatorsNote ?o
+          };
+
+      INSERT DATA {
+          {{ con['pref_concept']|sparql_resource }}
+             {{ con['rel']|sparql_predicate('concept') }}
+               {{ con['concept']|sparql_resource }}
+          };
+
+      {% if con['cnote'] %}
+
+      INSERT DATA {
+          {{ con['concept']|sparql_resource }}
+             mesht:translatorsNote
+               {{ con['cnote']|sparql_literal('en') }}
+          };
+
+      {% endif %}
+
+      {% if con['cpid'] %}
+
+      INSERT DATA {
+          {{ term['turi']|sparql_resource }}
+              mesht:identifier
+                  {{ con['cpid']|sparql_literal }}
+          };
+
+      {% endif %}
+
+   {% endif %}
+
+   ### DELETE NOTRX ATTR ###
+
+    DELETE WHERE {
+        {{ con['concept']|sparql_resource }} mesht:notTranslatable ?o
+        };
+
+   {% if con['notrx'] == 'notrx' %}
+
+   ### ADD NOTRX ATTR ###
+
+    INSERT DATA {
+        {{ con['concept']|sparql_resource }} mesht:notTranslatable "true"^^xsd:boolean
+        };
+
+    DELETE {
+        {{ con['concept']|sparql_resource }} ?p ?term
+        }
+    WHERE {
+        {{ con['concept']|sparql_resource }} ?p ?term
+        FILTER (?p IN (mesht:preferredTerm,mesht:term))
+        };
+
+   {% endif %}
+
+{% endfor %}
+
+{% for term in term_list %}
+
+   {% if term['operation'] == 'delete' %}
+
+   ### DELETE TERM ###
+
+    DELETE WHERE {
+          {{ term['concept']|sparql_resource }} ?p {{ term['turi']|sparql_resource }}
+        };
+
+    DELETE WHERE {
+          {{ term['turi']|sparql_resource }} ?p ?o
+        };
+
+   {% endif %}
+
+   {% if term['operation'] == 'insert' %}
+
+   ### INSERT TERM ###
+
+    INSERT DATA {
+        {{ term['concept']|sparql_resource }}
+            {{ term['rel']|sparql_predicate('term') }}
+                {{ term['turi']|sparql_resource }}
+        };
+
+    INSERT DATA {
+        {{ term['turi']|sparql_resource }}
+            mesht:prefLabel
+                {{ term['prefLabel']|sparql_literal(lang) }}
+        };
+
+    INSERT DATA {
+        {{ term['turi']|sparql_resource }}
+            mesht:dateCreated
+                {{ tdate|sparql_literal }}^^xsd:date
+        };
+
+      {% if term['lexicalTag'] %}
+
+    INSERT DATA {
+        {{ term['turi']|sparql_resource }}
+            mesht:lexicalTag
+                {{ term['lexicalTag']|sparql_literal }}
+        };
+
+      {% endif %}
+
+   {% endif %}
+
+   {% if term['operation'] == 'upsert' %}
+
+   ### UPSERT TERM ###
+
+    DELETE WHERE {
+          {{ term['concept']|sparql_resource }} ?p {{ term['turi']|sparql_resource }}
+        };
+
+    DELETE {
+          {{ term['turi']|sparql_resource }} ?p ?o
+          } WHERE {
+          {{ term['turi']|sparql_resource }} ?p ?o .
+          FILTER(?p NOT IN(mesht:dateCreated))
+        };
+
+    INSERT DATA {
+        {{ term['turi']|sparql_resource }}
+            mesht:dateUpdated
+                {{ tdate|sparql_literal }}^^xsd:date
+        };
+
+    INSERT DATA {
+        {{ term['concept']|sparql_resource }}
+            {{ term['rel']|sparql_predicate('term') }}
+                {{ term['turi']|sparql_resource }}
+        };
+
+    INSERT DATA {
+        {{ term['turi']|sparql_resource }}
+            mesht:prefLabel
+                {{ term['prefLabel']|sparql_literal(lang) }}
+        };
+
+      {% if term['lexicalTag'] %}
+
+      INSERT DATA {
+          {{ term['turi']|sparql_resource }}
+              mesht:lexicalTag
+                  {{ term['lexicalTag']|sparql_literal }}
+          };
+
+      {% endif %}
+
+      {% if term['tpid'] %}
+
+      INSERT DATA {
+          {{ term['turi']|sparql_resource }}
+              mesht:identifier
+                  {{ term['tpid']|sparql_literal }}
+          };
+
+      {% endif %}
+
+   {% endif %}
+
+{% endfor %}

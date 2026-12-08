@@ -1,6 +1,8 @@
 @echo off
 setlocal
 echo.
+echo No need to run as Admin ...
+echo.
 set python=venv\Scripts\pyinstaller.exe
 
 echo.
@@ -23,9 +25,12 @@ if errorlevel 1 set testRun=1
 if errorlevel 2 set testRun=0
 
 echo.
-echo Build using pyinstaller : %python%
+echo Building using pyinstaller : %python%
 
-set srcDir=application
+set resDir=instance\resources
+set srcDir=src\application
+set sharedTemplates=src\shared\templates
+set codeDir=src\
 set targetDir=dist
 set subdir=
 set logFile=!build_dist_pyinstaller.rep
@@ -36,19 +41,21 @@ RMDIR %targetDir%\static /S /Q
 RMDIR %targetDir%\templates /S /Q
 
 echo.
-echo Copying files from: static, templates ...
+echo Copying files from: static, templates, resources ...
 xcopy %srcDir%\static %targetDir%\static /I /E /Q /Y
 xcopy %srcDir%\templates %targetDir%\templates /I /E /Q /Y
+xcopy %sharedTemplates% %targetDir%\templates /I /E /Q /Y
+xcopy %resDir% %targetDir%\instance\resources /I /E /Q /Y
 
 echo. > %logFile%
 
 set fileHandle=mtw-server
-set extras=--add-data %srcDir%/pyuca/*.txt;pyuca
+set extras=--add-data %resDir%/pyuca/*.txt;pyuca
 set subdir=
 call:buildFiles
 
 set fileHandle=mtw-worker
-set extras=--add-data %srcDir%/pyuca/*.txt;pyuca
+set extras=--add-data %resDir%/pyuca/*.txt;pyuca
 set subdir=
 call:buildFiles
 
@@ -100,12 +107,12 @@ title Finished building!
 goto:eof
 
 :buildFiles
-set srcFile=%subdir%%fileHandle%.py
+set srcFile=%codeDir%%subdir%%fileHandle%.py
 echo.
 echo Building %srcFile%
 title Building %srcFile%
 
-CALL %python% --log-level ERROR --onefile %extras% --distpath %targetDir%\%subdir% %srcFile% %buildClean% >> %logFile% 2>&1
+CALL %python% %buildClean% --log-level ERROR --onefile %extras% --distpath %targetDir%\%subdir% %srcFile% >> %logFile% 2>&1
 
 if %testRun%==1 call:runTestHelp
 goto:eof
@@ -121,4 +128,3 @@ echo.
 goto:eof
 
 endlocal
-

@@ -1,0 +1,84 @@
+{% if dui and tree %}
+    <ul class="list-inline mb-3">
+        <li class="list-inline-item">
+            <h4>{{ dui }}</h4>
+        </li>
+        <li class="list-inline-item">
+            <button class="btn btn-info mr-1"
+                    type="button"
+                    title="Show Descriptor view"
+                    aria-label="Show Descriptor view"
+                    data-toggle="modal"
+                    data-target="#showDescView">
+                <i class="fas fa-info-circle"></i>
+            </button>
+            <a class="btn btn-light mr-1"
+               role="button"
+               href="{{ url_for('compare', dui=dui) }}"
+               title="Compare versions"
+               aria-label="Compare versions">
+                <i class="fas fa-not-equal"></i></a>
+            <a href="{{ config.AUT_LINK }}{{ dui }}"
+               target="_blank"
+               rel="noopener noreferrer"
+               title="Show Authority"
+               role="button"
+               class="btn btn-outline-info mr-1">
+                <i class="fas fa-link"></i></a>
+            <a href="{{ config.MESH_WEB }}{{ dui }}"
+               target="_blank"
+               rel="noopener noreferrer"
+               title="Show Source"
+               role="button"
+               class="btn btn-outline-info mr-1">
+                <i class="fas fa-external-link-alt"></i></a>
+            <a href="{{ config.MESH_BROWSER }}{{ dui }}"
+               target="_blank"
+               rel="noopener noreferrer"
+               title="MeSH Browser"
+               role="button"
+               class="btn btn-outline-info">
+                <i class="fas fa-leaf" aria-hidden="true"></i></a>
+        </li>
+    </ul>
+    <ul class="list-unstyled">
+        {% for row in tree['results']['bindings'] %}
+            <li class="mb-1">
+                {% if dui == row["d"]["repr"] %}
+                    {% set TEXT_COLOR_TRN = "" %}
+                    {% set TEXT_BOLD = "font-weight-bold" %}
+                {% else %}
+                    {% set TEXT_COLOR_TRN = "text-muted" %}
+                    {% set TEXT_BOLD = "" %}
+                {% endif %}
+                {% set tn = row['tn']['repr'] %}
+                {% set top = tn[:1] %}
+                <a href="{{ url_for('browse', top=top, tn=tn, show='all', status='all') }}"
+                   class="btn btn-primary btn-sm mr-1"
+                   title="Browse">
+                    <i class="fas fa-tree"></i>
+                </a>
+                {% if row.val %}
+                    {% set TEXT_COLOR = "text-success" %}
+                {% endif %}
+                {% if row["scn"] and row.val and not row["scnt"] %}
+                    {% set TEXT_COLOR = "text-info" %}
+                {% endif %}
+                {% if row["ntx"] %}
+                    {% set TEXT_COLOR = "text-warning" %}
+                {% endif %}
+                {% if row["active"]["repr"] == "false" %}
+                    {% set TEXT_COLOR_TRN = "text-muted" %}
+                {% endif %}
+                <a href="{{ url_for('search', dui=row['d']['repr']) }}"
+                   class="pl-1 pr-1 align-middle">
+                    <span class="{{ TEXT_COLOR_TRN }} pr-2">{{ row['tn']['repr'] }}</span>
+                    <span class="{{ TEXT_COLOR }} {{ TEXT_BOLD }}">{{ row['label']['value']|truncate(50, True) }}</span>
+                </a>
+                {% if row.val %}
+                    <span class="font-weight-normal align-middle">[{{ row['val']['value']|truncate(50, True) }}]</span>
+                {% endif %}
+            </li>
+        {% endfor %}
+    </ul>
+{% endif %}

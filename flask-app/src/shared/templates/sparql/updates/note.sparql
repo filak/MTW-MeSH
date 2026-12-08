@@ -1,0 +1,27 @@
+## Update mesht: attribute
+## params: Concept/Descriptor URI + predicate + value + lang
+
+{% include "sparql/_namespaces.sparql" %}
+
+{% if predicate != '' %}
+
+  DELETE {
+      {{ uri|sparql_resource }} {{ predicate|sparql_predicate }} ?o
+      } WHERE {
+      {{ uri|sparql_resource }} {{ predicate|sparql_predicate }} ?o .
+      FILTER (LANG(?o) = {{ lang|sparql_literal }})
+      };
+
+{% endif %}
+
+{% if insert %}
+
+  {% if predicate != '' and value != '' %}
+
+    INSERT DATA {
+        {{ uri|sparql_resource }} {{ predicate|sparql_predicate }} {{ value|sparql_literal(lang) }}
+        };
+
+  {% endif %}
+
+{% endif %}

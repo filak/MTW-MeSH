@@ -1,0 +1,312 @@
+"""Exercise SPARQL boundaries without contacting a SPARQL server."""
+
+from types import SimpleNamespace
+
+import pytest
+import requests
+from flask import Flask, render_template
+from rdflib import Graph, Literal, URIRef
+from rdflib.plugins.sparql.parser import parseQuery, parseUpdate
+from werkzeug.exceptions import BadRequest
+
+from shared import sparql
+from shared.resources import register_shared_templates
+from shared.sparql_terms import literal, resource
+
+SOURCE = "http://id.nlm.nih.gov/mesh/"
+TARGET = "http://example.test/mesh/"
+CUSTOM = TARGET + "00000000-0000-0000-0000-000000000001"
+PAYLOADS = [
+    'A "quoted" label?',
+    r"backslash\ and \" and \u0022",
+    "line one\n# comment\r\nline two\tend",
+    '"; }; DROP ALL; INSERT DATA { <urn:attack> <urn:p> "x',
+    '""" triple quotes \\',
+    'multiline\nending in a backslash and quote\\"',
+    'multiline\nending in two quotes""',
+    'multiline\n"""; }; DROP ALL; #',
+    "Příliš žluťoučký kůň",
+]
+
+
+@pytest.fixture
+def sparql_app():
+    app = Flask(__name__)
+    app.config.update(
+        SOURCE_NS=SOURCE,
+        SOURCE_NS_VOCAB=SOURCE + "vocab#",
+        TARGET_NS=TARGET,
+        TRX_NS_VOCAB="http://example.test/vocab/",
+        TARGET_LANG="cs",
+        DESC_NOTES=["annotation", "translatorsNote"],
+        SPARQL_HOST="http://127.0.0.1:3030/",
+        SPARQL_DATASET="mesh",
+        MESH_RDF="http://example.test/sparql",
+        CHAR_NORM_MAP=[],
+    )
+    register_shared_templates(app)
+    with app.app_context():
+        yield app
+
+
+@pytest.fixture
+def sent(monkeypatch):
+    bodies = []
+
+    def post(url, **kwargs):
+        bodies.append(kwargs["data"].decode("utf-8"))
+        return SimpleNamespace(
+            status_code=200,
+            raise_for_status=lambda: None,
+            json=lambda: {"results": {"bindings": []}},
+            close=lambda: None,
+        )
+
+    monkeypatch.setattr(requests, "post", post)
+    return bodies
+
+
+@pytest.mark.parametrize("text", PAYLOADS)
+def test_literal_round_trips_as_one_rdf_value(sparql_app, text):
+    graph = Graph().parse(
+        data=f"<urn:s> <urn:p> {literal(text, 'cs')} .", format="turtle"
+    )
+    assert list(graph) == [(URIRef("urn:s"), URIRef("urn:p"), Literal(text, lang="cs"))]
+
+
+@pytest.mark.parametrize("text", PAYLOADS)
+def test_search_posts_one_literal_with_unchanged_lucene_syntax(sparql_app, sent, text):
+    sparql.getSparqlData("search", query=text, slang="target")
+    assert len(sent) == 1
+    parseQuery(sent[0])
+    assert literal(text) in sent[0]
+
+
+@pytest.mark.parametrize("text", PAYLOADS)
+def test_note_update_stores_exact_text_without_extra_updates(sparql_app, sent, text):
+    from application.modules.sparql import updateTriple
+
+    assert updateTriple("note", uri=CUSTOM, predicate="scopeNote", value=text)
+    assert len(parseUpdate(sent[0])["request"]) == 2
+    # Turtle and SPARQL share RDF literal syntax. The Turtle parser preserves
+    # tabs and literal backslash-u text, unlike RDFLib's SPARQL preprocessor.
+    inserted = sent[0].split("INSERT DATA {", 1)[1].rsplit("}", 1)[0]
+    graph = Graph().parse(
+        data="@prefix mesht: <http://example.test/vocab/> . " + inserted + " .",
+        format="turtle",
+    )
+    assert list(graph) == [
+        (
+            URIRef(CUSTOM),
+            URIRef("http://example.test/vocab/scopeNote"),
+            Literal(text, lang="cs"),
+        )
+    ]
+
+
+@pytest.mark.parametrize("text", PAYLOADS)
+def test_batch_term_update_preserves_label_and_lexical_tag(sparql_app, sent, text):
+    from application.modules.sparql import updateSparqlBatch
+
+    term = {
+        "operation": "insert",
+        "concept": SOURCE + "M0000001",
+        "turi": CUSTOM,
+        "rel": "preferredTerm",
+        "prefLabel": text,
+        "lexicalTag": text,
+    }
+    assert updateSparqlBatch("concept", term_list=[term])
+    assert len(parseUpdate(sent[0])["request"]) == 4
+    assert literal(text, "cs") in sent[0]
+    assert literal(text) in sent[0]
+
+
+@pytest.mark.parametrize(
+    "template,predicate", [("lock", "lock"), ("set_cpid", "mesht:identifier")]
+)
+def test_other_update_templates_serialize_values(sparql_app, sent, template, predicate):
+    from application.modules.sparql import updateTriple
+
+    text = PAYLOADS[3]
+    assert updateTriple(template, uri=CUSTOM, predicate=predicate, value=text)
+    parseUpdate(sent[0])
+    assert literal(text) in sent[0]
+
+
+@pytest.mark.parametrize("text", PAYLOADS)
+def test_batch_concept_note_is_one_literal(sparql_app, sent, text):
+    from application.modules.sparql import updateSparqlBatch
+
+    assert updateSparqlBatch(
+        "concept",
+        concept_list=[
+            dict(
+                operation="insert",
+                concept=CUSTOM,
+                dui="D000001",
+                pref_concept=SOURCE + "M0000001",
+                rel="relatedConcept",
+                cnote=text,
+                notrx="ok",
+            )
+        ],
+    )
+    assert len(parseUpdate(sent[0])["request"]) == 4
+    assert literal(text, "en") in sent[0]
+
+
+@pytest.mark.parametrize(
+    "template",
+    ["descriptor", "tree", "descriptor_view", "descriptor_view_trx", "get_cpid"],
+)
+def test_valid_read_templates_preserve_supported_identifiers(
+    sparql_app, sent, template
+):
+    sparql.getSparqlData(template, query="D000001", concept=CUSTOM)
+    parseQuery(sent[0])
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        SOURCE + "D000001> . ?s ?p ?o #",
+        SOURCE + r"D000001\u003e",
+        TARGET + "not-a-uuid",
+        "http://other.test/D000001",
+        CUSTOM + "\n",
+    ],
+)
+def test_resource_rejects_invalid_structure_before_post(sparql_app, sent, value):
+    from application.modules.sparql import updateTriple
+
+    with pytest.raises(BadRequest):
+        updateTriple("note", uri=value, predicate="scopeNote", value="Text")
+    assert sent == []
+
+
+@pytest.mark.parametrize(
+    "template",
+    ["descriptor", "tree", "concepts_terms", "descriptor_view", "descriptor_view_trx"],
+)
+def test_identifier_injection_cannot_reach_query_endpoint(sparql_app, sent, template):
+    with pytest.raises(BadRequest):
+        sparql.getSparqlData(template, query="D000001 . ?s ?p ?o #")
+    assert sent == []
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"predicate": "unknown"},
+        {"predicate": "scopeNote . ?s ?p ?o #"},
+        {"lang": "cs; DROP ALL #"},
+        {"template": "../concept"},
+    ],
+)
+def test_update_options_are_checked_at_service_boundary(sparql_app, sent, params):
+    from application.modules.sparql import updateTriple
+
+    args = dict(template="note", uri=CUSTOM, predicate="scopeNote", value="Text")
+    args.update(params)
+    with pytest.raises(BadRequest):
+        updateTriple(**args)
+    assert sent == []
+
+
+def test_batch_rejects_relationship_and_operation_injection(sparql_app, sent):
+    from application.modules.sparql import updateSparqlBatch
+
+    for operation, rel in (("insert", "term; DROP ALL"), ("other", "term")):
+        with pytest.raises(BadRequest):
+            updateSparqlBatch(
+                "concept",
+                term_list=[
+                    dict(
+                        operation=operation,
+                        rel=rel,
+                        concept=CUSTOM,
+                        turi=CUSTOM,
+                        prefLabel="Text",
+                    )
+                ],
+            )
+    assert sent == []
+
+
+def test_concept_filter_accepts_one_prefixed_resource_only(sparql_app, sent):
+    sparql.getSparqlData("concepts_terms", query="D000001", concept="mesh:M0000001")
+    parseQuery(sent[0])
+    assert resource(SOURCE + "M0000001") in sent[0]
+    sent.clear()
+    with pytest.raises(BadRequest):
+        sparql.getSparqlData(
+            "concepts_terms", query="D000001", concept="mesh:M0000001), ?evil #"
+        )
+    assert sent == []
+
+
+def test_external_query_rejects_namespace_year_injection(sparql_app, monkeypatch):
+    from application.modules.sparql import getSparqlDataExt
+
+    def reject_get(*args, **kwargs):
+        pytest.fail("Invalid year must not reach the external endpoint")
+
+    monkeypatch.setattr(requests, "get", reject_get)
+    with pytest.raises(BadRequest):
+        getSparqlDataExt("D000001", "tsv", year="2026/> SELECT * {} #")
+
+
+def test_tree_input_cannot_escape_a_literal_or_comment(sparql_app, sent):
+    text = "A\n} UNION { ?s ?p ?o } #"
+    sparql.getSparqlData("tree-browse", query=text, top="A")
+    parseQuery(sent[0])
+    assert literal(text) in sent[0]
+    assert not any("{{" in line for line in sent[0].splitlines())
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"top": "A\nSELECT * {}"},
+        {"tn": "A01; DROP ALL"},
+        {"otype": "Descriptor ?s ?p ?o"},
+    ],
+)
+def test_tree_structure_is_validated_before_post(sparql_app, sent, params):
+    with pytest.raises(BadRequest):
+        sparql.getSparqlData("tree-browse", query="A01 OR A02", **params)
+    assert sent == []
+
+
+def test_normalization_does_not_add_or_remove_sparql_escaping(sparql_app):
+    from application.modules.utils import sanitize_input, sanitize_text_query
+
+    text = r'A? "quoted" \\ path'
+    assert sanitize_input(text) == text
+    assert sanitize_text_query(text) == text
+
+
+def test_invalid_input_returns_http_400(sparql_app, sent):
+    @sparql_app.route("/query/<identifier>")
+    def query(identifier):
+        sparql.getSparqlData("descriptor", query=identifier)
+        return "OK"
+
+    response = sparql_app.test_client().get("/query/D000001%20.%20?s?p?o")
+    assert response.status_code == 400
+    assert sent == []
+
+
+def test_all_templates_compile_with_registered_filters(sparql_app):
+    for name in sparql_app.jinja_env.list_templates():
+        if name.startswith("sparql/"):
+            sparql_app.jinja_env.get_template(name)
+    query = render_template(
+        "sparql/descriptor_view.sparql",
+        query="D000001",
+        year="2025",
+        official=True,
+        otype="Qualifier",
+    )
+    parseQuery(query)

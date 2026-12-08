@@ -1,0 +1,397 @@
+"""Security regressions through the web application's real routes."""
+
+import sqlite3
+
+import pytest
+from flask import Flask
+
+from application.main import validate_security_config
+
+
+@pytest.mark.parametrize(
+    "field", ["CSRF_DISABLE", "SESSION_COOKIE_SECURE", "CSRF_COOKIE_SECURE"]
+)
+def test_production_rejects_insecure_configuration(field):
+    app = Flask(__name__)
+    app.config.update(
+        CSRF_DISABLE=False, SESSION_COOKIE_SECURE=True, CSRF_COOKIE_SECURE=True
+    )
+    validate_security_config(app)
+    app.config[field] = field == "CSRF_DISABLE"
+    with pytest.raises(ValueError, match="Production requires CSRF"):
+        validate_security_config(app)
+    validate_security_config(app, allow_insecure=True)
+    app.debug = True
+    validate_security_config(app)
+
+
+@pytest.mark.parametrize(
+    "change", ["disabled", "locked", "viewer", "password", "username", "delete"]
+)
+def test_account_changes_revoke_existing_session(web_client, web_app, account, change):
+    assert web_client.post("/login/", data=account).status_code == 302
+    with sqlite3.connect(web_app.config["DATABASE"]) as db:
+        if change == "delete":
+            db.execute("delete from users")
+        elif change in ("disabled", "locked", "viewer"):
+            db.execute("update users set ugroup = ?", [change])
+        elif change == "password":
+            db.execute("update users set passwd = ?", ["changed-hash"])
+        else:
+            db.execute("update users set username = ?", ["renamed"])
+    # Account management also has to revalidate the session before a write.
+    response = web_client.post("/user/update", data={})
+    assert response.status_code == 302
+    assert response.location.endswith("/login/")
+    with web_client.session_transaction() as session:
+        assert not session.get("logged_in")
+
+
+def test_unchanged_account_keeps_access(web_client, account):
+    assert web_client.post("/login/", data=account).status_code == 302
+    assert (
+        web_client.post("/settings/set_style/", data={"theme": "flatly"}).status_code
+        == 302
+    )
+    with web_client.session_transaction() as session:
+        assert session["logged_in"]
+        assert session["theme"] == "flatly"
+
+
+@pytest.mark.parametrize("role", ["disabled", "locked"])
+def test_disabled_login_shows_message_and_records_failure(
+    web_client, web_app, account, role
+):
+    with sqlite3.connect(web_app.config["DATABASE"]) as db:
+        db.execute("update users set ugroup = ?", [role])
+    response = web_client.post("/login/", data=account)
+    assert response.status_code == 200
+    assert f"Your account has been {role}." in response.text
+    with sqlite3.connect(web_app.config["DATABASE"]) as db:
+        assert db.execute(
+            "select tstate from audit where event = 'login'"
+        ).fetchone() == ("failed",)
+    with web_client.session_transaction() as session:
+        assert not session.get("logged_in")
+
+
+def test_admin_credential_change_revokes_session(web_client, web_app, monkeypatch):
+    data = {"username": "admin", "password": "admin-test-password", "isadmin": "yes"}
+    assert web_client.post("/login/", data=data).status_code == 302
+    monkeypatch.setitem(web_app.config, "ADMINPASS", "changed-hash")
+    assert web_client.post("/user/add", data={}).location.endswith("/login/")
+
+
+def test_login_rate_limit_counts_posts_per_client(web_client, monkeypatch):
+    from application.modules import routes
+
+    monkeypatch.setattr(routes, "render_template", lambda *args, **kwargs: "Login")
+    for _ in range(12):
+        assert web_client.get("/login/").status_code == 200
+    for _ in range(10):
+        # A failed login clears the session, including its CSRF token.
+        web_client.get("/login/")
+        web_client.environ_base["HTTP_X_CSRFTOKEN"] = web_client.get_cookie(
+            web_client.application.config["CSRF_COOKIE_NAME"]
+        ).value
+        assert (
+            web_client.post(
+                "/login/", data={"username": "missing", "password": "bad"}
+            ).status_code
+            == 200
+        )
+    web_client.get("/login/")
+    web_client.environ_base["HTTP_X_CSRFTOKEN"] = web_client.get_cookie(
+        web_client.application.config["CSRF_COOKIE_NAME"]
+    ).value
+    assert (
+        web_client.post(
+            "/login/", data={"username": "missing", "password": "bad"}
+        ).status_code
+        == 429
+    )
+    assert (
+        web_client.post(
+            "/login/",
+            data={"username": "missing", "password": "bad"},
+            environ_overrides={"REMOTE_ADDR": "192.0.2.2"},
+        ).status_code
+        == 200
+    )
+
+
+@pytest.mark.parametrize("action", ["lock", "unlock"])
+@pytest.mark.parametrize(
+    "role,owner,status",
+    [
+        ("viewer", "", 403),
+        ("editor", "2___other", 403),
+        ("contributor", "2___other", 403),
+        ("editor", "1___reviewer", 302),
+        ("contributor", "", 302),
+        ("manager", "2___other", 302),
+    ],
+)
+def test_lock_roles_and_ownership(
+    web_client, web_app, account, monkeypatch, action, role, owner, status
+):
+    from application.modules import routes
+
+    with sqlite3.connect(web_app.config["DATABASE"]) as db:
+        db.execute("update users set ugroup = ?", [role])
+    assert web_client.post("/login/", data=account).status_code == 302
+    monkeypatch.setattr(
+        routes.shared_sparql,
+        "getSparqlData",
+        lambda *args, **kwargs: {"results": {"bindings": [{}]}},
+    )
+    monkeypatch.setattr(
+        routes.sparql, "parseDescriptor", lambda data: {"lockedBy": owner}
+    )
+    calls = []
+    monkeypatch.setattr(
+        routes.sparql, "updateTriple", lambda **kwargs: calls.append(kwargs) or False
+    )
+    response = web_client.post(
+        "/update_clipboard/dui:D000001", data={"action": action, "label": "Test"}
+    )
+    assert response.status_code == status
+    assert len(calls) == (1 if status == 302 else 0)
+
+
+def test_database_maintenance_blocks_lock_changes(web_client, web_app, account):
+    from pathlib import Path
+
+    assert web_client.post("/login/", data=account).status_code == 302
+    Path(web_app.config["TEMP_DIR"], "_lockdb.lock").write_text("maintenance")
+    assert (
+        web_client.post(
+            "/update_clipboard/dui:D000001", data={"action": "lock"}
+        ).status_code
+        == 403
+    )
+
+
+def test_identifier_allocation_requires_post_and_csrf(web_client, web_app, monkeypatch):
+    from application.modules import routes
+
+    assert (
+        web_client.post(
+            "/login/",
+            data={
+                "username": "admin",
+                "password": "admin-test-password",
+                "isadmin": "yes",
+            },
+        ).status_code
+        == 302
+    )
+    path = "/add_cpid/dui:D000001/cui:00000000-0000-0000-0000-000000000001"
+    assert web_client.get(path).status_code == 405
+    web_client.environ_base.pop("HTTP_X_CSRFTOKEN")
+    assert web_client.post(path).status_code == 403
+    web_client.get("/login/")
+    csrf_cookie = web_client.get_cookie(web_app.config["CSRF_COOKIE_NAME"])
+    assert csrf_cookie is not None
+    calls = []
+    monkeypatch.setattr(
+        routes.shared_sparql,
+        "getSparqlData",
+        lambda *args, **kwargs: {"results": {"bindings": []}},
+    )
+    monkeypatch.setattr(
+        routes.sparql, "updateTriple", lambda **kwargs: calls.append(kwargs) or True
+    )
+    response = web_client.post(
+        path, data={web_app.config["CSRF_COOKIE_NAME"]: csrf_cookie.value}
+    )
+    assert response.status_code == 302
+    assert calls[0]["predicate"] == "mesht:identifier"
+
+
+@pytest.mark.parametrize(
+    "path,data",
+    [
+        ("/update_concept/dui:D000001/pref:M000001", {"action": "update"}),
+        ("/update_note/dui:D000001", {}),
+        ("/update_scopenote/dui:D000001", {}),
+    ],
+)
+@pytest.mark.parametrize(
+    "owner,maintenance,status",
+    [
+        ("", False, 302),
+        ("1___reviewer", False, 302),
+        ("2___other", False, 403),
+        ("", True, 403),
+    ],
+)
+def test_edits_revalidate_locks(
+    web_client, web_app, account, monkeypatch, path, data, owner, maintenance, status
+):
+    from pathlib import Path
+    from application.modules import routes
+
+    assert web_client.post("/login/", data=account).status_code == 302
+    if maintenance:
+        Path(web_app.config["TEMP_DIR"], "_lockdb.lock").write_text("maintenance")
+    monkeypatch.setattr(
+        routes.shared_sparql,
+        "getSparqlData",
+        lambda *args, **kwargs: {"results": {"bindings": [{}]}},
+    )
+    monkeypatch.setattr(
+        routes.sparql, "parseDescriptor", lambda data: {"lockedBy": owner}
+    )
+    assert web_client.post(path, data=data).status_code == status
+
+
+def test_note_edit_checks_current_lock_before_writing(
+    web_client, web_app, account, monkeypatch
+):
+    from application.modules import routes
+
+    assert web_client.post("/login/", data=account).status_code == 302
+    monkeypatch.setitem(web_app.config, "DESC_NOTES", ["annotation"])
+    monkeypatch.setitem(web_app.config, "CHAR_NORM_MAP", [])
+    owner = {"lockedBy": ""}
+    monkeypatch.setattr(
+        routes.shared_sparql,
+        "getSparqlData",
+        lambda *args, **kwargs: {"results": {"bindings": [{}]}},
+    )
+    monkeypatch.setattr(routes.sparql, "parseDescriptor", lambda data: owner)
+    calls = []
+    monkeypatch.setattr(
+        routes.sparql, "updateTriple", lambda **kwargs: calls.append(kwargs) or True
+    )
+    data = {
+        "predicate": "annotation",
+        "label": "Test",
+        "tnote_changed": "true",
+        "tnote": "New note",
+        "tnote_original": "Old note",
+    }
+    path = "/update_note/dui:D000001"
+    assert web_client.post(path, data=data).status_code == 302
+    owner["lockedBy"] = "2___other"
+    assert web_client.post(path, data=data).status_code == 403
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("role", ["manager", "admin"])
+def test_privileged_edit_requires_lock_ownership(
+    web_client, web_app, account, monkeypatch, role
+):
+    from application.modules import routes
+
+    if role == "admin":
+        login = {
+            "username": "admin",
+            "password": "admin-test-password",
+            "isadmin": "yes",
+        }
+    else:
+        with sqlite3.connect(web_app.config["DATABASE"]) as db:
+            db.execute("update users set ugroup = ?", [role])
+        login = account
+    assert web_client.post("/login/", data=login).status_code == 302
+    monkeypatch.setattr(
+        routes.shared_sparql,
+        "getSparqlData",
+        lambda *args, **kwargs: {"results": {"bindings": [{}]}},
+    )
+    monkeypatch.setattr(
+        routes.sparql, "parseDescriptor", lambda data: {"lockedBy": "2___other"}
+    )
+    assert web_client.post("/update_note/dui:D000001").status_code == 403
+
+
+@pytest.mark.parametrize(
+    "result,status", [(None, 503), ({"results": {"bindings": []}}, 404)]
+)
+def test_edit_fails_closed_when_descriptor_is_unavailable(
+    web_client, account, monkeypatch, result, status
+):
+    from application.modules import routes
+
+    assert web_client.post("/login/", data=account).status_code == 302
+    monkeypatch.setattr(routes.shared_sparql, "getSparqlData", lambda *a, **k: result)
+    assert web_client.post("/update_note/dui:D000001").status_code == status
+
+
+def test_identifier_allocation_serializes_overlapping_requests(
+    web_client, web_app, monkeypatch
+):
+    from pathlib import Path
+    from application.modules import routes
+    from shared.utils import getLockFpath
+
+    assert (
+        web_client.post(
+            "/login/",
+            data={
+                "username": "admin",
+                "password": "admin-test-password",
+                "isadmin": "yes",
+            },
+        ).status_code
+        == 302
+    )
+    first = "/add_cpid/dui:D000001/cui:00000000-0000-0000-0000-000000000001"
+    second = "/add_cpid/dui:D000002/cui:00000000-0000-0000-0000-000000000002"
+    calls = []
+
+    def lookup(*args, **kwargs):
+        assert getLockFpath("cpid").exists()
+        if not calls:
+            response = web_client.post(second)
+            assert response.status_code == 409
+            assert getLockFpath("cpid").exists()
+        return {"results": {"bindings": []}}
+
+    def update(**kwargs):
+        assert getLockFpath("cpid").exists()
+        calls.append(kwargs["value"])
+        return True
+
+    monkeypatch.setattr(routes.shared_sparql, "getSparqlData", lookup)
+    monkeypatch.setattr(routes.sparql, "updateTriple", update)
+    assert web_client.post(first).status_code == 302
+    with web_app.app_context():
+        assert not getLockFpath("cpid").exists()
+    assert web_client.post(second).status_code == 302
+    assert calls == ["F20260001", "F20260002"]
+    counter = Path(web_app.config["pid_counter_file"]).read_text()
+    assert all(value in counter for value in calls)
+
+
+def test_identifier_allocation_releases_lock_after_failure(
+    web_client, web_app, monkeypatch
+):
+    from application.modules import routes
+    from shared.utils import getLockFpath
+
+    assert (
+        web_client.post(
+            "/login/",
+            data={
+                "username": "admin",
+                "password": "admin-test-password",
+                "isadmin": "yes",
+            },
+        ).status_code
+        == 302
+    )
+
+    def fail(*args, **kwargs):
+        assert getLockFpath("cpid").exists()
+        raise RuntimeError("lookup failed")
+
+    monkeypatch.setattr(routes.shared_sparql, "getSparqlData", fail)
+    with pytest.raises(RuntimeError, match="lookup failed"):
+        web_client.post(
+            "/add_cpid/dui:D000001/cui:00000000-0000-0000-0000-000000000001"
+        )
+    with web_app.app_context():
+        assert not getLockFpath("cpid").exists()

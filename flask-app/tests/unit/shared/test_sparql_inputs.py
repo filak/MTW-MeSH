@@ -122,6 +122,28 @@ def test_batch_term_update_preserves_label_and_lexical_tag(sparql_app, sent, tex
     assert literal(text) in sent[0]
 
 
+@pytest.mark.parametrize("operation", ["delete", "upsert"])
+def test_batch_preserves_legacy_czech_term_uri(sparql_app, sent, operation):
+    from application.modules.sparql import updateSparqlBatch
+
+    sparql_app.config["TARGET_NS"] = "http://mesh.medvik.cz/link/"
+    uri = "http://mesh.medvik.cz/link/cze0074248"
+    assert updateSparqlBatch(
+        "concept",
+        term_list=[
+            dict(
+                operation=operation,
+                concept=SOURCE + "M000626136",
+                turi=uri,
+                rel="preferredTerm",
+                prefLabel="Updated term",
+            )
+        ],
+    )
+    parseUpdate(sent[0])
+    assert f"<{uri}>" in sent[0]
+
+
 @pytest.mark.parametrize(
     "template,predicate", [("lock", "lock"), ("set_cpid", "mesht:identifier")]
 )
@@ -156,6 +178,63 @@ def test_batch_concept_note_is_one_literal(sparql_app, sent, text):
     assert literal(text, "en") in sent[0]
 
 
+def test_batch_can_clear_notrx_without_changing_relationships(sparql_app, sent):
+    from application.modules.sparql import updateSparqlBatch
+
+    assert updateSparqlBatch(
+        "concept",
+        concept_list=[dict(operation="clear_notrx", concept=CUSTOM, notrx="ok")],
+    )
+    assert len(parseUpdate(sent[0])["request"]) == 1
+    assert f"<{CUSTOM}> mesht:notTranslatable ?o" in sent[0]
+
+
+def test_batch_can_set_notrx_and_remove_terms(sparql_app, sent):
+    from application.modules.sparql import updateSparqlBatch
+
+    assert updateSparqlBatch(
+        "concept", concept_list=[dict(operation="set_notrx", concept=CUSTOM)]
+    )
+    assert len(parseUpdate(sent[0])["request"]) == 4
+    graph = Graph().parse(
+        data=f"""
+        @prefix mesht: <http://example.test/vocab/> .
+        <{SOURCE}M0000001> mesht:relatedConcept <{CUSTOM}> .
+        <{CUSTOM}> mesht:preferredTerm <{TARGET}term1> ;
+            mesht:term <{TARGET}term2> .
+        <{TARGET}term1> mesht:prefLabel "First"@cs .
+        <{TARGET}term2> mesht:prefLabel "Second"@cs .
+        """,
+        format="turtle",
+    )
+    graph.update(sent[0])
+    assert set(graph) == {
+        (
+            URIRef(SOURCE + "M0000001"),
+            URIRef("http://example.test/vocab/relatedConcept"),
+            URIRef(CUSTOM),
+        ),
+        (
+            URIRef(CUSTOM),
+            URIRef("http://example.test/vocab/notTranslatable"),
+            Literal(True),
+        ),
+    }
+
+
+@pytest.mark.parametrize("operation", [None, "other"])
+def test_batch_rejects_missing_or_unknown_concept_operation(
+    sparql_app, sent, operation
+):
+    from application.modules.sparql import updateSparqlBatch
+
+    with pytest.raises(BadRequest):
+        updateSparqlBatch(
+            "concept", concept_list=[dict(operation=operation, concept=CUSTOM)]
+        )
+    assert sent == []
+
+
 @pytest.mark.parametrize(
     "template",
     ["descriptor", "tree", "descriptor_view", "descriptor_view_trx", "get_cpid"],
@@ -173,6 +252,13 @@ def test_valid_read_templates_preserve_supported_identifiers(
         SOURCE + "D000001> . ?s ?p ?o #",
         SOURCE + r"D000001\u003e",
         TARGET + "not-a-uuid",
+        TARGET + "cze007424",
+        TARGET + "cze00742480",
+        TARGET + "cze007424x",
+        TARGET + "cze００７４２４８",
+        TARGET + "cze0074248\n",
+        TARGET + "cze0074248> . ?s ?p ?o #",
+        "http://other.test/cze0074248",
         "http://other.test/D000001",
         CUSTOM + "\n",
     ],

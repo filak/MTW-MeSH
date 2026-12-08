@@ -5,7 +5,7 @@
 
 {% for con in concept_list %}
 
-   {% if con['operation'] == 'delete_terms' %}
+   {% if con['operation'] in ['delete_terms', 'set_notrx'] %}
 
     ### DELETE ALL CONCEPT TERMS ###
 
@@ -177,7 +177,7 @@
         {{ con['concept']|sparql_resource }} mesht:notTranslatable ?o
         };
 
-   {% if con['notrx'] == 'notrx' %}
+   {% if con['operation'] == 'set_notrx' or con['notrx'] == 'notrx' %}
 
    ### ADD NOTRX ATTR ###
 

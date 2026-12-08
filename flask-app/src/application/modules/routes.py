@@ -446,7 +446,9 @@ def update_concept(dui, pref):
             params["old"] = mtu.getParamsForAudit(dui, concept, cui)
 
         elif action not in ["delete", "purge"] and form_changed == "true":
-            cd = {}
+            # Source concepts and disabled relationship controls omit concept-rel.
+            # These edits still clear the concept's notTranslatable flag.
+            cd = {"operation": "clear_notrx"}
 
             if action == "insert":
                 event = "insert_concept"
@@ -470,7 +472,7 @@ def update_concept(dui, pref):
 
             if request.form.get("concept-notrx"):
                 event = "set_notrx"
-                cd["operation"] = "delete_terms"
+                cd["operation"] = "set_notrx"
                 cd["notrx"] = "notrx"
                 skip_terms = True
             else:

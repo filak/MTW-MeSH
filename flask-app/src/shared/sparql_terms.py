@@ -42,7 +42,7 @@ def literal(value: str, lang: str | None = None) -> str:
 
 
 def resource(value: str) -> str:
-    """Accept a source identifier or a custom UUID in its configured namespace."""
+    """Accept source IDs, custom UUIDs, and legacy Czech IDs in their namespaces."""
     if not isinstance(value, str):
         raise BadRequest("Invalid RDF resource")
     source = current_app.config["SOURCE_NS"]
@@ -51,7 +51,7 @@ def resource(value: str) -> str:
         mesh_id(value[len(source) :])
     elif value.startswith(target):
         if not re.fullmatch(
-            r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}",
+            r"(?:[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}|cze[0-9]{7})",
             value[len(target) :],
         ):
             raise BadRequest("Invalid custom identifier")

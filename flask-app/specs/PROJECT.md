@@ -100,7 +100,10 @@ and correlation identifiers when available.
 Do not log request headers or request environments.
 
 Validate SPARQL structural inputs before sending a query or update.
-Allow only source MeSH identifiers and custom UUIDs in the configured namespaces.
+Allow source MeSH identifiers in `SOURCE_NS`.
+Allow custom UUIDs and legacy Czech identifiers in `TARGET_NS`.
+Legacy Czech identifiers use `cze` followed by seven ASCII digits, such as
+`cze0074248`. Preserve existing identifier values during updates.
 Allow only the supported predicate names, relationships, operations, languages,
 and object types. Reject invalid structural inputs with HTTP 400.
 Use the shared SPARQL Jinja filters to serialize complete RDF literals and resources.

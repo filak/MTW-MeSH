@@ -81,7 +81,16 @@ def updateSparqlBatch(
     for item in concept_list:
         choice(
             item.get("operation"),
-            {"insert", "upsert", "delete", "purge", "restore", "delete_terms"},
+            {
+                "insert",
+                "upsert",
+                "delete",
+                "purge",
+                "restore",
+                "delete_terms",
+                "clear_notrx",
+                "set_notrx",
+            },
         )
     for item in term_list:
         choice(item.get("operation"), {"insert", "upsert", "delete"})

@@ -602,7 +602,7 @@ def _allocate_cpid(dui: str, cui: str):
             if cpid_result.get("results"):
                 if cpid_result["results"]["bindings"]:
                     check = False
-                    msg = "CUI already exist ! "
+                    msg = "CUI already exist !"
                     flash(msg, "danger")
                     app.logger.error(f"[add_cpid] {msg} : {cpid} for {curi}")
                     return redirect(ref_redirect())
@@ -635,7 +635,7 @@ def _allocate_cpid(dui: str, cui: str):
             flash(msg, "info")
             app.logger.info(f"[add_cpid] {msg} : {cpid} for {curi}")
         else:
-            msg = "CUI update FAILED ! "
+            msg = "CUI update FAILED !"
             flash(msg, "danger")
             app.logger.error(f"[add_cpid] {msg} : {cpid} for {curi}")
 

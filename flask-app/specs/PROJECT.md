@@ -34,6 +34,12 @@ Preserve the entry script names, CLI options, default ports, and version values.
 
 ## Shared resources
 
+Use the custom `FileSystemCacheMsgspec` backend for Flask-Caching in the web
+application. Store MessagePack cache files in `instance/cache/` with `msgspec`.
+Use `mmh3` for cache filenames. Compression is disabled by default.
+Keep the Flask-Session cachelib backend and session directory separate.
+Existing application cache entries are not reused. Regenerate values on cache misses.
+
 Keep web templates in `src/application/templates/`.
 Keep SPARQL templates in `src/shared/templates/sparql/`.
 Both application factories register the shared template loader.

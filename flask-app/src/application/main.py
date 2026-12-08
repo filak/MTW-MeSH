@@ -11,6 +11,9 @@ from flask import Flask
 from cachelib import FileSystemCache
 from werkzeug.middleware.proxy_fix import ProxyFix
 
+from application.custom.flask_caching.contrib.filesystemcachemsgspec import (
+    FileSystemCacheMsgspec,
+)
 from application.modules.extensions import (
     Talisman,
     cache,
@@ -63,7 +66,9 @@ def create_app(
             APP_VER=SERVER_VERSION,
             CACHE_DIR=shared_utils.get_instance_dir(app, "cache"),
             CACHE_THRESHOLD=1000,
-            CACHE_TYPE="FileSystemCache",
+            CACHE_TYPE=(
+                f"{FileSystemCacheMsgspec.__module__}.{FileSystemCacheMsgspec.__name__}"
+            ),
             CSRF_COOKIE_HTTPONLY=True,
             CSRF_COOKIE_PATH=url_prefix,
             CSRF_COOKIE_SECURE=True,

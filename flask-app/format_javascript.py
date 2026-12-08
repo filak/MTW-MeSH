@@ -24,7 +24,9 @@ def main() -> int:
         setattr(options, name, value)
 
     changed = False
-    for path in sorted((ROOT / "src/application/static/js/medvik").glob("*.js")):
+    paths = [ROOT / "src/application/static/js/custom.js"]
+    paths.extend((ROOT / "tests/unit/application").glob("*.js"))
+    for path in sorted(paths):
         source = path.read_text(encoding="utf-8")
         formatted = jsbeautifier.beautify(source, options)
         # Wrapped template expressions settle their indentation on a second pass.

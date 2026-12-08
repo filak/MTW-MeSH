@@ -7,7 +7,18 @@
     <div class="modal-dialog modal-lg" role="document">
         <div class="modal-content">
             <div class="modal-header">
-                <h5 class="modal-title" id="historyDetailTitle">...</h5>
+                <h5 class="modal-title" id="historyDetailTitle">
+                    <a id="historyDescriptorLink"
+                       title="Edit descriptor"
+                       aria-label="Edit descriptor">
+                        <span id="historyDescriptorLabel"></span> <i class="fas fa-pen"></i>
+                    </a>
+                    <br>
+                    <span class="badge badge-secondary tree-view-badge mt-2" id="historyEvent"></span>
+                    <span id="historyResolvedBy"></span>
+                    <span class="badge" id="historyState"></span>
+                    <span id="historyUpdated"></span>
+                </h5>
                 <button type="button" class="close" data-dismiss="modal" aria-label="Close">
                     <span aria-hidden="true">×</span>
                 </button>
@@ -18,16 +29,26 @@
                   data-descpage="{{ url_for('search') }}">
                 <div class="modal-body">
                     <div class="row">
-                        <div class="col" id="historyParams"></div>
+                        <div class="col">
+                            <pre id="historyParams"></pre>
+                        </div>
                     </div>
                     <h4 class="card-title text-center">Old | New</h4>
                     <div class="row mb-2">
-                        <div class="col-6 text-right" id="historyTermsOld"></div>
-                        <div class="col-6" id="historyTermsNew"></div>
+                        <div class="col-6 text-right">
+                            <pre id="historyTermsOld"></pre>
+                        </div>
+                        <div class="col-6">
+                            <pre id="historyTermsNew"></pre>
+                        </div>
                     </div>
                     <div class="row mb-2">
                         <div class="col-6" id="historyScntOld"></div>
                         <div class="col-6" id="historyScntNew"></div>
+                    </div>
+                    <div class="row mb-2">
+                        <div class="col-6" id="historyScnOld"></div>
+                        <div class="col-6" id="historyScnNew"></div>
                     </div>
                     <div class="row mb-4"></div>
                     {% if session.ugroup in ["admin","manager","editor"] %}

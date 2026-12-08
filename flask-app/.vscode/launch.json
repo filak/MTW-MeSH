@@ -8,7 +8,8 @@
             "module": "flask",
             "justMyCode": true,
             "env": {
-                "FLASK_APP": "run-server-dev.py",
+                "FLASK_APP": "application.main:create_app",
+                "PYTHONPATH": "${workspaceFolder}/src",
                 "FLASK_ENV": "development",
                 "FLASK_DEBUG": "1"
             },
@@ -28,7 +29,8 @@
             "module": "flask",
             "justMyCode": true,
             "env": {
-                "FLASK_APP": "run-worker-dev.py",
+                "FLASK_APP": "worker:create_app",
+                "PYTHONPATH": "${workspaceFolder}/src",
                 "FLASK_ENV": "development",
                 "FLASK_DEBUG": "1"
             },
@@ -44,7 +46,7 @@
             "name": "MTW Server",
             "type": "debugpy",
             "request": "launch",
-            "program": "mtw-server.py",
+            "program": "${workspaceFolder}/src/mtw-server.py",
             "justMyCode": false,
             "env": {
                 //"FLASK_ENV": "development",
@@ -64,14 +66,14 @@
             "name": "MTW Worker",
             "type": "debugpy",
             "request": "launch",
-            "program": "mtw-worker.py",
+            "program": "${workspaceFolder}/src/mtw-worker.py",
             "justMyCode": false,
             "env": {
                 //"FLASK_ENV": "development",
                 //"FLASK_DEBUG": "1"
             },
             "args": [
-                //"--port", "5903",
+                //"--port", "55933",
                 "--config", "conf/mtw.ini",
                 //"--config", "conf/mtw-fr.ini",
                 "--debug"
@@ -83,7 +85,7 @@
             "name": "mesh-trx2nt",
             "type": "debugpy",
             "request": "launch",
-            "program": "tools/mesh-trx2nt.py",
+            "program": "${workspaceFolder}/src/tools/mesh-trx2nt.py",
             "console": "integratedTerminal",
             "justMyCode": true,
             "args": [
@@ -96,7 +98,7 @@
             "name": "mesh-get-inactive",
             "type": "debugpy",
             "request": "launch",
-            "program": "tools/mesh-get-inactive.py",
+            "program": "${workspaceFolder}/src/tools/mesh-get-inactive.py",
             "console": "integratedTerminal",
             "justMyCode": true,
             "args": [],
@@ -105,7 +107,7 @@
             "name": "mesh-extract-deleted",
             "type": "debugpy",
             "request": "launch",
-            "program": "tools/mesh-extract-deleted.py",
+            "program": "${workspaceFolder}/src/tools/mesh-extract-deleted.py",
             "console": "integratedTerminal",
             "justMyCode": true,
             "args": [

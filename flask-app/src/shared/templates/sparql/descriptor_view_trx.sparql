@@ -54,6 +54,14 @@ WHERE {
 }} UNION {
 SELECT ?p ?o
 WHERE {
+    BIND(mesht:sourceNote as ?p)
+    mesh:{{ query|sparql_mesh_id }} meshv:preferredConcept ?concept .
+    ?concept ?p ?val
+    FILTER(LANG(?val) = {{ config.TARGET_LANG|sparql_literal }})
+    BIND(STR(?val) AS ?o)
+}} UNION {
+SELECT ?p ?o
+WHERE {
   mesh:{{ query|sparql_mesh_id }} ?p ?id .
   ?id rdfs:label ?val
   FILTER(!isLiteral(?id))

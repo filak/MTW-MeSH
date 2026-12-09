@@ -93,7 +93,7 @@ def updateSparqlBatch(
             },
         )
     for item in term_list:
-        choice(item.get("operation"), {"insert", "upsert", "delete"})
+        choice(item.get("operation"), {"insert", "upsert", "delete", "restore"})
 
     template = "sparql/updates/" + template + ".sparql"
 

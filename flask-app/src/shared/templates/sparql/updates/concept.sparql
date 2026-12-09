@@ -200,6 +200,36 @@
 
 {% for term in term_list %}
 
+   {% if term['operation'] == 'restore' %}
+
+   ### RESTORE TERM FROM AUDIT SNAPSHOT ###
+
+    INSERT DATA {
+        {{ term['concept']|sparql_resource }}
+            {{ term['rel']|sparql_predicate('term') }}
+                {{ term['turi']|sparql_resource }} .
+        {{ term['turi']|sparql_resource }} mesht:prefLabel
+            {{ term['prefLabel']|sparql_literal(term.get('lang', lang)) }} .
+        {% for field, predicate in [('lexicalTag', 'lexicalTag'), ('tpid', 'identifier'), ('altLabel', 'altLabel'), ('tnote', 'translatorsNote')] %}
+          {% if term.get(field) %}
+        {{ term['turi']|sparql_resource }} mesht:{{ predicate }}
+            {{ term[field]|sparql_literal }} .
+          {% endif %}
+        {% endfor %}
+        {% for field in ['dateCreated', 'dateUpdated'] %}
+          {% if term.get(field) %}
+        {{ term['turi']|sparql_resource }} mesht:{{ field }}
+            {{ term[field]|sparql_literal }}^^xsd:date .
+          {% endif %}
+        {% endfor %}
+        {% if term.get('active') %}
+        {{ term['turi']|sparql_resource }} mesht:active
+            {{ term['active']|sparql_literal }}^^xsd:boolean .
+        {% endif %}
+        };
+
+   {% endif %}
+
    {% if term['operation'] == 'delete' %}
 
    ### DELETE TERM ###

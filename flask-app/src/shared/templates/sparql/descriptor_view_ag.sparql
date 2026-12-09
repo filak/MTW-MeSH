@@ -3,7 +3,7 @@
 
 ## Structured descriptor view. Source and target terms retain their own IDs.
 SELECT DISTINCT ?descriptor ?preferredConcept ?annotationEn ?concept ?conceptPreferred
-                ?scopeEn ?scopeCs ?term ?termPreferred ?labelEn ?labelCs
+                ?scopeEn ?scopeTarget ?term ?termPreferred ?labelEn ?labelTarget
 WHERE {
   BIND(mesh:{{ query|sparql_mesh_id }} AS ?descriptor)
   ?descriptor meshv:preferredConcept ?preferredConcept .
@@ -18,8 +18,8 @@ WHERE {
   }
   BIND(COALESCE(?sourceScopeEn, ?targetScopeEn) AS ?scopeEn)
   OPTIONAL {
-    ?concept mesht:scopeNote ?scopeCs .
-    FILTER(LANG(?scopeCs) = "cs")
+    ?concept mesht:scopeNote ?scopeTarget .
+    FILTER(LANG(?scopeTarget) = {{ config["TARGET_LANG"]|sparql_literal }})
   }
   OPTIONAL {
     ?concept (meshv:preferredTerm|meshv:term|mesht:preferredTerm|mesht:term) ?term .
@@ -28,11 +28,11 @@ WHERE {
     } AS ?termPreferred)
     OPTIONAL { ?term meshv:prefLabel ?labelEn }
     OPTIONAL {
-      ?term mesht:prefLabel ?labelCs .
-      FILTER(LANG(?labelCs) = "cs")
+      ?term mesht:prefLabel ?labelTarget .
+      FILTER(LANG(?labelTarget) = {{ config["TARGET_LANG"]|sparql_literal }})
     }
   }
 }
 ORDER BY DESC(?conceptPreferred) ?concept DESC(?termPreferred) ?term
-         ?scopeEn ?scopeCs ?labelEn ?labelCs ?annotationEn
+         ?scopeEn ?scopeTarget ?labelEn ?labelTarget ?annotationEn
 {# djlint:on #}

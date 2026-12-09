@@ -222,11 +222,12 @@ def test_identifier_allocation_requires_post_and_csrf(web_client, web_app, monke
     [
         ("", False, 302),
         ("1___reviewer", False, 302),
-        ("2___other", False, 403),
+        ("2___other", False, 302),
         ("", True, 403),
+        ("2___other", True, 403),
     ],
 )
-def test_edits_revalidate_locks(
+def test_edits_respect_maintenance_but_descriptor_flags_are_advisory(
     web_client, web_app, account, monkeypatch, path, data, owner, maintenance, status
 ):
     from pathlib import Path
@@ -246,7 +247,7 @@ def test_edits_revalidate_locks(
     assert web_client.post(path, data=data).status_code == status
 
 
-def test_note_edit_checks_current_lock_before_writing(
+def test_note_edit_allows_another_users_descriptor_flag(
     web_client, web_app, account, monkeypatch
 ):
     from application.modules import routes
@@ -275,12 +276,12 @@ def test_note_edit_checks_current_lock_before_writing(
     path = "/update_note/dui:D000001"
     assert web_client.post(path, data=data).status_code == 302
     owner["lockedBy"] = "2___other"
-    assert web_client.post(path, data=data).status_code == 403
-    assert len(calls) == 1
+    assert web_client.post(path, data=data).status_code == 302
+    assert len(calls) == 2
 
 
 @pytest.mark.parametrize("role", ["manager", "admin"])
-def test_privileged_edit_requires_lock_ownership(
+def test_privileged_edit_allows_another_users_descriptor_flag(
     web_client, web_app, account, monkeypatch, role
 ):
     from application.modules import routes
@@ -304,7 +305,7 @@ def test_privileged_edit_requires_lock_ownership(
     monkeypatch.setattr(
         routes.sparql, "parseDescriptor", lambda data: {"lockedBy": "2___other"}
     )
-    assert web_client.post("/update_note/dui:D000001").status_code == 403
+    assert web_client.post("/update_note/dui:D000001").status_code == 302
 
 
 @pytest.mark.parametrize(
@@ -395,3 +396,150 @@ def test_identifier_allocation_releases_lock_after_failure(
         )
     with web_app.app_context():
         assert not getLockFpath("cpid").exists()
+
+
+@pytest.mark.parametrize("approved", ["true", "false"])
+@pytest.mark.parametrize(
+    "event", ["set_notrx", "delete_concept", "delete_scopeNoteTrx", "insert_note"]
+)
+def test_maintenance_blocks_audit_changes_before_any_write(
+    web_client, web_app, account, monkeypatch, approved, event
+):
+    import json
+    from pathlib import Path
+    from application.modules import routes
+
+    assert web_client.post("/login/", data=account).status_code == 302
+    with web_app.app_context():
+        apid = routes.mdb.addAudit(
+            "reviewer",
+            event=event,
+            dui="D000001",
+            tstate="pending",
+            params=json.dumps(
+                {
+                    "curi": "http://id.nlm.nih.gov/mesh/M000001",
+                    "predicate": "scopeNote",
+                    "old": {"terms": []} if event == "set_notrx" else "Previous note",
+                }
+            ),
+        )["apid"]
+        original = routes.mdb.getAuditRecord(apid)
+    Path(web_app.config["TEMP_DIR"], "_lockdb.lock").write_text("maintenance")
+
+    def unexpected_write(*args, **kwargs):
+        pytest.fail("Maintenance must block both RDF and audit writes")
+
+    monkeypatch.setattr(routes.mdb, "updateAuditResolved", unexpected_write)
+    monkeypatch.setattr(routes.sparql, "updateSparqlBatch", unexpected_write)
+    monkeypatch.setattr(routes.sparql, "updateTriple", unexpected_write)
+    response = web_client.post(
+        "/update_audit/",
+        data={"dui": "D000001", "apid": apid, "approved": approved, "event": event},
+    )
+    assert response.status_code == 403
+    with web_app.app_context():
+        assert routes.mdb.getAuditRecord(apid) == original
+
+
+def test_maintenance_blocks_identifier_allocation(web_client, web_app, monkeypatch):
+    from pathlib import Path
+    from application.modules import routes
+
+    assert (
+        web_client.post(
+            "/login/",
+            data={
+                "username": "admin",
+                "password": "admin-test-password",
+                "isadmin": "yes",
+            },
+        ).status_code
+        == 302
+    )
+    Path(web_app.config["TEMP_DIR"], "_lockdb.lock").write_text("maintenance")
+
+    def unexpected_allocation(*args, **kwargs):
+        pytest.fail("Maintenance must block identifier allocation")
+
+    monkeypatch.setattr(routes.mtu, "concept_identifier_lock", unexpected_allocation)
+    response = web_client.post(
+        "/add_cpid/dui:D000001/cui:00000000-0000-0000-0000-000000000001"
+    )
+    assert response.status_code == 403
+
+
+@pytest.mark.parametrize("maintenance", [False, True])
+@pytest.mark.parametrize("owner", ["", "1___reviewer", "2___other"])
+@pytest.mark.parametrize(
+    "template,control",
+    [
+        ("modals/add-concept.html", 'name="propose"'),
+        ("modals/edit-concept.html", 'name="propose"'),
+        ("modals/edit-concept.html", 'data-target="#deleteConcept"'),
+        ("modals/edit-note.html", 'id="noteSubmit"'),
+        ("modals/edit-scopenote.html", 'id="editScopeNoteSave"'),
+    ],
+)
+def test_edit_controls_respect_maintenance_and_descriptor_ownership(
+    web_app, monkeypatch, template, control, maintenance, owner
+):
+    import re
+    from flask import render_template, session
+
+    monkeypatch.setitem(web_app.config, "TARGET_LANG", "cs")
+    with web_app.test_request_context("/"):
+        session.update(ugroup="editor", userid=1, uname="reviewer")
+        html = render_template(
+            template,
+            dui="D000001",
+            descriptor={
+                "lockedBy": owner,
+                "labels": {
+                    "en": "Test",
+                    "target": "Translation",
+                    "prefCui": "M000001",
+                    "dtype": "Descriptor",
+                },
+            },
+            item={
+                "cui": "M000001",
+                "rc": "http://id.nlm.nih.gov/mesh/M000001",
+                "label": "Test",
+                "lang": "cs",
+                "rel": "narrowerConcept",
+                "terms": {"en": [], "target": []},
+                "active": "true",
+            },
+            isDbLocked=lambda: maintenance,
+            getLockedBy=lambda *args: "1___reviewer",
+            random_id=lambda: "test-row",
+        )
+    button = next(
+        (tag for tag in re.findall(r"<button\b[^>]*>", html) if control in tag), None
+    )
+    usable = (
+        button is not None and "disabled" not in button and "invisible" not in button
+    )
+    assert usable == (not maintenance and owner in ("", "1___reviewer"))
+
+
+@pytest.mark.parametrize("maintenance", [False, True])
+@pytest.mark.parametrize(
+    "role", ["admin", "manager", "editor", "contributor", "viewer"]
+)
+def test_delete_confirmation_respects_maintenance_and_roles(web_app, role, maintenance):
+    from flask import render_template, session
+
+    with web_app.test_request_context("/"):
+        session["ugroup"] = role
+        html = render_template(
+            "modals/delete-concept.html", isDbLocked=lambda: maintenance
+        )
+    assert ('id="target-form"' in html) == (
+        not maintenance and role in ("admin", "manager", "editor")
+    )
+    assert ('id="target-form-purge"' in html) == (
+        not maintenance and role in ("admin", "manager")
+    )
+    assert ">Cancel</button>" in html

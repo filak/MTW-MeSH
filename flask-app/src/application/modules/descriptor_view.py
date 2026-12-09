@@ -4,6 +4,8 @@ import json
 import re
 from textwrap import wrap
 
+from flask import current_app as app
+
 
 def _scalar(value: str | None) -> str:
     """Encode a string or null as a safe YAML scalar."""
@@ -57,6 +59,8 @@ def parse_adview(data: dict) -> str | None:
     if not rows:
         return None
 
+    target_lang = app.config["TARGET_LANG"]
+
     def value(row: dict, key: str) -> str | None:
         return row.get(key, {}).get("value")
 
@@ -71,7 +75,7 @@ def parse_adview(data: dict) -> str | None:
                 "preferred": value(row, "conceptPreferred") in {"true", "1"},
                 "scopeNote": {
                     "en": value(row, "scopeEn"),
-                    "cs": value(row, "scopeCs"),
+                    target_lang: value(row, "scopeTarget"),
                 },
                 "terms": [],
             },
@@ -85,7 +89,7 @@ def parse_adview(data: dict) -> str | None:
                 "id": term_id,
                 "preferred": value(row, "termPreferred") in {"true", "1"},
                 "en": value(row, "labelEn"),
-                "cs": value(row, "labelCs"),
+                target_lang: value(row, "labelTarget"),
             }
             concept["terms"].append(terms[key])
 
@@ -110,7 +114,7 @@ def parse_adview(data: dict) -> str | None:
                 "    preferredTerm:",
             ]
         )
-        for language in ("en", "cs"):
+        for language in ("en", target_lang):
             preferred = next(
                 (
                     term[language]
@@ -121,7 +125,7 @@ def parse_adview(data: dict) -> str | None:
             )
             lines.append(f"      {language}: {_scalar(preferred)}")
         lines.extend(["", "    nonPreferredTerms:"])
-        for language in ("en", "cs"):
+        for language in ("en", target_lang):
             labels = dict.fromkeys(
                 term[language]
                 for term in concept["terms"]
@@ -130,7 +134,7 @@ def parse_adview(data: dict) -> str | None:
             lines.append(f"      {language}:" + ("" if labels else " []"))
             lines.extend("        - " + _scalar(label) for label in labels)
         lines.extend(["", "    scopeNote:"])
-        for language in ("en", "cs"):
+        for language in ("en", target_lang):
             # Notes use the indentation of the containing concept.
             note_lines = []
             _note(note_lines, language, concept["scopeNote"][language])

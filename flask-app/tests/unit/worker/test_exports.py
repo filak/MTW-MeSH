@@ -1,4 +1,4 @@
-"""Preserve RDF literal contents when converting SPARQL export rows."""
+"""Preserve RDF literal contents and MARC related-record fields in exports."""
 
 import csv
 import gzip
@@ -95,3 +95,38 @@ def test_legacy_boolean_suffix_does_not_change_plain_text():
         "false",
         "text^^xsd:boolean",
     ]
+
+
+@pytest.mark.parametrize("related_id", ["Q000002", "D000002"])
+@pytest.mark.parametrize(
+    "record,expected_label",
+    [
+        ({"eng": "English related"}, "English related"),
+        (
+            {"eng": "English related", "trx": "Translated related", "active": True},
+            "Translated related",
+        ),
+        ({"eng": "Inactive related", "active": False}, None),
+        (None, None),
+    ],
+)
+def test_marc_related_records(related_id, record, expected_label):
+    app = Flask(__name__)
+    app.config.update(TARGET_LANG="fr", MARC_CATCODE="TEST", MARC_MESHCODE="testmesh")
+    descriptors = {}
+    qualifiers = {}
+    if record is not None:
+        records = qualifiers if related_id.startswith("Q") else descriptors
+        records[related_id] = record
+    item = {"dc": "1", "eng": "Main heading", "rtd": [related_id]}
+
+    with app.app_context():
+        fields = services.getMarcFields(
+            "D000001", item, descriptors, qualifiers, {}, {}
+        )
+
+    related_fields = [line for line in fields.splitlines() if line.startswith("=5")]
+    if expected_label is None:
+        assert related_fields == []
+    else:
+        assert related_fields == [f"=550    $wi$a{expected_label}$iRT$7{related_id}"]

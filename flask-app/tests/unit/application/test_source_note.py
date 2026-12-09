@@ -61,5 +61,5 @@ def test_source_note_edit(
     else:
         assert calls == audits == []
     owner["lockedBy"] = "2___other"
-    assert web_client.post(path, data=data).status_code == 403
-    assert len(calls) == (1 if event else 0)
+    assert web_client.post(path, data=data).status_code == 302
+    assert len(calls) == (2 if event else 0)

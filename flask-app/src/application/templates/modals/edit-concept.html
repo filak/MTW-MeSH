@@ -204,7 +204,7 @@
                         </div>
                     {% endif %}
                     {% if item["lang"] == config.TARGET_LANG and item["lang"] != "en" %}
-                        {% if session.ugroup in ["admin","manager","editor"] %}
+                        {% if session.ugroup in ["admin","manager","editor"] and not isDbLocked() %}
                             {% if item.get("active") == "false" %}
                                 {% if session.ugroup in ["admin","manager"] %}
                                     {% set del_butt_label = "Purge Concept & Terms" %}

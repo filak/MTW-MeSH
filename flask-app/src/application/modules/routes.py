@@ -368,7 +368,7 @@ def update_clipboard(dui):
 
 
 def _require_descriptor_edit(dui: str) -> None:
-    """Check current database and descriptor locks without cached data."""
+    """Check maintenance state and descriptor existence without cached data."""
     if shared_utils.getLockFpath("lockdb").is_file():
         abort(403)
     if not re.fullmatch(r"[DQ][0-9]+", dui):
@@ -378,9 +378,6 @@ def _require_descriptor_edit(dui: str) -> None:
         abort(503)
     if not data["results"]["bindings"]:
         abort(404)
-    owner = sparql.parseDescriptor(data).get("lockedBy")
-    if owner and owner != mtu.get_locked_by(session["userid"], session["uname"]):
-        abort(403)
 
 
 @app.route("/update_concept/dui:<dui>/pref:<pref>", methods=["POST"])
@@ -564,6 +561,9 @@ def update_concept(dui, pref):
 @app.route("/add_cpid/dui:<dui>/cui:<cui>", methods=["POST"])
 @login_required
 def add_cpid(dui, cui):
+
+    if shared_utils.getLockFpath("lockdb").is_file():
+        abort(403)
 
     if session["ugroup"] not in ["admin"]:
         msg = "Insufficient priviledges"
@@ -998,6 +998,9 @@ def update_audit():
     if session["ugroup"] not in ["admin", "manager", "editor"]:
         abort(403)
 
+    if shared_utils.getLockFpath("lockdb").is_file():
+        abort(403)
+
     if (
         request.form.get("dui")
         and request.form.get("apid")
@@ -1019,6 +1022,7 @@ def update_audit():
             app.logger.error(msg)
             return redirect(url_for("search", dui=dui))
 
+        event = audit["event"]
         if audit.get("resolvedby"):
             msg = "Update CANCELLED : Audit already updated for : " + event
             flash(msg, "warning")
@@ -1028,6 +1032,89 @@ def update_audit():
             tstate = "approved"
         else:
             tstate = "rejected"
+
+        rollback_message = None
+        result_ok = True
+        if tstate == "rejected" and audit.get("event") == "set_notrx":
+            params = json.loads(audit["params"])
+            curi = params.get("curi")
+            old = params.get("old", {})
+            if not curi or "terms" not in old:
+                flash(
+                    "Rollback FAILED: The previous concept terms are missing.", "danger"
+                )
+                return redirect(url_for("search", dui=dui, tab="history"))
+            term_list = [
+                dict(
+                    term,
+                    operation="restore",
+                    concept=curi,
+                    turi=term["rt"],
+                    rel="preferredTerm" if term["ttype"] == "B" else "term",
+                )
+                for term in old["terms"]
+            ]
+            result_ok = sparql.updateSparqlBatch(
+                "concept",
+                concept_list=[dict(operation="clear_notrx", concept=curi, notrx="ok")],
+                term_list=term_list,
+                dui=audit["dui"],
+                cache=cache,
+            )
+            rollback_message = "Concept terms RESTORED and concept SET as Translatable"
+
+        elif tstate == "rejected" and event in (
+            "delete_concept",
+            "insert_concept",
+            "delete_scopeNote",
+            "delete_scopeNoteTrx",
+            "insert_sourceNote",
+            "update_sourceNote",
+            "delete_sourceNote",
+        ):
+            params = json.loads(audit.get("params") or "{}")
+            curi = params.get("curi")
+            if not curi:
+                flash("Rollback FAILED: The concept snapshot is missing.", "danger")
+                return redirect(url_for("search", dui=dui, tab="history"))
+            if event in ("delete_concept", "insert_concept"):
+                operation = "restore" if event == "delete_concept" else "delete"
+                result_ok = sparql.updateSparqlBatch(
+                    "concept",
+                    concept_list=[dict(concept=curi, operation=operation)],
+                    term_list=[],
+                    dui=audit["dui"],
+                    cache=cache,
+                )
+                rollback_message = (
+                    "Concept RESTORED : " + cui
+                    if event == "delete_concept"
+                    else "Concept proposal REJECTED : " + cui
+                )
+            else:
+                predicate = params.get("predicate")
+                old = params.get("old")
+                if not predicate or not isinstance(old, str):
+                    flash("Rollback FAILED: The previous note is missing.", "danger")
+                    return redirect(url_for("search", dui=dui, tab="history"))
+                result_ok = sparql.updateTriple(
+                    template="note",
+                    insert=bool(old),
+                    uri=curi,
+                    predicate=predicate,
+                    value=old,
+                    lang=params.get("lang") or app.config["TARGET_LANG"],
+                    dui=audit["dui"],
+                    cache=cache,
+                )
+                rollback_message = "Concept note changes REVERTED : " + cui
+
+        if not result_ok:
+            flash(
+                "Rollback FAILED: The proposal remains pending. Try again later.",
+                "danger",
+            )
+            return redirect(url_for("search", dui=dui, tab="history"))
 
         upd_err = None
         upd_err = mdb.updateAuditResolved(
@@ -1047,102 +1134,9 @@ def update_audit():
             app.logger.error(msg)
             return redirect(url_for("search", dui=dui))
 
-        params = audit.get("params")
-        if params:
-            params = json.loads(params)
-
-        curi = params.get("curi")
-        if curi and tstate == "rejected":
-
-            if event == "delete_concept":
-                concept_list = []
-                cd = {}
-                cd["concept"] = curi
-                cd["operation"] = "restore"
-                concept_list.append(cd)
-                result_ok = sparql.updateSparqlBatch(
-                    "concept",
-                    concept_list=concept_list,
-                    term_list=[],
-                    dui=dui,
-                    cache=cache,
-                )
-
-                if result_ok:
-                    msg = "Concept RESTORED : " + cui
-                    flash(msg, "success")
-                    return redirect(url_for("search", dui=dui))
-
-            if event == "insert_concept":
-                concept_list = []
-                cd = {}
-                cd["concept"] = curi
-                cd["operation"] = "delete"
-                concept_list.append(cd)
-                result_ok = sparql.updateSparqlBatch(
-                    "concept",
-                    concept_list=concept_list,
-                    term_list=[],
-                    dui=dui,
-                    cache=cache,
-                )
-
-                if result_ok:
-                    msg = "Concept proposal REJECTED : " + cui
-                    flash(msg, "info")
-                    return redirect(url_for("search", dui=dui))
-
-            if event == "set_notrx":
-                concept_list = []
-                cd = {}
-                cd["concept"] = curi
-                cd["notrx"] = "ok"
-                concept_list.append(cd)
-                result_ok = sparql.updateSparqlBatch(
-                    "concept",
-                    concept_list=concept_list,
-                    term_list=[],
-                    dui=dui,
-                    cache=cache,
-                )
-
-                if result_ok:
-                    msg = "Concept SET as Translatable"
-                    flash(msg, "success")
-                    return redirect(url_for("search", dui=dui))
-
-            # if event in ['update_scopeNote', 'delete_scopeNote', 'update_scopeNoteTrx', 'delete_scopeNoteTrx', 'insert_scopeNoteTrx']:
-            if event in [
-                "delete_scopeNote",
-                "delete_scopeNoteTrx",
-                "insert_sourceNote",
-                "update_sourceNote",
-                "delete_sourceNote",
-            ]:
-                predicate = params.get("predicate")
-                # if event == 'insert_scopeNoteTrx':
-                #     old = ''
-                # else:
-                #     old = params.get('old')
-                old = params.get("old")
-                lang = params.get("lang")
-                if not lang:
-                    lang = app.config["TARGET_LANG"]
-                if predicate:
-                    result_ok = sparql.updateTriple(
-                        template="note",
-                        insert=True,
-                        uri=curi,
-                        predicate=predicate,
-                        value=old,
-                        lang=lang,
-                        dui=dui,
-                        cache=cache,
-                    )
-                    if result_ok:
-                        msg = "Concept note changes REVERTED : " + cui
-                        flash(msg, "success")
-                        return redirect(url_for("search", dui=dui))
+        if rollback_message:
+            flash(rollback_message, "success")
+            return redirect(url_for("search", dui=dui))
 
         if tstate == "rejected":
             msg = event.upper() + " marked as REJECTED - revert the changes manually !"

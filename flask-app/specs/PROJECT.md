@@ -84,6 +84,20 @@ For frozen executables, use `instance/` beside the executable.
 Both processes use the same configured export and temporary directories.
 Preserve output filenames, compression formats, refresh intervals, and file locks.
 
+## Concept proposal rejection
+
+When a `set_notrx` proposal is rejected, clear the not-translatable flag and
+restore the previous target-language terms from the audit snapshot in one SPARQL
+batch. Restore their saved identifiers, relationships, and metadata. Resolve the
+audit only after the batch succeeds. If the batch fails or the term snapshot is
+missing, keep the proposal unresolved so the operation can be retried.
+
+Apply the same ordering to every supported automatic rollback. This includes
+rejected concept insertions and deletions, scope note deletions, and source note
+insertions, updates, and deletions. Use the event stored in the audit record to
+select the rollback. If a rollback fails or its required snapshot is missing,
+do not change the audit status, resolver, or review comment.
+
 ## Concept source notes
 
 Store Concept source notes in `mesht:sourceNote` with the configured `TARGET_LANG`
@@ -121,10 +135,16 @@ Sessions created before this validation was introduced require a new login.
 Allow descriptor lock changes for contributors, editors, managers, and administrators.
 Allow managers and administrators to override another user's descriptor lock.
 Block descriptor lock changes while the database maintenance lock exists.
-Revalidate descriptor locks before concept and note edits. Reject edits while
-the database maintenance lock exists. If another user owns the descriptor lock,
-reject the edit. Managers and administrators must first override that lock
-through the descriptor lock controls.
+Descriptor locks are advisory flags that show who is working on a translation.
+The server does not reject concept or note edits, proposals, or proposal resolution
+because another user owns the descriptor flag. The edit modals retain ownership
+conditions on proposal and save controls. They also hide and disable an editor's
+concept deletion control when another user owns the flag.
+Keep the flag visible and retain the ownership rules for changing the flag itself.
+Reject concept and note edits, custom concept identifier allocation, and audit
+approval or rejection while the database maintenance lock exists. Check this lock
+on the server before changing RDF or audit status. Do not rely on hidden controls
+in the user interface to enforce the database maintenance lock.
 
 Serialize custom concept identifier allocation with exclusive creation of
 `_cpid.lock` in the configured temporary directory. Keep the lock through the

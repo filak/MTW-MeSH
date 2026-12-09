@@ -944,7 +944,6 @@ def getMarcFields(
         else:
             des = descriptors.get(d)
         if des:
-            des = descriptors.get(d)
             if des.get("active", True) is True:
                 trx = des.get("trx")
                 if not trx:

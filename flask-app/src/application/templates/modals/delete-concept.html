@@ -20,7 +20,7 @@
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary ml-3" data-dismiss="modal">Cancel</button>
-                {% if session.ugroup in ["admin","manager","editor"] %}
+                {% if session.ugroup in ["admin","manager","editor"] and not isDbLocked() %}
                     <button type="button"
                             class="btn btn-warning ml-3 deleteConceptButton"
                             data-dismiss="modal"
@@ -29,7 +29,7 @@
                             id="target-form"
                             title="">Delete</button>
                 {% endif %}
-                {% if session.ugroup in ["admin","manager"] %}
+                {% if session.ugroup in ["admin","manager"] and not isDbLocked() %}
                     <button type="button"
                             class="btn btn-danger ml-3 deleteConceptButton"
                             data-dismiss="modal"

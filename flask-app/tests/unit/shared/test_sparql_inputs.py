@@ -438,9 +438,13 @@ def test_all_templates_compile_with_registered_filters(sparql_app):
     parseQuery(query)
 
 
-def test_adview_preserves_hierarchy_and_separate_language_terms(sparql_app):
+@pytest.mark.parametrize("target_lang", ["cs", "fr", "de"])
+def test_adview_preserves_hierarchy_and_separate_language_terms(
+    sparql_app, target_lang
+):
     from application.modules.descriptor_view import parse_adview
 
+    sparql_app.config["TARGET_LANG"] = target_lang
     graph = Graph().parse(
         data=f"""
         @prefix mesh: <{SOURCE}> .
@@ -450,17 +454,19 @@ def test_adview_preserves_hierarchy_and_separate_language_terms(sparql_app):
             meshv:annotation "Descriptor annotation"@en ;
             meshv:concept mesh:M1, mesh:M2 ; mesht:concept <{CUSTOM}> .
         mesh:M1 meshv:scopeNote "English note"@en ;
-            mesht:scopeNote "Česká poznámka"@cs, "Other note"@de ;
+            mesht:scopeNote "Target note"@{target_lang}, "Other note"@it ;
             meshv:preferredTerm mesh:T1 ; meshv:term mesh:T1, mesh:T2 ;
             mesht:preferredTerm <{TARGET}cze0074248> ;
             mesht:term <{TARGET}cze0074249> .
         mesh:T1 meshv:prefLabel "Diuretics"@en .
         mesh:T2 meshv:prefLabel "Diuretic"@en .
-        <{TARGET}cze0074248> mesht:prefLabel "diuretika"@cs .
-        <{TARGET}cze0074249> mesht:prefLabel "jiný termín"@cs .
+        <{TARGET}cze0074248> mesht:prefLabel "Target preferred"@{target_lang},
+            "Other preferred"@it .
+        <{TARGET}cze0074249> mesht:prefLabel "Target synonym"@{target_lang},
+            "Other synonym"@it .
         <{CUSTOM}> mesht:scopeNote "Custom English note"@en ;
             mesht:preferredTerm <{TARGET}custom-term> .
-        <{TARGET}custom-term> mesht:prefLabel "vlastní termín"@cs .
+        <{TARGET}custom-term> mesht:prefLabel "Custom target term"@{target_lang} .
         """,
         format="turtle",
     )
@@ -476,36 +482,42 @@ def test_adview_preserves_hierarchy_and_separate_language_terms(sparql_app):
 
     preferredTerm:
       en: Diuretics
-      cs: diuretika
+      {target_lang}: Target preferred
 
     nonPreferredTerms:
       en:
         - Diuretic
-      cs:
-        - jiný termín
+      {target_lang}:
+        - Target synonym
 
     scopeNote:
       en: >-
         English note
-      cs: >-
-        Česká poznámka
+      {target_lang}: >-
+        Target note
 """ in view
     assert f"""  - id: "{SOURCE}M2"
     preferredConcept: false
 
     preferredTerm:
       en: null
-      cs: null
+      {target_lang}: null
 
     nonPreferredTerms:
       en: []
-      cs: []
+      {target_lang}: []
 
     scopeNote:
       en: null
-      cs: null
+      {target_lang}: null
 """ in view
     assert "        Custom English note\n" in view
+    assert f"      {target_lang}: Custom target term\n" in view
+    assert "Other note" not in view
+    assert "Other preferred" not in view
+    assert "Other synonym" not in view
+    if target_lang != "cs":
+        assert "      cs:" not in view
     assert view.count("    preferredConcept: false\n") == 2
     assert view.count("        - Diuretic\n") == 1
     assert parse_adview({"results": {"bindings": []}}) is None
@@ -540,7 +552,7 @@ def test_descriptor_modal_escapes_dview(sparql_app):
 @pytest.mark.parametrize(
     "label", ["null", "true", "Yes", "a: b", "a # b", "a\nb", "", "a ", " a"]
 )
-def test_adview_quotes_ambiguous_yaml_labels(label):
+def test_adview_quotes_ambiguous_yaml_labels(sparql_app, label):
     from application.modules.descriptor_view import parse_adview
 
     row = {

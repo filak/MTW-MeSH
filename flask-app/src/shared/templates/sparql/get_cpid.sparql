@@ -1,3 +1,4 @@
+{# djlint:off #}
 ## Custom Concept mesht:identifier query v1.0
 ## params: query (cpid), concept (uri)
 
@@ -18,3 +19,4 @@ SELECT * {
     LIMIT 1
   }
 }
+{# djlint:on #}

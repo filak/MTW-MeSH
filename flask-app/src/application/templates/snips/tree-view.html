@@ -4,6 +4,14 @@
             <h4>{{ dui }}</h4>
         </li>
         <li class="list-inline-item">
+            <button class="btn btn-primary mr-1"
+                    id="copy-translation-prompt"
+                    type="button"
+                    title="EXPERIMENTAL: Copy the translation helper prompt for a LLM chatbot"
+                    aria-label="Prompt"
+                    {% if not translation_prompt %}disabled{% endif %}>
+                <i class="fas fa-terminal"></i>
+            </button>
             <button class="btn btn-info mr-1"
                     type="button"
                     title="Show Descriptor view"
@@ -41,6 +49,17 @@
                 <i class="fas fa-leaf" aria-hidden="true"></i></a>
         </li>
     </ul>
+    {% if translation_prompt %}
+        <script id="translation-prompt" type="application/json">{{ translation_prompt|tojson }}</script>
+    {% endif %}
+    <div id="translation-prompt-copied"
+         class="alert alert-success"
+         role="status"
+         hidden>Prompt copied.</div>
+    <div id="translation-prompt-copy-failed"
+         class="alert alert-danger"
+         role="alert"
+         hidden>Could not copy the prompt. Check clipboard permissions and use HTTPS.</div>
     <ul class="list-unstyled">
         {% for row in tree['results']['bindings'] %}
             <li class="mb-1">

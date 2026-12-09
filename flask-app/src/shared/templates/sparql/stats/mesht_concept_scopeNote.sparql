@@ -1,3 +1,4 @@
+{# djlint:off #}
 ## Stats query - custom nonPreferred Concepts nonPref terms - v1.0
 
 {% include 'sparql/_namespaces.sparql' %}
@@ -26,3 +27,4 @@ select (COUNT(*) AS ?count) {
   }
 }
 }
+{# djlint:on #}

@@ -1,6 +1,8 @@
 """Exercise SPARQL boundaries without contacting a SPARQL server."""
 
 from types import SimpleNamespace
+import json
+from pathlib import Path
 
 import pytest
 import requests
@@ -237,7 +239,14 @@ def test_batch_rejects_missing_or_unknown_concept_operation(
 
 @pytest.mark.parametrize(
     "template",
-    ["descriptor", "tree", "descriptor_view", "descriptor_view_trx", "get_cpid"],
+    [
+        "descriptor",
+        "tree",
+        "descriptor_view",
+        "descriptor_view_trx",
+        "descriptor_view_ag",
+        "get_cpid",
+    ],
 )
 def test_valid_read_templates_preserve_supported_identifiers(
     sparql_app, sent, template
@@ -273,7 +282,14 @@ def test_resource_rejects_invalid_structure_before_post(sparql_app, sent, value)
 
 @pytest.mark.parametrize(
     "template",
-    ["descriptor", "tree", "concepts_terms", "descriptor_view", "descriptor_view_trx"],
+    [
+        "descriptor",
+        "tree",
+        "concepts_terms",
+        "descriptor_view",
+        "descriptor_view_trx",
+        "descriptor_view_ag",
+    ],
 )
 def test_identifier_injection_cannot_reach_query_endpoint(sparql_app, sent, template):
     with pytest.raises(BadRequest):
@@ -396,3 +412,127 @@ def test_all_templates_compile_with_registered_filters(sparql_app):
         otype="Qualifier",
     )
     parseQuery(query)
+
+
+def test_adview_preserves_hierarchy_and_separate_language_terms(sparql_app):
+    from application.modules.descriptor_view import parse_adview
+
+    graph = Graph().parse(
+        data=f"""
+        @prefix mesh: <{SOURCE}> .
+        @prefix meshv: <{SOURCE}vocab#> .
+        @prefix mesht: <http://example.test/vocab/> .
+        mesh:D004232 meshv:preferredConcept mesh:M1 ;
+            meshv:annotation "Descriptor annotation"@en ;
+            meshv:concept mesh:M1, mesh:M2 ; mesht:concept <{CUSTOM}> .
+        mesh:M1 meshv:scopeNote "English note"@en ;
+            mesht:scopeNote "Česká poznámka"@cs, "Other note"@de ;
+            meshv:preferredTerm mesh:T1 ; meshv:term mesh:T1, mesh:T2 ;
+            mesht:preferredTerm <{TARGET}cze0074248> ;
+            mesht:term <{TARGET}cze0074249> .
+        mesh:T1 meshv:prefLabel "Diuretics"@en .
+        mesh:T2 meshv:prefLabel "Diuretic"@en .
+        <{TARGET}cze0074248> mesht:prefLabel "diuretika"@cs .
+        <{TARGET}cze0074249> mesht:prefLabel "jiný termín"@cs .
+        <{CUSTOM}> mesht:scopeNote "Custom English note"@en ;
+            mesht:preferredTerm <{TARGET}custom-term> .
+        <{TARGET}custom-term> mesht:prefLabel "vlastní termín"@cs .
+        """,
+        format="turtle",
+    )
+    query = render_template("sparql/descriptor_view_ag.sparql", query="D004232")
+    data = json.loads(graph.query(query).serialize(format="json"))
+    view = parse_adview(data)
+    assert view.startswith(
+        'descriptor:\n  id: D004232\n  preferredConceptId: "' + SOURCE + 'M1"\n'
+        "  annotation:\n    en: >-\n      Descriptor annotation\n\nconcepts:\n"
+    )
+    assert f"""  - id: "{SOURCE}M1"
+    preferredConcept: true
+
+    preferredTerm:
+      en: Diuretics
+      cs: diuretika
+
+    nonPreferredTerms:
+      en:
+        - Diuretic
+      cs:
+        - jiný termín
+
+    scopeNote:
+      en: >-
+        English note
+      cs: >-
+        Česká poznámka
+""" in view
+    assert f"""  - id: "{SOURCE}M2"
+    preferredConcept: false
+
+    preferredTerm:
+      en: null
+      cs: null
+
+    nonPreferredTerms:
+      en: []
+      cs: []
+
+    scopeNote:
+      en: null
+      cs: null
+""" in view
+    assert "        Custom English note\n" in view
+    assert view.count("    preferredConcept: false\n") == 2
+    assert view.count("        - Diuretic\n") == 1
+    assert parse_adview({"results": {"bindings": []}}) is None
+    # Repeated endpoint bindings must not repeat terms in the formatted output.
+    data["results"]["bindings"] *= 2
+    assert parse_adview(data) == view
+
+
+def test_adview_does_not_invent_a_missing_descriptor(sparql_app):
+    query = render_template("sparql/descriptor_view_ag.sparql", query="D004232")
+    assert list(Graph().query(query)) == []
+
+
+def test_descriptor_modal_escapes_dview(sparql_app):
+    from jinja2 import FileSystemLoader
+
+    sparql_app.jinja_env.loader = FileSystemLoader(
+        Path(__file__).resolve().parents[3] / "src/application/templates"
+    )
+    html = render_template(
+        "modals/show-desc-view.html",
+        dui="D004232",
+        descriptor={"labels": {"en": "Diuretics"}},
+        dview="Existing descriptor view\ndescriptor:\n  id: </pre><script>alert(1)</script>\n",
+    )
+    assert "Existing descriptor view" in html
+    assert "<script>" not in html
+    assert "&lt;script&gt;" in html
+    assert "descriptor:\n  id:" in html
+
+
+@pytest.mark.parametrize(
+    "label", ["null", "true", "Yes", "a: b", "a # b", "a\nb", "", "a ", " a"]
+)
+def test_adview_quotes_ambiguous_yaml_labels(label):
+    from application.modules.descriptor_view import parse_adview
+
+    row = {
+        key: {"value": val}
+        for key, val in {
+            "descriptor": SOURCE + "D004232",
+            "preferredConcept": "concept-1",
+            "concept": "concept-1",
+            "conceptPreferred": "true",
+            "term": "term-1",
+            "termPreferred": "true",
+            "labelEn": label,
+            "scopeEn": "First line\nSecond line\n",
+        }.items()
+    }
+    view = parse_adview({"results": {"bindings": [row]}})
+    assert "      en: " + json.dumps(label) + "\n" in view
+    assert '      en: "First line\\nSecond line\\n"\n' in view
+    assert "  annotation:\n    en: null\n" in view

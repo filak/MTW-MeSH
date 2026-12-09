@@ -1,3 +1,4 @@
+{# djlint:off #}
 ### Not translated nonPreferred Concepts v1.2 ###
 
 {% include 'sparql/_namespaces.sparql' %}
@@ -30,3 +31,4 @@ WHERE {
   FILTER (!BOUND(?ntxnc))
 }
 ORDER BY ?label LIMIT 200
+{# djlint:on #}

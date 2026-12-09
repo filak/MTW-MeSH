@@ -9,6 +9,7 @@ import json
 import pprint
 import re
 import requests
+from markupsafe import Markup
 
 from contextlib import closing
 from timeit import default_timer as timer
@@ -20,6 +21,7 @@ from application.main import cache, limiter
 from application.modules import database as mdb
 from application.modules import sparql as sparql
 from application.modules import utils as mtu
+from application.modules.descriptor_view import parse_adview
 from application.modules.auth import login_required, check_pwd, get_auth_version
 
 from flask import (
@@ -1479,6 +1481,7 @@ def search(dui, action):
     hits = {}
     hits_cnt = 0
     dview = ""
+    adview = None
 
     if request.args.get("tab"):
         ttab = request.args.get("tab").strip()
@@ -1546,6 +1549,10 @@ def search(dui, action):
             show_elapsed(t0, started=started, tag="dview_data")
 
             dview = mtu.cleanDescView(dview)
+
+            adview_data = shared_sparql.getSparqlData("descriptor_view_ag", query=dui)
+            if adview_data:
+                adview = parse_adview(adview_data)
 
             store_visited(dui, descriptor["labels"]["en"])
             show_elapsed(t0, started=desc_started, tag="desc_data processed")
@@ -1617,6 +1624,13 @@ def search(dui, action):
         qtp=session.get("qtp"),
         audit=audit,
         dview=dview,
+        adview=adview,
+        translation_prompt=(
+            # Preserve plain text here. The page embeds this result with tojson.
+            render_template("prompt_trx.html", adview=Markup(adview), descriptor=descriptor)
+            if adview
+            else None
+        ),
     )
 
 

@@ -1,3 +1,4 @@
+{# djlint:off #}
 ## Descriptor predicates stats query v1.1
 
 {% include 'sparql/_namespaces.sparql' %}
@@ -21,3 +22,4 @@ WHERE {
   ?t mesht:prefLabel ?val
   FILTER(NOT EXISTS { ?c mesht:preferredTerm ?pt })
 }
+{# djlint:on #}

@@ -1,0 +1,38 @@
+{# djlint:off #}
+{% include "sparql/_namespaces.sparql" %}
+
+## Structured descriptor view. Source and target terms retain their own IDs.
+SELECT DISTINCT ?descriptor ?preferredConcept ?annotationEn ?concept ?conceptPreferred
+                ?scopeEn ?scopeCs ?term ?termPreferred ?labelEn ?labelCs
+WHERE {
+  BIND(mesh:{{ query|sparql_mesh_id }} AS ?descriptor)
+  ?descriptor meshv:preferredConcept ?preferredConcept .
+  OPTIONAL { ?descriptor meshv:annotation ?annotationEn }
+  ?descriptor (meshv:preferredConcept|meshv:concept|mesht:concept) ?concept .
+  BIND(?concept = ?preferredConcept AS ?conceptPreferred)
+
+  OPTIONAL { ?concept meshv:scopeNote ?sourceScopeEn }
+  OPTIONAL {
+    ?concept mesht:scopeNote ?targetScopeEn .
+    FILTER(LANG(?targetScopeEn) = "en")
+  }
+  BIND(COALESCE(?sourceScopeEn, ?targetScopeEn) AS ?scopeEn)
+  OPTIONAL {
+    ?concept mesht:scopeNote ?scopeCs .
+    FILTER(LANG(?scopeCs) = "cs")
+  }
+  OPTIONAL {
+    ?concept (meshv:preferredTerm|meshv:term|mesht:preferredTerm|mesht:term) ?term .
+    BIND(EXISTS {
+      ?concept (meshv:preferredTerm|mesht:preferredTerm) ?term
+    } AS ?termPreferred)
+    OPTIONAL { ?term meshv:prefLabel ?labelEn }
+    OPTIONAL {
+      ?term mesht:prefLabel ?labelCs .
+      FILTER(LANG(?labelCs) = "cs")
+    }
+  }
+}
+ORDER BY DESC(?conceptPreferred) ?concept DESC(?termPreferred) ?term
+         ?scopeEn ?scopeCs ?labelEn ?labelCs ?annotationEn
+{# djlint:on #}

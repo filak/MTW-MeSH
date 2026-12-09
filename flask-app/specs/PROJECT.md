@@ -1,5 +1,19 @@
 # MTW-MeSH project constraints
 
+## Purpose and translation languages
+
+MTW-MeSH supports translation of English MeSH into different target languages.
+Target languages include Czech (`cs`), French (`fr`), and German (`de`).
+The project is not limited to these languages.
+
+Use `TARGET_LANG` to select the target language for each configuration.
+Use `SOURCE_NS` for source MeSH resources and `TARGET_NS` for target resources.
+Keep translation processing, validation, views, and exports independent of a
+specific target language. Use the configured target language for RDF language tags.
+Keep the user interface language separate from the MeSH target language.
+Treat Czech configuration values and legacy identifiers as compatibility cases,
+not as requirements for other translations.
+
 ## Runtime and source layout
 
 Use Python 3.12 for development and production.
@@ -48,6 +62,23 @@ For frozen executables, load templates from `templates/` beside the executable.
 The Windows build copies both source template directories to this directory.
 Keep static resources in their existing locations.
 
+The descriptor view modal includes the structured `adview` as YAML text.
+Use `sparql/descriptor_view_ag.sparql` to retrieve its concept and term rows.
+Group rows in `application/modules/descriptor_view.py`.
+Keep full concept URIs as IDs. Use `preferredConceptId` for the descriptor link.
+Include the English descriptor annotation.
+Collect `preferredTerm` labels by language within each concept.
+Collect `nonPreferredTerms` as separate English and configured target-language lists.
+Do not infer translation pairs between nonpreferred terms.
+Use YAML `null` for missing labels and notes. Use `[]` for empty term lists.
+Keep concepts without terms. Return formatted text from `parse_adview`.
+Use folded blocks for notes when folding preserves the text.
+Read English notes from `meshv:scopeNote`, with English `mesht:scopeNote` as a fallback.
+Read target-language notes and labels with the configured `TARGET_LANG` tag.
+Show preferred concepts and terms first. Sort each remaining group by URI.
+If a scalar has multiple values, use the first value in query order.
+Fetch this view without a separate cache entry so edits do not leave stale data.
+
 Keep configuration and runtime data in the project-root `instance/` directory.
 For frozen executables, use `instance/` beside the executable.
 Both processes use the same configured export and temporary directories.
@@ -55,7 +86,7 @@ Preserve output filenames, compression formats, refresh intervals, and file lock
 
 ## Security and operations
 
-Use `Flask-Limiter==4.1.1` for request limits.
+Use `Flask-Limiter` for request limits.
 Limit login POST requests to 10 per minute for each client address.
 Use in-process rate limit storage for the single web server process.
 Rate limit counters reset when the process restarts.
@@ -101,9 +132,11 @@ Do not log request headers or request environments.
 
 Validate SPARQL structural inputs before sending a query or update.
 Allow source MeSH identifiers in `SOURCE_NS`.
-Allow custom UUIDs and legacy Czech identifiers in `TARGET_NS`.
+Allow custom UUIDs in the configured `TARGET_NS` for each target language.
+Retain support for legacy Czech identifiers in `TARGET_NS` for compatibility.
 Legacy Czech identifiers use `cze` followed by seven ASCII digits, such as
 `cze0074248`. Preserve existing identifier values during updates.
+Do not require the `cze` identifier format for other translations.
 Allow only the supported predicate names, relationships, operations, languages,
 and object types. Reject invalid structural inputs with HTTP 400.
 Use the shared SPARQL Jinja filters to serialize complete RDF literals and resources.
@@ -112,8 +145,7 @@ Keep text normalization separate from RDF serialization. Encode each value once.
 Do not insert request values into SPARQL comments.
 Preserve Lucene search syntax inside the serialized SPARQL search literal.
 Use djLint only for HTML Jinja templates. Exclude `.sparql` files from djLint.
-HTML formatting can change namespace IRIs. Do not add djLint suppression directives
-to SPARQL templates. Verify Jinja compilation and rendered SPARQL syntax with
+HTML formatting can change namespace IRIs. Verify Jinja compilation and rendered SPARQL syntax with
 the focused parser tests.
 
 ## Verification
@@ -140,7 +172,6 @@ python -m djlint <template_path> --profile=jinja --reformat
 ```
 
 Exclude `.sparql` files from djLint. HTML formatting can change namespace IRIs.
-Do not add djLint suppression directives to SPARQL templates.
 If a SPARQL template changes, run the Jinja compilation and SPARQL parser tests:
 
 ```powershell

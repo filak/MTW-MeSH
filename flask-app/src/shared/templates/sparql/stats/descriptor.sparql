@@ -1,3 +1,4 @@
+{# djlint:off #}
 ## Descriptor predicates stats query v1.0
 
 {% include 'sparql/_namespaces.sparql' %}
@@ -12,3 +13,4 @@ WHERE {
 }
 } GROUP BY ?p
 ORDER BY ?p
+{# djlint:on #}

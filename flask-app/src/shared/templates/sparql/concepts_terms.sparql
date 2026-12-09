@@ -1,3 +1,4 @@
+{# djlint:off #}
 ## Descriptor query v1.0 - concept terms
 
 {% include "sparql/_namespaces.sparql" %}
@@ -192,3 +193,4 @@ ORDER BY ?ctype ?ttype ?tlabel
     BIND('TRX' as ?status)
   }
 }
+{# djlint:on #}

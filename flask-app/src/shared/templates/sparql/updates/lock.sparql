@@ -1,3 +1,4 @@
+{# djlint:off #}
 ## Update mesht: attribute
 ## params: Descriptor URI + (un)lock
 
@@ -24,3 +25,4 @@
       };
 
 {% endif %}
+{# djlint:on #}

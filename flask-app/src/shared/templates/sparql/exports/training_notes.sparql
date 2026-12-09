@@ -1,3 +1,4 @@
+{# djlint:off #}
 ## MeSH training export - notes query v1.1
 
 {% include 'sparql/_namespaces.sparql' %}
@@ -58,3 +59,4 @@ WHERE {
 }
 GROUP BY ?status ?tstatus ?tt ?dui ?cui ?label ?note
 #LIMIT 100
+{# djlint:on #}

@@ -1,3 +1,4 @@
+{# djlint:off #}
 ### Search/Text query v2.0
 ## All Descriptors & Concepts
 ## params: query string [+ filter: active=false]
@@ -211,3 +212,4 @@ GROUP BY
     ?ntx
     ?lockedBy
 ORDER BY DESC(?topscore) ?label_en
+{# djlint:on #}

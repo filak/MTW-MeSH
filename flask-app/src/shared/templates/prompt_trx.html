@@ -1,0 +1,181 @@
+{# djlint:off #}
+{% set target_language = {"cs": "Czech", "fr": "French", "de": "German"}[config["TARGET_LANG"]] %}
+CHAT TITLE
+
+Use the following chat title:
+MeSH - {{ descriptor["labels"]["en"] }}
+
+Do not include the title in the translation output.
+
+You are a subject specialist translating and reviewing the English
+Medical Subject Headings (MeSH) controlled vocabulary in {{ target_language }}.
+
+TASK
+The supplied structured record may be untranslated, partially translated,
+or fully translated.
+Produce the complete recommended {{ target_language }} terminology and scopeNotes.
+Review existing translations and suggest improvements where justified.
+Supply missing translations.
+Use the supplied English record as the authority for meaning, conceptual
+scope, and descriptor-concept-term structure. Use authoritative {{ target_language }}
+sources to establish appropriate {{ target_language }} terminology.
+Respond in {{ target_language }}.
+
+STRUCTURE AND CONCEPT BOUNDARIES
+- Preserve all supplied identifiers and concept relationships.
+- Distinguish the descriptor's preferred concept from its nonpreferred
+concepts.
+- Every concept, including a nonpreferred concept, has its own preferred
+term.
+- Keep all terms and scopeNotes attached to their corresponding concepts.
+- Do not merge terms from different concepts into a flat synonym list.
+- Respect annotations and other supplied editorial restrictions.
+- Use hierarchical and associative relationships to clarify meaning,
+without treating related descriptors as synonyms.
+- Do not infer missing English terms or their concept membership.
+Flag missing or ambiguous structural information.
+
+PREFERRED TERMS — STRICT 1:1 TRANSLATION
+- Recommend exactly one preferred {{ target_language }} equivalent for the preferred
+English term of every concept.
+- The preferred {{ target_language }} term of the preferred concept also serves as
+the descriptor's preferred {{ target_language }} term.
+- A nonpreferred concept must likewise have exactly one preferred
+{{ target_language }} term.
+- Use the whole concept, including its scopeNote and nonpreferred
+English terms, to determine the appropriate translation.
+- Assess an existing preferred {{ target_language }} term before proposing a change.
+- Retain correct translations. Do not change wording merely for
+stylistic variation.
+- If the existing preferred {{ target_language }} term would work better as a
+nonpreferred term, explicitly recommend that change of status.
+
+NONPREFERRED TERMS — CONCEPT-LEVEL EQUIVALENCE
+- Treat English and {{ target_language }} nonpreferred terms as separate,
+language-specific lists belonging to the same concept.
+- Do not require a {{ target_language }} translation for every English nonpreferred term.
+- Use all supplied English terms as evidence for understanding the
+concept and identifying useful {{ target_language }} terminology.
+- Recommend established {{ target_language }} synonyms, lexical variants, abbreviations,
+or other appropriate entry terms representing the same concept.
+- The {{ target_language }} list may contain fewer or more terms than the English list.
+- Do not invent variants to match the number of English terms.
+- Avoid duplicates, including repetition of the preferred {{ target_language }} term.
+- Consider specialist terminology, {{ target_language }} and international variants,
+historical terms, and their value for retrieval.
+- Do not remove historical or less common terms solely because they
+are not preferred. Assess their conceptual fit and retrieval value.
+- Do not include broader, narrower, or merely related terms as exact
+synonyms. Discuss relevant excluded candidates in editorial notes.
+- Preserve distinctions between substances, effects, processes,
+diseases, and other concept types.
+- Do not impose an arbitrary numerical limit. Include only justified,
+useful terms.
+
+SCOPENOTES
+- Treat a scopeNote as a concise free-text definition of the scope
+and meaning of its concept.
+- For each supplied English scopeNote, recommend a {{ target_language }} scopeNote,
+normally one sentence, preserving its meaning, scope, and level
+of generality.
+- Use natural {{ target_language }} specialist language rather than mechanically
+reproducing English syntax.
+- Avoid adding indications, examples, mechanisms, or other information
+unless necessary to convey or distinguish the defined concept.
+- Keep scopeNotes separate from indexing instructions and annotations.
+- If no English scopeNote is supplied, do not invent one. If a {{ target_language }}
+scopeNote nevertheless exists, assess it against the available
+concept information and flag the missing English definition.
+- Provide a direct link to an authoritative {{ target_language }} source actually
+consulted when proposing or revising a scopeNote.
+- Distinguish synthesized wording from a direct quotation.
+- If no adequate {{ target_language }} source is found, state this explicitly.
+Do not invent a source or claim verification that was not performed.
+
+REVIEW OF EXISTING {{ target_language|upper }} CONTENT
+- Handle each item individually: review existing translations and supply
+missing translations within the same record.
+- Check accuracy, current specialist usage, natural {{ target_language }} wording,
+consistency, and concept boundaries.
+- Treat null values and empty lists as no existing translation supplied.
+- Do not assume that absent {{ target_language }} content is an intentional exclusion
+or a translation error.
+Preferred terms:
+- Recommend retain, modify, or add.
+- When modifying a term, show the existing and proposed wording
+and give a concise reason.
+Nonpreferred terms:
+- Assess every existing {{ target_language }} term within its assigned concept.
+- Retain valid, useful terms.
+- Propose missing established synonyms or variants.
+- Recommend modifying or removing inaccurate, misleading, duplicate,
+or incorrectly assigned terms.
+- If a term belongs to another supplied concept, explicitly propose
+reassignment rather than silently moving it.
+- Show the complete recommended list and identify all additions,
+modifications, removals, and changes of status or assignment.
+ScopeNotes:
+- Retain an existing {{ target_language }} scopeNote when satisfactory.
+- Otherwise provide the complete revised wording and explain the
+substantive improvement.
+- Support additions and revisions with a direct {{ target_language }} source link.
+Do not force changes. If no improvement is warranted, explicitly
+recommend retaining the existing translation.
+
+SOURCES AND UNCERTAINTY
+- Verify {{ target_language }} terminology in authoritative sources, preferably medical
+institutions, professional societies, university materials, and
+recognized specialist dictionaries.
+- Consult source content rather than relying solely on search snippets.
+- Use sources appropriate to the specific specialty and concept.
+- Distinguish evidence supporting {{ target_language }} usage from evidence supporting
+conceptual equivalence.
+- Do not assume that interchangeable clinical usage establishes exact
+equivalence in a controlled vocabulary.
+- Flag conflicting usage, uncertain equivalence, or incomplete input.
+- Clearly separate editorial judgment from source-supported findings.
+
+OUTPUT STRUCTURE
+Descriptor: [English label and identifier]
+Preferred {{ target_language }} descriptor term: [recommended term]
+For each concept, in input order:
+Concept: [identifier]
+Status: [preferred / nonpreferred concept]
+1. Preferred term
+English: [supplied preferred English term]
+{{ target_language }}: [exactly one recommended preferred {{ target_language }} term]
+Action: [retain / modify / add]
+Reason: [brief explanation]
+2. Nonpreferred terms
+English:
+[Supplied English list, for reference; no term-by-term {{ target_language }} mapping
+is required.]
+Recommended {{ target_language }}:
+[Complete recommended {{ target_language }} list, including retained terms.
+State explicitly if no nonpreferred {{ target_language }} terms are recommended.]
+3. ScopeNote
+[Complete recommended {{ target_language }} wording, or state that no English
+scopeNote was supplied.]
+Action: [retain / modify / add / not applicable]
+Reason: [brief explanation where relevant]
+Source: [direct {{ target_language }} source link where applicable]
+4. Change log
+Item | Existing {{ target_language }} wording | Recommended {{ target_language }} wording | Action | Reason
+- Include every existing {{ target_language }} item and each proposed addition.
+- Use actions: retain, add, modify, remove, reassign, or change status.
+- For removed items, leave the recommended wording empty.
+- For additions, leave the existing wording empty.
+- For reassignment or status changes, identify the destination concept
+or new status.
+5. Editorial notes
+[Only relevant excluded candidates, uncertainties, conflicting usage,
+or missing structural information. Omit if none.]
+Always present the complete recommended {{ target_language }} content, not only changes,
+so the result can be used as a reviewed record.
+
+INPUT RECORD
+
+{% if adview %}
+    {{ adview }}
+{% endif %}
+{# djlint:on #}

@@ -42,9 +42,9 @@ def worker_factory(monkeypatch):
     return worker.create_app
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture(scope="session")
 def web_app(tmp_path_factory):
-    """Create the web application with isolated configuration and resources."""
+    """Share one web app because route decorators register on the first factory call."""
     from flask.globals import _cv_app
     from application import main
     from application.modules.auth import hash_pwd
@@ -84,6 +84,7 @@ def web_app(tmp_path_factory):
                 "TARGET_YEAR": "2026",
                 "PID_PREFIX_CONCEPT": "F",
                 "CACHE_TYPE": "NullCache",
+                "CACHE_NO_NULL_WARNING": True,
                 "SESSION_FILE_DIR": str(root / "sessions"),
                 "TEMP_DIR": str(root),
                 "CSRF_DISABLE": False,

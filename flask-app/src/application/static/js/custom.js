@@ -2,6 +2,18 @@
 
 $(document).ready(function() {
 
+    $('#copy-translation-prompt').on('click', async function() {
+        $('#translation-prompt-copied').prop('hidden', true);
+        $('#translation-prompt-copy-failed').prop('hidden', true);
+        try {
+            const prompt = JSON.parse($('#translation-prompt').text());
+            await navigator.clipboard.writeText(prompt);
+            $('#translation-prompt-copied').prop('hidden', false);
+        } catch (error) {
+            $('#translation-prompt-copy-failed').prop('hidden', false);
+        }
+    });
+
     $('[data-toggle="tooltip"]').tooltip()
 
     //$('[data-toggle="popover"]').popover();

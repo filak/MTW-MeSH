@@ -1,3 +1,4 @@
+{# djlint:off #}
 ## Browse query v1.1 - always with a treeNumber prefix !
 
 ## Preferred concepts AKA descriptors
@@ -132,3 +133,4 @@ SELECT distinct ?tn ?label ?d ?type ?val ?active ?scn ?scnt ?ntx ?lockedBy {
 }
 
 ORDER BY ?tn
+{# djlint:on #}

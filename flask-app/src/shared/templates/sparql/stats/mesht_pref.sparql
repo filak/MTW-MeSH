@@ -1,3 +1,4 @@
+{# djlint:off #}
 ## Stats query - translated preferred Concepts-descriptors - v1.0
 
 {% include 'sparql/_namespaces.sparql' %}
@@ -26,3 +27,4 @@ WHERE {
 } GROUP BY ?p
 }
 }
+{# djlint:on #}

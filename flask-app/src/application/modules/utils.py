@@ -345,6 +345,11 @@ def getLangTag(lang_code):
     return lang_dict.get(lang_code, "xx")
 
 
+def formatDescView(dview):
+    # TBD
+    return
+
+
 def cleanDescView(dview):
     out = ""
     count = 0

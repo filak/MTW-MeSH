@@ -1,3 +1,4 @@
+{# djlint:off #}
 ## Update mesht: attribute
 ## params: Concept/Descriptor URI + predicate + value + lang
 
@@ -25,3 +26,4 @@
   {% endif %}
 
 {% endif %}
+{# djlint:on #}

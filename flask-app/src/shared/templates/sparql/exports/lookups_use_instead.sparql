@@ -1,3 +1,4 @@
+{# djlint:off #}
 ## useInstead Descriptor-qualifs export query v1.2
 
 {% include 'sparql/_namespaces.sparql' %}
@@ -22,3 +23,4 @@ WHERE {
 }
 GROUP BY ?dui
 #LIMIT 100
+{# djlint:on #}

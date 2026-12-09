@@ -1,3 +1,4 @@
+{# djlint:off #}
 ### Search/Text query v1.5
 ## All Descriptors & Concepts
 ## params: query string [+ filter: active=false]
@@ -165,3 +166,4 @@ ORDER BY DESC(?score)
     {% endif %}
 
 } LIMIT 500
+{# djlint:on #}

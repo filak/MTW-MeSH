@@ -1,3 +1,4 @@
+{# djlint:off #}
 {% if official %}
 {% include "sparql/_namespaces_def.sparql" %}
 {% else %}
@@ -89,3 +90,4 @@ WHERE {
 }}
 
 } ORDER BY ?p ?o
+{# djlint:on #}

@@ -1,3 +1,4 @@
+{# djlint:off #}
 ### Not translated ScopeNote in preferred Concepts/Descriptors v1.1 ###
 
 {% include 'sparql/_namespaces.sparql' %}
@@ -28,3 +29,4 @@ WHERE {
   OPTIONAL { ?d mesht:lockedBy ?lockedBy }
 }
 ORDER BY ?label LIMIT 200
+{# djlint:on #}

@@ -1,3 +1,4 @@
+{# djlint:off #}
 ## MeSH training export - base query v1.3
 
 {% include 'sparql/_namespaces.sparql' %}
@@ -119,3 +120,4 @@ WHERE {
 }
 GROUP BY ?status ?tstatus ?tt ?dui ?cui ?den ?trx
 #LIMIT 100
+{# djlint:on #}

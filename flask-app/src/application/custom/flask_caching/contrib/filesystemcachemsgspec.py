@@ -107,7 +107,8 @@ class FileSystemCacheMsgspec(BaseCache):
 
     def _list_dir(self):
         mgmt_files = [
-            os.path.basename(self._get_filename(name)) for name in (self._fs_count_file,)
+            os.path.basename(self._get_filename(name))
+            for name in (self._fs_count_file,)
         ]
         return [
             os.path.join(self._path, fn)

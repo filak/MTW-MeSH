@@ -150,7 +150,7 @@ After an implementation change:
 
 1. Format Python with Black.
 2. Run Flake8.
-3. If an HTML Jinja template changed, run `djlint <template_path> --profile=jinja --lint` and safely repair any errors. Then run `djlint <template_path> --profile=jinja --reformat`. Do not run djLint on `.sparql` files. Do not add djLint suppression directives to SPARQL templates. If a SPARQL template changed, run the Jinja compilation and rendered SPARQL parser tests.
+3. If an HTML Jinja template changed, run `djlint <template_path> --profile=jinja --lint` and safely repair any errors. Then run `djlint <template_path> --profile=jinja --reformat`. Do not run djLint on `.sparql` files. If a SPARQL template changed, run the Jinja compilation and rendered SPARQL parser tests.
 4. If any JavaScript changed, run `python format_javascript.py`.
 5. Run the relevant automated tests when they exist.
 6. Report checks that could not run.

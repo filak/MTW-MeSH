@@ -1,3 +1,4 @@
+{# djlint:off #}
 ## Tree display query v1.1
 
 {% include "sparql/_namespaces.sparql" ignore missing %}
@@ -57,3 +58,4 @@ ORDER BY ?tn LIMIT 500
     OPTIONAL {?c mesht:notTranslatable ?ntx}
 
 }
+{# djlint:on #}

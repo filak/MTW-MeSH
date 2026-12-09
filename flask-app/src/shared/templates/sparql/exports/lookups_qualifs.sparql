@@ -1,3 +1,4 @@
+{# djlint:off #}
 ## Base allowed qualifs export query v1.1
 
 {% include 'sparql/_namespaces.sparql' %}
@@ -22,3 +23,4 @@ WHERE {
 }
 GROUP BY ?dui
 #LIMIT 100
+{# djlint:on #}

@@ -1,3 +1,4 @@
+{# djlint:off #}
 ## Descriptor query v1.0
 
 {% include "sparql/_namespaces.sparql" %}
@@ -35,3 +36,4 @@ SELECT ?p ?o ?label ?tlabel ?cas ?rn
 }
 GROUP BY ?p ?o ?label ?tlabel ?cas ?rn
 ORDER BY ?p ?label
+{# djlint:on #}

@@ -1,3 +1,4 @@
+{# djlint:off #}
 ### Custom nonPreferred Concepts - v1.1 ###
 
 {% include 'sparql/_namespaces.sparql' %}
@@ -69,3 +70,4 @@ SELECT distinct ?label ?d ?type ?active ?val ?lockedBy ?tui {
 }
 }
 ORDER BY ?label LIMIT 500
+{# djlint:on #}

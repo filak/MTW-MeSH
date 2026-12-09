@@ -1,3 +1,4 @@
+{# djlint:off #}
 ## Stats query - nonPreferred Concepts - v1.0
 
 {% include 'sparql/_namespaces.sparql' %}
@@ -27,3 +28,4 @@ WHERE {
 }
 }
 
+{# djlint:on #}

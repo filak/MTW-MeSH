@@ -1,3 +1,4 @@
+{# djlint:off #}
 {% include "sparql/_namespaces.sparql" %}
 PREFIX a:  <http://aaa>
 
@@ -109,3 +110,4 @@ WHERE {
 }}
 
 } ORDER BY ?p ?o
+{# djlint:on #}

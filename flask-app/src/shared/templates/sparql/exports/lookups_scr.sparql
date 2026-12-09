@@ -1,3 +1,4 @@
+{# djlint:off #}
 ## Base SCR export query v1.1
 
 {% include 'sparql/_namespaces.sparql' %}
@@ -24,3 +25,4 @@ WHERE {
 }
 GROUP BY ?dui ?cui ?src ?dtype ?den
 #LIMIT 100
+{# djlint:on #}

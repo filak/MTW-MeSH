@@ -160,6 +160,10 @@ ORDER BY ?ctype ?ttype ?tlabel
   OPTIONAL {?c meshv:identifier ?cpid }
   OPTIONAL {?t meshv:identifier ?tpid }
 
+  OPTIONAL {
+    ?c mesht:sourceNote ?sourceNote
+    FILTER (LANG(?sourceNote) = {{ config.TARGET_LANG|sparql_literal }})
+  }
   OPTIONAL {?c meshv:scopeNote ?scn}
   OPTIONAL {
     ?c mesht:scopeNote ?scnt

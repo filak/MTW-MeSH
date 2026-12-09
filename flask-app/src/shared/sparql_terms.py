@@ -78,7 +78,7 @@ def predicate(value: str, kind: str = "note") -> str:
     """Map approved local predicate names to a fixed prefix."""
     allowed = {
         "note": set(current_app.config.get("DESC_NOTES", ()))
-        | {"scopeNote", "translatorsNote"},
+        | {"scopeNote", "sourceNote", "translatorsNote"},
         "concept": {"narrowerConcept", "broaderConcept", "relatedConcept"},
         "term": {"preferredTerm", "term"},
     }

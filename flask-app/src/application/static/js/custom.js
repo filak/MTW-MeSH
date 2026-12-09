@@ -47,6 +47,10 @@ $(document).ready(function() {
         $('#editScopeNote').find('#scopeNoteTrxChanged').val('true');
     });
 
+    $('#sourceNote').on('input', function() {
+        $('#editScopeNote').find('#sourceNoteChanged').val('true');
+    });
+
     $('#scopeNoteEng').on('input', function() {
         $('#editScopeNote').find('#scopeNoteEngChanged').val('true');
     });
@@ -135,6 +139,7 @@ $(document).ready(function() {
         const scn = $(e.relatedTarget).data('scn');
         const scne = $(e.relatedTarget).data('scne');
         const scnt = $(e.relatedTarget).data('scnt');
+        const sourceNote = $(e.relatedTarget).data('source-note') ?? '';
         const enable_scn = $(e.relatedTarget).data('enable');
 
         $(e.currentTarget).find('#scopeNoteTitle').text(label ?? '');
@@ -142,6 +147,9 @@ $(document).ready(function() {
         $(e.currentTarget).find('#conceptScopeNote').val(concept);
         $(e.currentTarget).find('#conceptScopeNoteLabel').val(label);
         $(e.currentTarget).find('#scopeNoteTrx').val(scnt ?? '');
+        $(e.currentTarget).find('#sourceNote').val(sourceNote);
+        $(e.currentTarget).find('#sourceNoteOriginal').val(sourceNote);
+        $(e.currentTarget).find('#sourceNoteChanged').val('false');
         $(e.currentTarget).find('#scopeNoteDefault').val('');
         $(e.currentTarget).find('#editScopeNote-force').prop('checked', false);
 
@@ -167,11 +175,13 @@ $(document).ready(function() {
             $(e.currentTarget).find('#editScopeNoteProp').prop('disabled', true);
             $(e.currentTarget).find('#scopeNoteEng').prop('disabled', true);
             $(e.currentTarget).find('#scopeNoteTrx').prop('disabled', true);
+            $(e.currentTarget).find('#sourceNote').prop('disabled', true);
         } else {
             $(e.currentTarget).find('#editScopeNoteSave').prop('disabled', false);
             $(e.currentTarget).find('#editScopeNoteProp').prop('disabled', false);
             $(e.currentTarget).find('#scopeNoteEng').prop('disabled', false);
             $(e.currentTarget).find('#scopeNoteTrx').prop('disabled', false);
+            $(e.currentTarget).find('#sourceNote').prop('disabled', false);
         }
 
     });

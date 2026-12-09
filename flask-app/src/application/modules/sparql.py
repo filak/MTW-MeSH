@@ -410,6 +410,8 @@ def parseConcept(concepts):
                     con_dict[c]["scnt"] = row["scnt"]["value"]
                 if row.get("scne"):
                     con_dict[c]["scne"] = row["scne"]["value"]
+                if row.get("sourceNote"):
+                    con_dict[c]["sourceNote"] = row["sourceNote"]["value"]
                 if row.get("cnote"):
                     con_dict[c]["tnote"] = row["cnote"]["value"]
                 if row.get("ntx"):

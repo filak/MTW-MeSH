@@ -26,6 +26,9 @@ rels  : {{ item.params.old.rel }} => {{ item.params.new.rel }}
 tnote-new: {{ item.params.new.tnote }}
 tnote-old: {{ item.params.old.tnote }}
   {% endif %}
+{% elif item.event in ['insert_sourceNote','update_sourceNote','delete_sourceNote'] %}
+sourceNote-old: {{ item.params.old }}
+sourceNote-new: {{ item.params.new }}
 {% endif %}" data-terms-old="{% if item.event in ['update_concept','delete_concept','purge_concept','set_notrx'] %}
  {% for term in item.params.old.terms %}
 {{ term.prefLabel }} {{ term.lexicalTag }}

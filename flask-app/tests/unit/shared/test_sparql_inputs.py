@@ -85,10 +85,13 @@ def test_search_posts_one_literal_with_unchanged_lucene_syntax(sparql_app, sent,
 
 
 @pytest.mark.parametrize("text", PAYLOADS)
-def test_note_update_stores_exact_text_without_extra_updates(sparql_app, sent, text):
+@pytest.mark.parametrize("predicate", ["scopeNote", "sourceNote"])
+def test_note_update_stores_exact_text_without_extra_updates(
+    sparql_app, sent, text, predicate
+):
     from application.modules.sparql import updateTriple
 
-    assert updateTriple("note", uri=CUSTOM, predicate="scopeNote", value=text)
+    assert updateTriple("note", uri=CUSTOM, predicate=predicate, value=text)
     assert len(parseUpdate(sent[0])["request"]) == 2
     # Turtle and SPARQL share RDF literal syntax. The Turtle parser preserves
     # tabs and literal backslash-u text, unlike RDFLib's SPARQL preprocessor.
@@ -100,10 +103,31 @@ def test_note_update_stores_exact_text_without_extra_updates(sparql_app, sent, t
     assert list(graph) == [
         (
             URIRef(CUSTOM),
-            URIRef("http://example.test/vocab/scopeNote"),
+            URIRef("http://example.test/vocab/" + predicate),
             Literal(text, lang="cs"),
         )
     ]
+
+
+@pytest.mark.parametrize("value", ["New source", ""])
+def test_source_note_update_preserves_other_languages(sparql_app, sent, value):
+    from application.modules.sparql import updateTriple
+
+    sparql_app.config["TARGET_LANG"] = "fr"
+    subject = URIRef(CUSTOM)
+    predicate = URIRef("http://example.test/vocab/sourceNote")
+    graph = Graph()
+    graph.add((subject, predicate, Literal("English source", lang="en")))
+    graph.add((subject, predicate, Literal("Old source", lang="fr")))
+    assert updateTriple(
+        "note", uri=CUSTOM, predicate="sourceNote", value=value, insert=bool(value)
+    )
+    parseUpdate(sent[0])
+    graph.update(sent[0])
+    expected = {(subject, predicate, Literal("English source", lang="en"))}
+    if value:
+        expected.add((subject, predicate, Literal(value, lang="fr")))
+    assert set(graph) == expected
 
 
 @pytest.mark.parametrize("text", PAYLOADS)

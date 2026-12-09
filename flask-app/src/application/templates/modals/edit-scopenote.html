@@ -30,6 +30,14 @@
                            value="false">
                     <input type="hidden" id="scopeNoteTrxOriginal" name="scnt_original" value="">
                     <input type="hidden" id="scopeNoteEngOriginal" name="scne_original" value="">
+                    <input type="hidden"
+                           id="sourceNoteChanged"
+                           name="source_note_changed"
+                           value="false">
+                    <input type="hidden"
+                           id="sourceNoteOriginal"
+                           name="source_note_original"
+                           value="">
                     {% include "snips/_csrf_input.html" %}
                     {% if session.ugroup not in ["admin","manager","editor"] %}
                         {% set disabled_scopeNote = "readonly" %}
@@ -51,6 +59,15 @@
                                   rows="5"
                                   maxlength="2000"
                                   {{ disabled_scopeNote }}>scnt</textarea>
+                    </div>
+                    <div class="form-group">
+                        <label for="sourceNote" class="font-weight-bold">Source note</label>
+                        <textarea class="form-control"
+                                  id="sourceNote"
+                                  name="source_note"
+                                  rows="2"
+                                  maxlength="2000"
+                                  {{ disabled_scopeNote }}></textarea>
                     </div>
                 </div>
                 <div class="modal-footer">

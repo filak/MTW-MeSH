@@ -84,6 +84,20 @@ For frozen executables, use `instance/` beside the executable.
 Both processes use the same configured export and temporary directories.
 Preserve output filenames, compression formats, refresh intervals, and file locks.
 
+## Concept source notes
+
+Store Concept source notes in `mesht:sourceNote` with the configured `TARGET_LANG`
+language tag. Edit the value below the translated scope note in the scope note
+modal. Use a two-row field with a 2000-character limit.
+
+Save source notes independently from scope notes. An empty changed value deletes
+only the source note with that language tag. Preserve other language values.
+An unchanged field does not cause an update.
+
+Use the existing note permissions, descriptor locks, and audit workflow.
+Record insert, update, and delete events. Restore the previous value when a
+source note proposal is rejected.
+
 ## Security and operations
 
 Use `Flask-Limiter` for request limits.

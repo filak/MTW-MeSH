@@ -225,12 +225,18 @@ if (input.scenario === 'audit') {
         active: false,
         enable: 'scn',
         scne: literal,
-        scnt: literal
+        scnt: literal,
+        'source-note': literal
     });
     assert.ok(content(elements.get('scopeNoteLabel')).includes(literal));
     assert.equal(elements.get('scopeNoteTrx').value, literal);
     assert.equal(elements.get('scopeNoteEng').value, literal);
     assert.equal(elements.get('scopeNoteTrx').disabled, true);
+    assert.equal(elements.get('sourceNote').value, literal);
+    assert.equal(elements.get('sourceNoteOriginal').value, literal);
+    assert.equal(elements.get('sourceNote').disabled, true);
+    handlers.get('sourceNote:input').call(elements.get('sourceNote'));
+    assert.equal(elements.get('sourceNoteChanged').value, 'true');
     show('editScopeNote', {
         label: '',
         cpid: '',
@@ -244,6 +250,10 @@ if (input.scenario === 'audit') {
     assert.equal(elements.get('scopeNoteDefault').value, 'Default');
     assert.equal(elements.get('scopeNoteEngGroup').visible, false);
     assert.equal(elements.get('scopeNoteTrx').disabled, false);
+    assert.equal(elements.get('sourceNote').value, '');
+    assert.equal(elements.get('sourceNoteOriginal').value, '');
+    assert.equal(elements.get('sourceNoteChanged').value, 'false');
+    assert.equal(elements.get('sourceNote').disabled, false);
     show('editScopeNote', {
         label: '',
         cpid: '',

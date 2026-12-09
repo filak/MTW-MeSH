@@ -774,6 +774,58 @@ def update_scopenote(dui):
         else:
             tstate = "updated"
 
+        if request.form.get("source_note_changed") == "true":
+            source_note = mtu.sanitize_input(request.form.get("source_note", ""))
+            source_old = mtu.sanitize_input(
+                request.form.get("source_note_original", ""), normalize=False
+            )
+            source_lang = app.config["TARGET_LANG"]
+            source_ok = sparql.updateTriple(
+                template="note",
+                insert=bool(source_note),
+                uri=concept,
+                predicate="sourceNote",
+                value=source_note,
+                lang=source_lang,
+                dui=dui,
+                cache=cache,
+            )
+            if source_ok:
+                operation = (
+                    "delete"
+                    if not source_note
+                    else "update" if source_old else "insert"
+                )
+                mdb.addAudit(
+                    session["uname"],
+                    userid=session["userid"],
+                    label=label,
+                    detail="sourceNote",
+                    opid=cui,
+                    dui=dui,
+                    event=operation + "_sourceNote",
+                    tstate=(
+                        "deleted" if not source_note and propose != "true" else tstate
+                    ),
+                    params=json.dumps(
+                        {
+                            "cui": cui,
+                            "curi": concept,
+                            "predicate": "sourceNote",
+                            "lang": source_lang,
+                            "old": source_old,
+                            "new": source_note,
+                        }
+                    ),
+                )
+                flash(
+                    "Source note UPDATED" if source_note else "Source note DELETED",
+                    "success" if source_note else "secondary",
+                )
+            else:
+                flash("Update sourceNote FAILED for : " + concept, "warning")
+                app.logger.warning("Update sourceNote FAILED for : %s", concept)
+
         predicate = "scopeNote"
 
         if (
@@ -1060,7 +1112,13 @@ def update_audit():
                     return redirect(url_for("search", dui=dui))
 
             # if event in ['update_scopeNote', 'delete_scopeNote', 'update_scopeNoteTrx', 'delete_scopeNoteTrx', 'insert_scopeNoteTrx']:
-            if event in ["delete_scopeNote", "delete_scopeNoteTrx"]:
+            if event in [
+                "delete_scopeNote",
+                "delete_scopeNoteTrx",
+                "insert_sourceNote",
+                "update_sourceNote",
+                "delete_sourceNote",
+            ]:
                 predicate = params.get("predicate")
                 # if event == 'insert_scopeNoteTrx':
                 #     old = ''
@@ -1082,7 +1140,7 @@ def update_audit():
                         cache=cache,
                     )
                     if result_ok:
-                        msg = "Concept scopeNote changes REVERTED : " + cui
+                        msg = "Concept note changes REVERTED : " + cui
                         flash(msg, "success")
                         return redirect(url_for("search", dui=dui))
 
@@ -1627,7 +1685,9 @@ def search(dui, action):
         adview=adview,
         translation_prompt=(
             # Preserve plain text here. The page embeds this result with tojson.
-            render_template("prompt_trx.html", adview=Markup(adview), descriptor=descriptor)
+            render_template(
+                "prompt_trx.html", adview=Markup(adview), descriptor=descriptor
+            )
             if adview
             else None
         ),

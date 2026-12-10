@@ -2,12 +2,11 @@
 {% include "sparql/_namespaces.sparql" %}
 
 ## Structured descriptor view. Source and target terms retain their own IDs.
-SELECT DISTINCT ?descriptor ?preferredConcept ?annotationEn ?concept ?conceptPreferred
+SELECT DISTINCT ?descriptor ?preferredConcept ?concept ?conceptPreferred
                 ?scopeEn ?scopeTarget ?term ?termPreferred ?labelEn ?labelTarget
 WHERE {
   BIND(mesh:{{ query|sparql_mesh_id }} AS ?descriptor)
   ?descriptor meshv:preferredConcept ?preferredConcept .
-  OPTIONAL { ?descriptor meshv:annotation ?annotationEn }
   ?descriptor (meshv:preferredConcept|meshv:concept|mesht:concept) ?concept .
   BIND(?concept = ?preferredConcept AS ?conceptPreferred)
 
@@ -34,5 +33,5 @@ WHERE {
   }
 }
 ORDER BY DESC(?conceptPreferred) ?concept DESC(?termPreferred) ?term
-         ?scopeEn ?scopeTarget ?labelEn ?labelTarget ?annotationEn
+         ?scopeEn ?scopeTarget ?labelEn ?labelTarget
 {# djlint:on #}

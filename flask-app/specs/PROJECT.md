@@ -1,12 +1,26 @@
 # MTW-MeSH project constraints
 
+This specification defines development and operations constraints.
+Follow [AGENTS.md](../AGENTS.md) for change policy and quality checks.
+Use [README.md](../README.md) for installation, migration, testing, and deployment.
+
 ## Purpose and translation languages
 
-MTW-MeSH supports translation of English MeSH into different target languages.
-Target languages include Czech (`cs`), French (`fr`), and German (`de`).
-The project is not limited to these languages.
+MTW-MeSH supports translation of English MeSH into these configurable target languages:
+
+- Czech (`cze` → `cs`)
+- French (`fre` → `fr`)
+- German (`ger` → `de`)
+- Italian (`ita` → `it`)
+- Norwegian (`nor` → `no`)
+- Portuguese (`por` → `pt`)
+- Croatian (`scr` → `hr`)
+- Spanish (`spa` → `es`)
 
 Use `TARGET_LANG` to select the target language for each configuration.
+Set `TARGET_LANG` to the two-letter code.
+Use `src/shared/templates/target_language.html` to map this code to the English
+language name in `src/shared/templates/prompt_trx.html`.
 Use `SOURCE_NS` for source MeSH resources and `TARGET_NS` for target resources.
 Keep translation processing, validation, views, and exports independent of a
 specific target language. Use the configured target language for RDF language tags.
@@ -17,7 +31,10 @@ not as requirements for other translations.
 ## Runtime and source layout
 
 Use Python 3.12 for development and production.
-Run the web application and worker as separate processes on the Windows host.
+Support Windows development and native Windows Server deployment.
+Support Linux production deployment with Docker.
+During initial development, run the web application and worker on the Windows host.
+Keep the web application and worker as separate processes in both deployment environments.
 Use the existing Flask application factories and Waitress production servers.
 
 - `src/application/` contains the web factory, routes, login, database access,
@@ -39,12 +56,138 @@ Keep worker-only processing in `worker/services.py`.
 ## Processing boundary
 
 The web application requests statistics and exports through the worker HTTP API.
-The worker performs processing in its own process.
-An API request runs the selected operation in the worker request thread.
-This design does not introduce a job queue.
+The worker runs each operation in its request thread. There is no job queue.
 
 Preserve the existing API paths, HTTP methods, authentication, and response bodies.
 Preserve the entry script names, CLI options, default ports, and version values.
+
+## Relational database
+
+Use Flask-SQLAlchemy and SQLAlchemy models for web database access.
+Keep the extension in `application/modules/extensions.py`.
+Keep `User` and `Audit` in `application/modules/models.py`.
+Keep the existing database service functions in `application/modules/database.py`.
+Return plain dictionaries and lists to callers.
+The worker does not initialize a relational database engine.
+
+Select `sqlite` (default), `mssql`, or `postgres` with `[appconf] DATABASE_TYPE`.
+Load credentials for the selected database backend only in the web process or
+database administration tools. From the private INI file, the worker loads only
+the optional worker basic-authentication credentials.
+
+### SQLite
+
+For SQLite, use `SQLITE_DB` (default `mtw`) in `instance/db/`.
+Accept `DATABASE_NAME` as a compatibility fallback.
+Reject conflicting explicit SQLite names.
+
+### MSSQL
+
+For MSSQL, use the independent `[appconf] MSSQL_DB` name in each main INI file.
+Use `mssql+pyodbc` and the configured ODBC driver, host, port,
+`MSSQL_ENCRYPT`, and `MSSQL_LONGASMAX` settings.
+Choose the SQL Server database collation before initialization.
+Its rules govern username uniqueness, string comparison, and report grouping.
+
+Keep `MSSQL_*` connection settings except `MSSQL_DB` in the private `[mssql]` section.
+Use `MSSQL_USR` and `MSSQL_PWD` for MSSQL authentication.
+Load `MSSQL_DB` only from the main INI file. Its default is `mtw`.
+All main configurations share SQL Server connection settings except the database name.
+When MSSQL is selected, require both authentication values.
+
+### PostgreSQL
+
+For PostgreSQL, use `[appconf] POSTGRES_DB` (default `mtw`) in each main INI.
+Use the synchronous `postgresql+psycopg` dialect with Psycopg 3.
+Install `psycopg[binary]` for Windows runtime and packaging support.
+Keep `POSTGRES_HOST`, `POSTGRES_PORT` (default `5432`), `POSTGRES_SSLMODE`
+(default `prefer`), `POSTGRES_USR`, and `POSTGRES_PWD` in the private `[postgres]`
+section. Require both authentication values when PostgreSQL is selected.
+Ignore private `POSTGRES_DB` values.
+Use the default PostgreSQL schema selected by the connection search path.
+Use ordinary case-sensitive username comparison and a nullable unique index.
+Choose the database locale before initialization. Do not add `citext` or extensions.
+
+### Schema, timestamps, and reports
+
+Normal web startup validates required tables and columns without applying DDL.
+Require the existing SQLite file. Do not silently create an empty replacement.
+Keep existing data, indexes, views, and unrelated triggers unchanged.
+Use timezone-aware UTC datetime values for `User.created`, `User.updated`,
+`Audit.created`, and `Audit.updated`. Require non-NULL timestamp values.
+Use a SQLAlchemy UTC datetime type. Reject naive datetime inputs.
+Normalize aware inputs to UTC. Store UTC without an offset in SQLite and restore
+the UTC timezone when reading. Use `DATETIMEOFFSET` in MSSQL.
+Use `TIMESTAMP WITH TIME ZONE` in PostgreSQL. Use `statement_timestamp()` for
+database insert defaults. Convert timestamps to UTC before report month grouping,
+independent of the PostgreSQL session timezone.
+Use UTC database defaults. Replace SQLite local-time update triggers with UTC
+triggers that preserve explicit timestamp updates.
+Display database timestamps with a UTC label. Group reports by UTC calendar month.
+Keep `targetyear` independent of the timestamp calendar year.
+
+Keep audit snapshots and other large text values as text.
+Use `NVARCHAR(max)` for large MSSQL text values.
+Do not add foreign keys or cascading deletes to historical audit records.
+Build report aggregates from the models instead of depending on database views.
+Group resolved reports by `resolvedby`, event, state, month, and target year.
+Preserve missing-user groups and historical audit records.
+
+### Historical UTC migration
+
+Use Alembic for the explicit historical local-time to UTC migration.
+Read the historical source timezone from `[appconf] TIMEZONE` in each main INI.
+Use an IANA name such as `Europe/Prague`. If absent or empty, use the local machine
+timezone. On Windows, use `dateutil.tz.tzwinlocal()` and the local registry rules.
+Use an explicit IANA timezone when historical rules differ from the local rules.
+This setting does not change UTC storage or display.
+Reject invalid names, NULL or malformed historical timestamps,
+ambiguous local times, and nonexistent local times before changing the database.
+Stop writers and verify a database backup before applying the migration.
+For SQLite, the migration creates a unique `.pre-utc-*.bak` file beside the
+database after preflight and before any changes. Use the SQLite backup API while
+holding the write lock. Check the backup with `PRAGMA integrity_check`.
+If backup creation or validation fails, stop without applying the migration.
+Keep the backup if migration fails. Do not create backups during validation-only
+runs or when the database already has the UTC revision.
+Do not create automatic backups for other database backends.
+Support optional SQLite compaction with `--upgrade --vacuum`. Run `VACUUM` after
+the migration commits, outside a transaction. Allow this operation on databases
+already at the UTC revision. Reject `--vacuum` without `--upgrade` and for other
+backends. If compaction fails, report that the migration remains committed.
+Preserve all other row values, including password hashes and audit snapshots.
+Record the UTC revision in `alembic_version`. Reject unmigrated databases at normal
+startup. Never stamp an existing local-time database as UTC without conversion.
+Do not automatically downgrade UTC timestamps. Restore the backup for rollback.
+Test the migration on a restored copy before production use.
+
+### Initialization
+
+Use `python src/init-database.py --config conf/mtw.ini` to initialize a new database.
+Refuse existing SQLite files and databases that contain tables.
+The SQL Server or PostgreSQL database must already exist and be empty.
+New database initialization creates the UTC schema and records its revision.
+Use the UTC SQLite schema script for new SQLite databases.
+Use model metadata and bounded indexes for new MSSQL and PostgreSQL databases.
+Create server tables, indexes, and the UTC revision in one transaction.
+PostgreSQL support starts with new UTC databases. The historical local-time
+migration supports only SQLite and MSSQL. Data transfer to PostgreSQL requires
+a separate reviewed procedure that preserves identifiers and resets ID sequences.
+Do not migrate an existing database during initialization.
+Changing the backend selects a different database. It does not transfer data.
+
+## Private configuration and worker authentication
+
+Read private settings from `instance/conf/cred/mtw.secrets.ini`.
+Do not load credentials from the main INI file.
+Parse private values literally, including percent signs.
+For frozen applications, resolve the private file beside the executable in `instance/`.
+
+Use `[worker] API_AUTH_BASIC_USER` and `API_AUTH_BASIC_PWD` for optional worker basic authentication.
+Both processes load these worker credentials.
+If both values are absent or empty, disable basic authentication.
+If only one value is present, reject the configuration.
+Keep worker token authentication unchanged.
 
 ## Shared resources
 
@@ -52,7 +195,7 @@ Use the custom `FileSystemCacheMsgspec` backend for Flask-Caching in the web
 application. Store MessagePack cache files in `instance/cache/` with `msgspec`.
 Use `mmh3` for cache filenames. Compression is disabled by default.
 Keep the Flask-Session cachelib backend and session directory separate.
-Existing application cache entries are not reused. Regenerate values on cache misses.
+Do not reuse cache entries from the previous backend. Regenerate values on cache misses.
 
 Keep web templates in `src/application/templates/`.
 Keep SPARQL templates in `src/shared/templates/sparql/`.
@@ -66,7 +209,6 @@ The descriptor view modal includes the structured `adview` as YAML text.
 Use `sparql/descriptor_view_ag.sparql` to retrieve its concept and term rows.
 Group rows in `application/modules/descriptor_view.py`.
 Keep full concept URIs as IDs. Use `preferredConceptId` for the descriptor link.
-Include the English descriptor annotation.
 Collect `preferredTerm` labels by language within each concept.
 Collect `nonPreferredTerms` as separate English and configured target-language lists.
 Do not infer translation pairs between nonpreferred terms.
@@ -178,28 +320,27 @@ Do not add quotation marks around serialized terms.
 Keep text normalization separate from RDF serialization. Encode each value once.
 Do not insert request values into SPARQL comments.
 Preserve Lucene search syntax inside the serialized SPARQL search literal.
-Use djLint only for HTML Jinja templates. Exclude `.sparql` files from djLint.
-HTML formatting can change namespace IRIs. Verify Jinja compilation and rendered SPARQL syntax with
-the focused parser tests.
 
 ## Verification
 
-Use isolated tests in `tests/unit/worker/` to verify the source boundary,
-worker factory, authentication, endpoint dispatch, resource paths, and outputs.
+Use focused tests under `tests/unit/` for the affected component.
+Use `tests/unit/worker/` to verify the source boundary, worker factory,
+authentication, endpoint dispatch, resource paths, and outputs.
 Block external service calls in unit tests.
-Run Black, Flake8, and the focused pytest tests as separate commands.
+Follow the verification sequence in [AGENTS.md](../AGENTS.md#verification).
+Run each verification command separately.
 Verify Windows packages separately before production deployment.
 
-## Verify templates
+### Templates
 
 Use djLint only for HTML Jinja templates in `src/application/templates`.
-If an HTML Jinja template changes, run these commands for the changed file:
+For each changed HTML Jinja template, lint and safely repair errors:
 
 ```powershell
 python -m djlint <template_path> --profile=jinja --lint
 ```
 
-Repair lint errors before you format the template:
+Then format the template:
 
 ```powershell
 python -m djlint <template_path> --profile=jinja --reformat

@@ -99,9 +99,7 @@ def parse_adview(data: dict) -> str | None:
         "descriptor:",
         "  id: " + _scalar(value(rows[0], "descriptor").rsplit("/", 1)[-1]),
         "  preferredConceptId: " + _scalar(value(rows[0], "preferredConcept")),
-        "  annotation:",
     ]
-    _note(lines, "en", value(rows[0], "annotationEn"))
     lines.extend(["", "concepts:"])
     for concept in sorted(
         concepts.values(), key=lambda item: (not item["preferred"], item["id"])

@@ -4,7 +4,7 @@
 {% if item.otype == "concept" %}
     {% set cui = item.opid %}
 {% endif %}
-<a href="#" class="pb-2" data-toggle="modal" data-target="#showHistoryModal" data-apid="{{ item.apid }}" data-backlink="{{ backlink }}" data-cui="{{ cui }}" data-dui="{{ item.dui }}" data-event="{{ item.event }}" data-note="{{ item.note }}" data-resolvedby="{{ item.username }} {{ resby }}" data-rstate="{{ get_statusRep(item.tstate) }}" data-tstate="{{ item.tstate }}" data-updated="{{ item.updated | replace('T', ' ') }}" data-params="{% if item.event == 'insert_concept' %}
+<a href="#" class="pb-2" data-toggle="modal" data-target="#showHistoryModal" data-apid="{{ item.apid }}" data-backlink="{{ backlink }}" data-cui="{{ cui }}" data-dui="{{ item.dui }}" data-event="{{ item.event }}" data-note="{{ item.note }}" data-resolvedby="{{ item.username }} {{ resby }}" data-rstate="{{ get_statusRep(item.tstate) }}" data-tstate="{{ item.tstate }}" data-updated="{{ item.updated |utc_timestamp }}" data-params="{% if item.event == 'insert_concept' %}
 notrx : {{ item.params.new.ntx }}
 active: {{ item.params.new.active }}
 rels  : {{ item.params.new.rel }}

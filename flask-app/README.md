@@ -1,128 +1,270 @@
-# MTW Flask web-app
+# MTW-MeSH web application
 
-> This project uses LLM-AI coding tools.
+MTW-MeSH supports translation of English MeSH into configured target languages.
+See [specs/PROJECT.md](specs/PROJECT.md) for development and operations constraints.
 
-## Development - Run with Python
+## Development on Windows
 
-Prerequisites: Python 3.12+, Git, Java17 JRE
+Use Python 3.12, Git, and Apache Jena/Fuseki with a compatible Java runtime.
+Load the MeSH datasets as described in the [project wiki](https://github.com/filak/MTW-MeSH/wiki).
+SQLite is the default relational database. MSSQL and PostgreSQL are also supported.
 
-> Tip: You can use [Visual Studio Code](https://code.visualstudio.com/docs/python/python-tutorial)
+Run the following commands in PowerShell.
 
-1. Install:
+1. Clone the repository and create the virtual environment:
 
-    - Apache Jena/Fuseki v5+, SQLite
-    - Load MeSH datasets - see the [wiki](https://github.com/filak/MTW-MeSH/wiki)
+   ```powershell
+   git clone https://github.com/filak/MTW-MeSH
+   cd MTW-MeSH\flask-app
+   py -3.12 -m venv venv
+   .\venv\Scripts\Activate.ps1
+   python -m pip install --upgrade pip
+   python -m pip install -r requirements_dev.txt --upgrade
+   ```
 
-2. Clone the repo:
+   For runtime dependencies only, use `requirements_mtw.txt`.
 
-       $ git clone https://github.com/filak/MTW-MeSH
+2. Edit [instance/conf/mtw.ini](instance/conf/mtw.ini).
+   Set the target language, namespaces, dataset, and SPARQL endpoint etc.
 
-3. Adjust the config file: [mtw.ini](https://github.com/filak/MTW-MeSH/blob/master/flask-app/instance/conf/mtw.ini) in *MTW-MeSH\\flask-app\\instance\\conf* folder
+3. For a new installation, initialize the configured database:
 
-4. Create virtualenv &amp; activate it:
+   ```powershell
+   python src/init-database.py --config conf/mtw.ini
+   ```
 
-    ```
-    $ cd MTW-MeSH\flask-app
-    $ py -m venv venv
-    $ venv\Scripts\activate.bat
+   The command refuses existing SQLite files and server databases that contain tables.
+   For an existing installation, follow the [UTC migration procedure](#utc-database-migration).
+   Configure MSSQL or PostgreSQL below before initialization.
 
-    $ venv\Scripts\deactivate.bat
-    ```
+4. Create the administrator configuration. Replace both placeholder values:
 
-5. Upgrade the environment - run:
+   ```powershell
+   python src/set-mtw-admin.py --login 'ADMIN_LOGIN' --pwd 'ADMIN_PASSWORD'
+   ```
 
-    ```
-    $ py -m venv --upgrade venv
-    $ python -m pip install --upgrade pip
-    ```
+   This command writes `instance/conf/mtw-admin.tmp`, including authentication keys.
+   Keep this file private. Run the command again only to reset credentials and keys.
 
-6. Install dependencies - run:
+5. Start the worker and web application in separate terminals.
+   Activate the virtual environment in each terminal. Run from `flask-app/`:
 
-       $ pip install -r requirements_dev.txt --upgrade
+   ```powershell
+   python src/run-worker-dev.py
+   ```
 
-7. Create database - run:
+   ```powershell
+   python src/run-server-dev.py
+   ```
 
-       $ cd instance/db
-       $ sqlite3 mtw.db < mtw_schema.sql
-       $ cd ../..
+   Open <http://127.0.0.1:5900/mtw/>.
 
-8. Run set-mtw-admin tool:
+## Database configuration
 
-       $ python src/set-mtw-admin.py --login <ADMIN_LOGIN> --pwd <ADMIN_PASSWD>
+SQLite is the default backend. The default file is `instance/db/mtw.db`.
+Set `[appconf] SQLITE_DB` to select another filename.
+The legacy `DATABASE_NAME` setting remains supported.
+If both settings exist, they must select the same file.
+Before a production upgrade, stop writers and take a consistent database backup.
+Validate the upgrade on a restored copy before deployment.
 
-9. Run worker &amp; server apps:
+Normal startup validates the schema without creating or altering tables.
+Changing `DATABASE_TYPE` selects another database. It does not transfer data.
+Initialize each new database once with `src/init-database.py`.
 
-    ```
-    $ python src/run-worker-dev.py
-    $ python src/run-server-dev.py
-    ```
+### UTC database migration
 
-10. Enjoy MTW: http://127.0.0.1:5900/mtw/
+The upgrade to MTW-MeSH version **1.8+** requires an explicit Alembic migration of existing databases.
+The web application refuses databases without the UTC revision.
+New databases created with `init-database.py` already use UTC.
+Do not use `alembic stamp` to bypass conversion of an existing database.
+
+Set the historical source timezone in the selected main INI file:
+
+```ini
+[appconf]
+TIMEZONE = Europe/Prague
+```
+
+If `TIMEZONE` is absent or empty, the migration uses the local machine timezone.
+
+1. Stop all database writers, including the web application and administration tools.
+2. Take a consistent backup for the rehearsal. Verify that the backup can be restored.
+   For SQLite, `--upgrade` also creates and integrity-checks an automatic backup
+   beside the database before applying changes. The filename is
+   `<database filename>.pre-utc-<UTC timestamp>-<unique suffix>.bak`.
+   The command logs the backup path. If backup creation or validation fails,
+   the migration stops without applying changes. Retain the backup for rollback.
+   Validation-only runs and databases already at the UTC revision create no backup.
+   Other database backends require a manually verified backup.
+3. Test the migration on a restored copy first.
+4. Validate the selected database without changing it:
+
+   ```powershell
+   python src/migrate-database.py --config conf/mtw.ini
+   ```
+
+5. Apply the migration explicitly:
+
+   ```powershell
+   python src/migrate-database.py --config conf/mtw.ini --upgrade --vacuum
+   ```
+
+   This command also compacts a database that already has the UTC revision.
+   Keep writers stopped until compaction finishes. Allow up to twice the database
+   file size in additional free disk space for `VACUUM`, in addition to the backup.
+   See the [SQLite VACUUM documentation](https://www.sqlite.org/lang_vacuum.html).
+   If `VACUUM` fails, the migration remains committed. Resolve the cause and retry
+   the same command. `--vacuum` requires `--upgrade` and supports SQLite only.
+
+6. Restart the application after the migration and any requested compaction succeed.
+
+The Windows build provides `migrate-database.exe` with the same arguments.
+If rollback is required, restore the backup and the matching application version.
+The migration does not provide an automatic downgrade.
+
+### MSSQL configuration
+
+Create an empty SQL Server database. Install the configured Microsoft ODBC driver.
+Select MSSQL in the main INI file:
+
+```ini
+[appconf]
+DATABASE_TYPE = mssql
+MSSQL_DB = mtw_server
+```
+
+`MSSQL_DB` is independent of `SQLITE_DB`.
+Select a database collation with the required case and accent comparison rules.
+Configure the server certificate to support the selected encryption settings.
+
+Copy `instance/conf/cred/mtw.secrets.example.ini` to
+`instance/conf/cred/mtw.secrets.ini`. Set the connection values and replace the credentials:
+
+```ini
+[mssql]
+MSSQL_HOST = 127.0.0.1
+MSSQL_PORT = 1433
+MSSQL_DRIVER = ODBC Driver 18 for SQL Server
+MSSQL_ENCRYPT = yes
+MSSQL_LONGASMAX = yes
+MSSQL_USR = replace-with-database-user
+MSSQL_PWD = replace-with-database-password
+```
+
+Keep `MSSQL_DB` in each main INI file (default `mtw`).
+Keep all other `MSSQL_*` values in the private `[mssql]` section, shared by all configurations.
+For existing installations, move misplaced values to these sections.
+The loader ignores private `MSSQL_DB` values and main-INI connection settings.
+The web process loads MSSQL credentials only when MSSQL is selected.
+
+### PostgreSQL configuration
+
+The runtime requirements include `psycopg[binary]`.
+Create an empty PostgreSQL database with the required locale.
+Give the application user access to this database and permission to create tables
+in its selected schema. The default schema is `public`.
+Use a schema that contains no tables.
+Select PostgreSQL in each main INI file:
+
+```ini
+[appconf]
+DATABASE_TYPE = postgres
+POSTGRES_DB = mtw_postgres
+```
+
+Set the connection values in `instance/conf/cred/mtw.secrets.ini`:
+
+```ini
+[postgres]
+POSTGRES_HOST = 127.0.0.1
+POSTGRES_PORT = 5432
+POSTGRES_SSLMODE = prefer
+POSTGRES_USR = replace-with-database-user
+POSTGRES_PWD = replace-with-database-password
+```
+
+Use `POSTGRES_SSLMODE = verify-full` with a trusted server certificate for
+connections that require certificate and hostname verification.
+The `prefer` default permits connections without TLS.
+Private values are literal, including percent signs in passwords.
+Keep `POSTGRES_DB` in the main INI file. Its default is `mtw`.
+The loader ignores private `POSTGRES_DB` values.
+PostgreSQL usernames use ordinary case-sensitive comparisons.
+Timestamps and report months use UTC, independent of the server session timezone.
+
+Initialization creates tables, indexes, and the UTC revision in one transaction.
+The historical local-time migration supports SQLite and MSSQL only.
+Do not use it to import or convert a PostgreSQL database.
+
+### Worker authentication
+
+For optional basic authentication, set both `API_AUTH_BASIC_USER` and
+`API_AUTH_BASIC_PWD` in the private INI file's `[worker]` section.
+Leave both empty to disable basic authentication. Worker token authentication remains active.
+Remove old basic-authentication credentials from the main INI file.
+Both processes load these credentials. The worker does not load MSSQL or PostgreSQL credentials.
 
 ## Run tests and formatting checks
 
-Install the development dependencies before you run the tests.
-Activate the virtual environment. Run each command separately from the project root.
+Install the development dependencies and activate the virtual environment.
+Run each command separately from `flask-app/`:
 
-Run all automated tests:
+| Check | Command |
+| --- | --- |
+| Unit tests | `python -m pytest tests/unit -q` |
+| Worker unit tests | `python -m pytest tests/unit/worker -q` |
+| Python formatting | `python -m black --check src tests` |
+| Python lint | `python -m flake8 src tests` |
+| HTML Jinja lint | `python -m djlint src/application/templates --profile=jinja --lint` |
+| JavaScript formatting | `python format_javascript.py --check` |
 
-```powershell
-python -m pytest -q
-```
+For a focused test, select the affected module under `tests/unit/`.
+Unit tests block external service calls. Worker tests require no live configuration
+or database. Security tests use a temporary SQLite database.
 
-Check all HTML Jinja templates:
+To apply JavaScript formatting, run `python format_javascript.py`.
+After repairing HTML lint errors, format each changed template with
+`python -m djlint <template_path> --profile=jinja --reformat`.
 
-```powershell
-python -m djlint src/application/templates --profile=jinja --lint
-```
-
-Check JavaScript formatting without changing files:
-
-```powershell
-python format_javascript.py --check
-```
-
-To apply JavaScript formatting, run:
-
-```powershell
-python format_javascript.py
-```
-
-To format HTML Jinja templates after you repair lint errors, run:
+Do not run djLint on `.sparql` files. After changing a SPARQL template, run:
 
 ```powershell
-python -m djlint src/application/templates --profile=jinja --reformat
+python -m pytest tests/unit/shared/test_sparql_inputs.py tests/unit/worker/test_layout.py -q
 ```
 
-To run only the worker unit tests:
+## Deploy on Linux with Docker
+
+Linux deployment with Docker is supported.
+Follow the [Docker deployment guide](https://github.com/filak/MTW-MeSH/wiki#docker).
+See also the [Flask deployment documentation](https://flask.palletsprojects.com/en/stable/deploying/#deployment).
+Run the web application and worker as separate processes.
+
+## Build and deploy on Windows
+
+Install the development dependencies. Run the build from `flask-app/`:
 
 ```powershell
-python -m pytest tests/unit/worker -q
+.\!!build__dist_pyinstaller.bat
 ```
 
-The unit tests block external service calls.
-The worker tests do not require live configuration or a database.
-The security tests use a temporary SQLite database.
+The build writes executables to `dist/` and standalone tools to `dist/tools/`.
+It copies resources, templates, static files, and the database schema script.
+It does not copy local databases, configuration files, or secrets.
 
-## Upgrade Python version in your virtual env
+Prepare `dist/instance/conf/mtw-dist.ini` from `instance/conf/mtw-dist.ini`.
+Provision private configuration and the database under `dist/instance/`.
+For a new installation, run `init-database.exe --config conf/mtw-dist.ini`
+and `set-mtw-admin.exe` with the arguments shown above from `dist/`.
+For an existing database, use `migrate-database.exe` with the selected production INI.
 
-    ```
-    $ cd MTW-MeSH\flask-app
-    $ venv\Scripts\deactivate.bat
-    $ python -m venv --upgrade venv
-    $ venv\Scripts\activate.bat
-    ```
+Run `mtw-worker.exe` and `mtw-server.exe` from `dist/` in separate processes.
+Both use `conf/mtw-dist.ini` by default, relative to `instance/`.
+The default worker address is `http://127.0.0.1:55933/`.
+The default web address is `http://127.0.0.1:55930/mtw/`.
+Keep `WORKER_HOST` consistent with the worker port.
 
-## Deploy on Linux
-
-https://github.com/filak/MTW-MeSH/wiki#docker
-
-https://flask.palletsprojects.com/en/stable/deploying/#deployment
-
-## Building for Windows
-
-1. Run !!build__dist_pyinstaller.bat
-
-2. Enjoy MTW: http://127.0.0.1:55930/mtw/
-
-3. Follow the [Docs](https://github.com/filak/MTW-MeSH/wiki/Installation-on-Windows) guide how to deploy MTW as Windows service for production.
+In production, enable CSRF protection and secure session and CSRF cookies.
+Allow web access only through a trusted reverse proxy that replaces forwarded
+client address and scheme headers. Verify Windows packages before deployment.
+See the [Windows service installation guide](https://github.com/filak/MTW-MeSH/wiki/Installation-on-Windows).

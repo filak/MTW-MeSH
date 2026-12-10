@@ -30,6 +30,8 @@ echo Building using pyinstaller : %python%
 set resDir=instance\resources
 set srcDir=src\application
 set sharedTemplates=src\shared\templates
+set migrationData=--add-data src/application/migrations;application/migrations
+set postgresData=--hidden-import sqlalchemy.dialects.postgresql.psycopg --collect-all psycopg --collect-all psycopg_binary
 set codeDir=src\
 set targetDir=dist
 set subdir=
@@ -46,11 +48,13 @@ xcopy %srcDir%\static %targetDir%\static /I /E /Q /Y
 xcopy %srcDir%\templates %targetDir%\templates /I /E /Q /Y
 xcopy %sharedTemplates% %targetDir%\templates /I /E /Q /Y
 xcopy %resDir% %targetDir%\instance\resources /I /E /Q /Y
+if not exist %targetDir%\instance\db mkdir %targetDir%\instance\db
+copy /Y instance\db\mtw_schema.sql %targetDir%\instance\db\mtw_schema.sql
 
 echo. > %logFile%
 
 set fileHandle=mtw-server
-set extras=--add-data %resDir%/pyuca/*.txt;pyuca
+set extras=--add-data %resDir%/pyuca/*.txt;pyuca %migrationData% %postgresData%
 set subdir=
 call:buildFiles
 
@@ -61,6 +65,16 @@ call:buildFiles
 
 set fileHandle=set-mtw-admin
 set extras=
+set subdir=
+call:buildFiles
+
+set fileHandle=init-database
+set extras=%migrationData% %postgresData%
+set subdir=
+call:buildFiles
+
+set fileHandle=migrate-database
+set extras=%migrationData% %postgresData%
 set subdir=
 call:buildFiles
 

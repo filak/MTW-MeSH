@@ -23,6 +23,9 @@ def worker_factory(monkeypatch):
     import worker
 
     monkeypatch.setattr(worker, "configure_log", lambda *args: None)
+    monkeypatch.setattr(
+        worker, "load_private_settings", lambda **kwargs: {"API_AUTH_BASIC": None}
+    )
     monkeypatch.setattr(worker.mtu, "getConfig", lambda *args, **kwargs: object())
     monkeypatch.setattr(
         worker.mtu, "getAdminConfValue", lambda *args, **kwargs: {"API_KEY": "test-key"}
@@ -50,8 +53,17 @@ def web_app(tmp_path_factory):
     from application.modules.auth import hash_pwd
 
     root = tmp_path_factory.mktemp("web")
+    database = root / "mtw.db"
+    schema = Path(__file__).resolve().parents[1] / "instance/db/mtw_schema.sql"
+    with sqlite3.connect(database) as connection:
+        connection.executescript(schema.read_text(encoding="utf-8"))
+        connection.execute(
+            "CREATE TABLE alembic_version (version_num VARCHAR(32) PRIMARY KEY NOT NULL)"
+        )
+        connection.execute("INSERT INTO alembic_version VALUES ('0001_utc')")
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(main, "configure_log", lambda *args: None)
+        patch.setattr(main, "load_private_settings", lambda: {"API_AUTH_BASIC": None})
         patch.setattr(main.shared_utils, "getConfig", lambda *args, **kwargs: object())
         patch.setattr(
             main.shared_utils,
@@ -68,6 +80,8 @@ def web_app(tmp_path_factory):
             "getLocalConfValue",
             lambda *args, **kwargs: {
                 "SERVER_NAME": None,
+                "DATABASE_TYPE": "sqlite",
+                "DATABASE": str(database),
                 "WORKER_HOST": "http://127.0.0.1:5903/",
                 "DEFAULT_THEME": "slate",
                 "ROLES": [
@@ -100,14 +114,16 @@ def web_app(tmp_path_factory):
 
 @pytest.fixture
 def web_client(web_app, tmp_path, monkeypatch):
-    """Use a separate SQLite database and rate limit counters for each test."""
-    from application.modules.extensions import limiter
+    """Reset the isolated database and rate limit counters for each test."""
+    from application.modules.extensions import db, limiter
 
-    database = tmp_path / "mtw.db"
-    schema = Path(__file__).resolve().parents[1] / "instance/db/mtw_schema.sql"
-    with sqlite3.connect(database) as db:
-        db.executescript(schema.read_text(encoding="utf-8"))
-    monkeypatch.setitem(web_app.config, "DATABASE", str(database))
+    with web_app.app_context():
+        db.session.remove()
+        db.engine.dispose()
+    with sqlite3.connect(web_app.config["DATABASE"]) as connection:
+        connection.execute("DELETE FROM audit")
+        connection.execute("DELETE FROM users")
+        connection.execute("DELETE FROM sqlite_sequence")
     monkeypatch.setitem(web_app.config, "TEMP_DIR", str(tmp_path))
     monkeypatch.setitem(web_app.config, "EXP_DIR", str(tmp_path))
     monkeypatch.setitem(
@@ -119,7 +135,10 @@ def web_client(web_app, tmp_path, monkeypatch):
     client.get("/login/")
     token = client.get_cookie(web_app.config["CSRF_COOKIE_NAME"])
     client.environ_base["HTTP_X_CSRFTOKEN"] = token.value
-    return client
+    yield client
+    with web_app.app_context():
+        db.session.remove()
+        db.engine.dispose()
 
 
 @pytest.fixture

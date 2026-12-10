@@ -39,10 +39,14 @@ class PromptElements(HTMLParser):
 
 
 @pytest.mark.parametrize("available", [True, False])
-def test_prompt_embedding(available):
+@pytest.mark.parametrize(
+    ("language_code", "language"),
+    [("cs", "Czech"), ("fr", "French"), ("de", "German")],
+)
+def test_prompt_embedding(available, language_code, language):
     app = Flask(__name__, template_folder=str(ROOT / "src/application/templates"))
     register_shared_templates(app)
-    app.config["TARGET_LANG"] = "cs"
+    app.config["TARGET_LANG"] = language_code
     for endpoint in ("compare",):
         app.add_url_rule(f"/{endpoint}/", endpoint=endpoint)
     record = '</script><img src=x onerror=alert(1)> & "žluťoučký"\nNext line'
@@ -69,7 +73,7 @@ def test_prompt_embedding(available):
     if available:
         assert json.loads(elements.payload) == prompt
         assert record in json.loads(elements.payload)
-        assert "Respond in Czech." in json.loads(elements.payload)
+        assert f"Respond in {language} language." in json.loads(elements.payload)
         assert "MeSH - Heart Diseases" in json.loads(elements.payload)
     else:
         assert elements.payload == ""

@@ -4,7 +4,7 @@
             <h4>{{ dui }}</h4>
         </li>
         <li class="list-inline-item">
-            <button class="btn btn-primary mr-1"
+            <button class="btn btn-secondary mr-1"
                     id="copy-translation-prompt"
                     type="button"
                     title="EXPERIMENTAL: Copy the translation helper prompt for a LLM chatbot"
@@ -53,9 +53,17 @@
         <script id="translation-prompt" type="application/json">{{ translation_prompt|tojson }}</script>
     {% endif %}
     <div id="translation-prompt-copied"
-         class="alert alert-success"
+         class="alert alert-success alert-dismissible"
          role="status"
-         hidden>Prompt copied.</div>
+         hidden>
+        Prompt copied.
+        <button id="dismiss-translation-prompt-copied"
+                type="button"
+                class="close"
+                aria-label="Close">
+            <span aria-hidden="true">×</span>
+        </button>
+    </div>
     <div id="translation-prompt-copy-failed"
          class="alert alert-danger"
          role="alert"

@@ -475,8 +475,10 @@ def test_adview_preserves_hierarchy_and_separate_language_terms(
     view = parse_adview(data)
     assert view.startswith(
         'descriptor:\n  id: D004232\n  preferredConceptId: "' + SOURCE + 'M1"\n'
-        "  annotation:\n    en: >-\n      Descriptor annotation\n\nconcepts:\n"
+        "\nconcepts:\n"
     )
+    assert "annotation" not in view
+    assert "Descriptor annotation" not in view
     assert f"""  - id: "{SOURCE}M1"
     preferredConcept: true
 
@@ -571,4 +573,4 @@ def test_adview_quotes_ambiguous_yaml_labels(sparql_app, label):
     view = parse_adview({"results": {"bindings": [row]}})
     assert "      en: " + json.dumps(label) + "\n" in view
     assert '      en: "First line\\nSecond line\\n"\n' in view
-    assert "  annotation:\n    en: null\n" in view
+    assert "annotation" not in view

@@ -1,5 +1,6 @@
 ### Version 1.8.0 ###
 ### Python 3.12 ###
+alembic>=1.20.0
 arrow==1.4.0
 bcrypt==5.1.0  # NOT python-bcrypt !!!
 cachelib==0.17.2
@@ -14,6 +15,7 @@ Flask-Limiter==4.1.1
 Flask-Paranoid==0.3.0
 Flask-SeaSurf==2.0.0
 Flask-Session==0.8.0
+Flask_SQLAlchemy==3.1.1
 flask-talisman==1.1.0
 future==1.0.0
 idna==3.21
@@ -22,11 +24,14 @@ Jinja2==3.1.6
 MarkupSafe==3.0.4
 mmh3==5.3.2
 msgspec==0.23.0
+pyodbc==5.5.0
+psycopg[binary]==3.3.10
 pyuca==1.2
 rdflib==7.6.0
 requests==2.34.2
 requests_futures==1.0.2
 SPARQLWrapper==2.0.0
+SQLAlchemy==2.1.10
 tqdm==4.70.1
 urllib3==2.8.0
 waitress==3.0.2

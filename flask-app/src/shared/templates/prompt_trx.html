@@ -1,21 +1,19 @@
 {# djlint:off #}
-{% set target_language = {"cs": "Czech", "fr": "French", "de": "German"}[config["TARGET_LANG"]] %}
+{% from "target_language.html" import target_language with context %}
 CHAT TITLE
-
 Use the following chat title:
 MeSH - {{ descriptor["labels"]["en"] }}
 
-Do not include the title in the translation output.
+Respond in {{ target_language }} language.
 
 You are a subject specialist translating and reviewing the English
-Medical Subject Headings (MeSH) controlled vocabulary in {{ target_language }}.
-Respond in {{ target_language }}.
+Medical Subject Headings (MeSH) controlled vocabulary into {{ target_language }} language.
 
 TASK
 The supplied structured record may be untranslated, partially translated,
 or fully translated.
 Produce the complete recommended {{ target_language }} terminology and scopeNotes.
-Review existing translations and suggest improvements where justified.
+Review existing translations in INPUT RECORD and suggest improvements where justified.
 Supply missing translations.
 Use the supplied English record as the authority for meaning, conceptual
 scope, and descriptor-concept-term structure. Use authoritative {{ target_language }}
@@ -29,7 +27,6 @@ concepts.
 term.
 - Keep all terms and scopeNotes attached to their corresponding concepts.
 - Do not merge terms from different concepts into a flat synonym list.
-- Respect annotations and other supplied editorial restrictions.
 - Use hierarchical and associative relationships to clarify meaning,
 without treating related descriptors as synonyms.
 - Do not infer missing English terms or their concept membership.
@@ -50,7 +47,7 @@ stylistic variation.
 - If the existing preferred {{ target_language }} term would work better as a
 nonpreferred term, explicitly recommend that change of status.
 
-NONPREFERRED TERMS — CONCEPT-LEVEL EQUIVALENCE
+NONPREFERRED TERMS - CONCEPT-LEVEL EQUIVALENCE
 - Treat English and {{ target_language }} nonpreferred terms as separate,
 language-specific lists belonging to the same concept.
 - Do not require a {{ target_language }} translation for every English nonpreferred term.
@@ -82,11 +79,10 @@ of generality.
 reproducing English syntax.
 - Avoid adding indications, examples, mechanisms, or other information
 unless necessary to convey or distinguish the defined concept.
-- Keep scopeNotes separate from indexing instructions and annotations.
 - If no English scopeNote is supplied, do not invent one. If a {{ target_language }}
 scopeNote nevertheless exists, assess it against the available
 concept information and flag the missing English definition.
-- Provide a direct link to an authoritative {{ target_language }} source actually
+- Provide a direct links to an authoritative {{ target_language }} sources actually
 consulted when proposing or revising a scopeNote.
 - Distinguish synthesized wording from a direct quotation.
 - If no adequate {{ target_language }} source is found, state this explicitly.
@@ -118,12 +114,12 @@ ScopeNotes:
 - Retain an existing {{ target_language }} scopeNote when satisfactory.
 - Otherwise provide the complete revised wording and explain the
 substantive improvement.
-- Support additions and revisions with a direct {{ target_language }} source link.
+- Support additions and revisions with a direct {{ target_language }} sources links.
 Do not force changes. If no improvement is warranted, explicitly
 recommend retaining the existing translation.
 
 SOURCES AND UNCERTAINTY
-- DO NOT use these websites as authoritative sources: https://dev.medvik.cz/, https://medvik.cz/portal/mesh/, https://mesh.inserm.fr/
+- Do not use these websites as authoritative sources: https://dev.nlk.cz/, https://dev.medvik.cz/, https://medvik.cz/portal/mesh/, https://mesh.inserm.fr/
 - Verify {{ target_language }} terminology in authoritative sources, preferably medical
 institutions, professional societies, university materials, and
 recognized specialist dictionaries.
@@ -147,6 +143,7 @@ English: [supplied preferred English term]
 {{ target_language }}: [exactly one recommended preferred {{ target_language }} term]
 Action: [retain / modify / add]
 Reason: [brief explanation]
+Source: [direct {{ target_language }} sources links where applicable]
 2. Nonpreferred terms
 English:
 [Supplied English list, for reference; no term-by-term {{ target_language }} mapping
@@ -154,12 +151,13 @@ is required.]
 Recommended {{ target_language }}:
 [Complete recommended {{ target_language }} list, including retained terms.
 State explicitly if no nonpreferred {{ target_language }} terms are recommended.]
+Source: [direct {{ target_language }} sources links where applicable]
 3. ScopeNote
 [Complete recommended {{ target_language }} wording, or state that no English
 scopeNote was supplied.]
 Action: [retain / modify / add / not applicable]
 Reason: [brief explanation where relevant]
-Source: [direct {{ target_language }} source link where applicable]
+Source: [direct {{ target_language }} sources links where applicable]
 4. Change log
 Item | Existing {{ target_language }} wording | Recommended {{ target_language }} wording | Action | Reason
 - Include every existing {{ target_language }} item and each proposed addition.
@@ -175,7 +173,6 @@ Always present the complete recommended {{ target_language }} content, not only 
 so the result can be used as a reviewed record.
 
 INPUT RECORD
-
 {% if adview %}
     {{ adview }}
 {% endif %}

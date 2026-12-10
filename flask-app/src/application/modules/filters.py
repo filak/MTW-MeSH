@@ -4,8 +4,11 @@ import uuid
 
 from flask import current_app as app
 from application.modules import utils as mtu
+from application.modules.utc_datetime import format_utc
 
 # Filters & Context processors
+
+app.add_template_filter(format_utc, "utc_timestamp")
 
 
 @app.template_filter()

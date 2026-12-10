@@ -9,6 +9,7 @@ from flask import Flask
 from shared import utils as mtu
 from shared.logger import configure_log
 from shared.resources import register_shared_templates
+from shared.database_config import load_private_settings
 from worker.version import WORKER_VERSION
 
 
@@ -67,6 +68,7 @@ def create_app(
         app.config.update(values)
 
         app.config.update(APP_HOST=app.config.get("SERVER_NAME"), SERVER_NAME=None)
+        app.config.update(load_private_settings(worker_only=True))
         app.logger.info(f"Worker host: {app.config['WORKER_HOST']}")
         if relax:
             app.config["APP_RELAXED"] = True

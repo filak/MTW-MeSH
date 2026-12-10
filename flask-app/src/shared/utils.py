@@ -36,7 +36,7 @@ def getConfig(cfg_file, admin=False):
             print("Run the set-mtw-admin tool !")
         return
     try:
-        config = configparser.ConfigParser()
+        config = configparser.ConfigParser(interpolation=None)
         config.read(cpath, encoding="utf-8")
         return config
 
@@ -80,8 +80,10 @@ def getLocalConfValue(conf, fp=""):
             d[key] = val
 
         d["SERVER_NAME"] = conf.get(section, "SERVER_NAME", fallback=None)
-        d["DATABASE_NAME"] = conf.get(section, "DATABASE_NAME", fallback="mtw.db")
-        d["DATABASE"] = get_instance_dir(app, "db/" + d["DATABASE_NAME"])
+        from shared.database_config import database_settings
+
+        d.update(database_settings(conf))
+
         d["DEFAULT_THEME"] = conf.get(section, "DEFAULT_THEME", fallback="slate")
         d["SRC_DIR"] = conf.get(
             section, "SRC_DIR", fallback=get_instance_dir(app, "_data/in")
@@ -168,16 +170,9 @@ def getLocalConfValue(conf, fp=""):
             section, "WORKER_HEADER", fallback="x-mdv-api-token"
         )
         d["API_SCOPE"] = conf.get(section, "API_SCOPE", fallback="mtw_api_worker")
-        d["API_STATUS"] = conf.get(section, "API_STATUS", fallback="private")
+        d["API_STATUS"] = conf.get(section, "API_STATUS", fallback="public").lower()
         d["API_MAX_AGE"] = int(conf.get(section, "API_TOKEN_MAX_AGE", fallback=10))
         d["API_TIMEOUT"] = int(conf.get(section, "API_TIMEOUT", fallback=10))
-        if conf.get(section, "API_AUTH_BASIC_USER", fallback=None) and conf.get(
-            section, "API_AUTH_BASIC_PWD", fallback=None
-        ):
-            d["API_AUTH_BASIC"] = (
-                conf.get(section, "API_AUTH_BASIC_USER"),
-                conf.get(section, "API_AUTH_BASIC_PWD"),
-            )
 
         d["MESH_TREE"] = loadJsonFile(
             get_instance_dir(app, "conf/mesh_tree_top_" + d["TARGET_LANG"] + ".json")

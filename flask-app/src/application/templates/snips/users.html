@@ -28,7 +28,7 @@
                            data-username="{{ user.username }}"
                            data-firstname="{{ user.firstname }}"
                            data-lastname="{{ user.lastname }}"
-                           data-updated="{{ user.updated|replace('T', ' ') }}"
+                           data-updated="{{ user.updated|utc_timestamp }}"
                            data-email="{{ user.email }}"
                            data-phone="{{ user.phone }}">
                             <i class="fas fa-pen text-success"></i>

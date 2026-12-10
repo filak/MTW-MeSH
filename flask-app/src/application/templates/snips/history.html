@@ -39,7 +39,7 @@
                                            data-container="body"
                                            data-toggle="tooltip"
                                            data-placement="bottom"
-                                           title="{{ item.event }} - {{ item.username }} {{ resby }} : {{ item.updated|replace('T', ' ') }}">
+                                           title="{{ item.event }} - {{ item.username }} {{ resby }} : {{ item.updated|utc_timestamp }}">
                                             <i class="fas fa-info-circle"></i>
                                         </a>
                                     </span>

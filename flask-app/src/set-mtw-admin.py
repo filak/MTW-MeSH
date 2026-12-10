@@ -52,7 +52,7 @@ def procFile(args):
 
         section = "adminconf"
         config.add_section(section)
-        config.set(section, "SECRET_KEY", str(os.urandom(24)).replace("%", "%%"))
+        config.set(section, "SECRET_KEY", str(os.urandom(24)))
         config.set(section, "ADMINNAME", args.login)
 
         pwd = args.pwd
@@ -61,7 +61,7 @@ def procFile(args):
 
         section = "worker"
         config.add_section(section)
-        config.set(section, "API_KEY", str(os.urandom(24)).replace("%", "%%"))
+        config.set(section, "API_KEY", str(os.urandom(24)))
 
         with open(str(configFile), "w", encoding="utf-8") as configfile:
             config.write(configfile)
@@ -73,7 +73,7 @@ def procFile(args):
         section = "worker"
         config.remove_section(section)
         config.add_section(section)
-        config.set(section, "API_KEY", str(os.urandom(24)).replace("%", "%%"))
+        config.set(section, "API_KEY", str(os.urandom(24)))
 
         with open(str(configFile), "w", encoding="utf-8") as configfile:
             config.write(configfile)

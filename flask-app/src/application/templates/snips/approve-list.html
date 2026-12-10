@@ -24,7 +24,7 @@
                    data-container="body"
                    data-toggle="tooltip"
                    data-placement="bottom"
-                   title="{{ item.updated|replace('T', ' ') }} - {{ user }}">
+                   title="{{ item.updated|utc_timestamp }} - {{ user }}">
                     {{ item.event }}
                     <i class="fas fa-info-circle"></i>
                 </a>

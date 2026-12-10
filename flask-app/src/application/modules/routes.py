@@ -27,7 +27,6 @@ from application.modules.auth import login_required, check_pwd, get_auth_version
 from flask import (
     abort,
     flash,
-    g,
     make_response,
     redirect,
     render_template,
@@ -39,12 +38,6 @@ from flask import (
 
 requests.packages.urllib3.disable_warnings()
 pp = pprint.PrettyPrinter(indent=2)
-
-
-@app.teardown_appcontext
-def close_db(error):
-    if hasattr(g, "sqlite_db"):
-        g.sqlite_db.close()
 
 
 def ref_redirect():

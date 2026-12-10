@@ -2,13 +2,23 @@
 
 $(document).ready(function() {
 
+    let promptCopiedTimer;
+
+    $('#dismiss-translation-prompt-copied').on('click', function() {
+        clearTimeout(promptCopiedTimer);
+        $('#translation-prompt-copied').prop('hidden', true);
+    });
+
     $('#copy-translation-prompt').on('click', async function() {
+        clearTimeout(promptCopiedTimer);
         $('#translation-prompt-copied').prop('hidden', true);
         $('#translation-prompt-copy-failed').prop('hidden', true);
         try {
             const prompt = JSON.parse($('#translation-prompt').text());
             await navigator.clipboard.writeText(prompt);
-            $('#translation-prompt-copied').prop('hidden', false);
+            promptCopiedTimer = setTimeout(function() {
+                $('#translation-prompt-copied').prop('hidden', false);
+            }, 150);
         } catch (error) {
             $('#translation-prompt-copy-failed').prop('hidden', false);
         }

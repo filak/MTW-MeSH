@@ -92,8 +92,8 @@
                        data-container="body"
                        data-toggle="tooltip"
                        data-placement="bottom"
-                       title="Created: {{ item.created|replace('T', ' ') }}">
-                        {{ item.updated|replace('T', ' ') }}  <i class="fas fa-info-circle"></i>
+                       title="Created: {{ item.created|utc_timestamp }}">
+                        {{ item.updated|utc_timestamp }}  <i class="fas fa-info-circle"></i>
                     </a>
                 </td>
                 <td>{{ item.event }}</td>

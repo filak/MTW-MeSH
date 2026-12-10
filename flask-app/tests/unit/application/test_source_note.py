@@ -12,10 +12,15 @@ import pytest
         ("Old source", "New source", "true", "update_sourceNote"),
         ("Old source", "", "true", "delete_sourceNote"),
         ("Old source", "Old source", "false", None),
+        ("", "", "true", None),
+        ("", " \r\n ", "true", None),
+        ("Old source", "Old source", "true", None),
+        ("Old source", " Old  source\n", "true", None),
     ],
 )
+@pytest.mark.parametrize("propose", ["false", "true"])
 def test_source_note_edit(
-    web_client, web_app, account, monkeypatch, old, new, changed, event
+    web_client, web_app, account, monkeypatch, old, new, changed, event, propose
 ):
     from application.modules import routes
 
@@ -40,7 +45,7 @@ def test_source_note_edit(
     data = {
         "concept": "http://id.nlm.nih.gov/mesh/M000001",
         "label": "Test",
-        "propose": "false",
+        "propose": propose,
         "source_note": new,
         "source_note_original": old,
         "source_note_changed": changed,

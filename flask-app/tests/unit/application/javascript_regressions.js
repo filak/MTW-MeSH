@@ -23,6 +23,20 @@ for (const [id, data] of Object.entries(input.elements)) {
     if (data.parent) elements.get(data.parent).children.push(elements.get(id));
 }
 const document = {};
+const rejectedEntry = element('a', {
+    'data-apid': 'rejected-audit'
+});
+rejectedEntry.data = {
+    apid: 'rejected-audit',
+    tstate: 'rejected',
+    'terms-old': 'Previous term',
+    'terms-new': 'Proposed term'
+};
+elements.get('updateAuditForm').data = {
+    descpage: '/search/'
+};
+let expanded = false;
+let opened = false;
 
 class Selection {
     constructor(items) {
@@ -105,12 +119,38 @@ class Selection {
         for (const item of this.items) item.visible = false;
         return this;
     }
+    filter(callback) {
+        return new Selection(this.items.filter(item => callback.call(item)));
+    }
+    first() {
+        return new Selection(this.items.slice(0, 1));
+    }
+    closest(selector) {
+        assert.equal(selector, '.collapse');
+        return this;
+    }
+    collapse(action) {
+        assert.equal(action, 'show');
+        expanded = this.length > 0;
+        return this;
+    }
+    trigger(name) {
+        assert.equal(name, 'click');
+        if (this.length) {
+            opened = true;
+            show('showHistoryModal', this.items[0].data);
+        }
+        return this;
+    }
 }
 
 function $(selector) {
     if (selector instanceof Selection) return selector;
     if (selector === document) return new Selection([]);
     if (typeof selector === 'string') {
+        if (selector === '#accordionHistory a[data-apid]') {
+            return new Selection([rejectedEntry]);
+        }
         if (selector.startsWith('<')) {
             const tag = selector.match(/^<(\w+)/)[1];
             return new Selection([element(tag)]);
@@ -126,7 +166,15 @@ function $(selector) {
 
 vm.runInNewContext(fs.readFileSync(input.script, 'utf8'), {
     $,
-    document
+    document,
+    URLSearchParams,
+    window: {
+        location: {
+            search: input.scenario === 'rejection' ?
+                '?tab=history&apid=rejected-audit' : input.scenario === 'missing-rejection' ?
+                '?tab=history&apid=missing' : ''
+        }
+    }
 });
 
 function show(id, data) {
@@ -169,7 +217,13 @@ elements.get('updateAuditForm').data = {
     descpage: '/search/'
 };
 
-if (input.scenario === 'audit') {
+if (input.scenario === 'rejection') {
+    assert.equal(expanded, true);
+    assert.equal(opened, false, 'The review modal must stay closed after rejection');
+} else if (input.scenario === 'missing-rejection') {
+    assert.equal(expanded, false);
+    assert.equal(opened, false);
+} else if (input.scenario === 'audit') {
     show('showHistoryModal', audit);
     for (const id of ['historyParams', 'historyTermsOld', 'historyTermsNew', 'historyScnOld', 'historyScnNew']) {
         assert.equal(content(elements.get(id)), literal, id);

@@ -373,6 +373,14 @@ def _require_descriptor_edit(dui: str) -> None:
         abort(404)
 
 
+def _flash_change(message: str, category: str, propose: str | None) -> None:
+    """Show successful proposals with a consistent prefix and alert category."""
+    if propose == "true":
+        flash("Proposed: " + message, "info")
+    else:
+        flash(message, category)
+
+
 @app.route("/update_concept/dui:<dui>/pref:<pref>", methods=["POST"])
 @login_required
 def update_concept(dui, pref):
@@ -525,23 +533,23 @@ def update_concept(dui, pref):
 
             if result_ok and event == "insert_concept":
                 msg = "Concept CREATED : " + label
-                flash(msg, "info")
+                _flash_change(msg, "info", propose)
 
             elif result_ok and event == "update_concept":
                 msg = "Concept UPDATED : " + label
-                flash(msg, "success")
+                _flash_change(msg, "success", propose)
 
             elif result_ok and event == "set_notrx":
                 msg = "Concept set as NOT Translatable : " + label
-                flash(msg, "warning")
+                _flash_change(msg, "warning", propose)
 
             elif result_ok and event == "delete_concept":
                 msg = "Concept DELETED : " + label
-                flash(msg, "secondary")
+                _flash_change(msg, "secondary", propose)
 
             elif result_ok and event == "purge_concept":
                 msg = "Concept PURGED : " + label
-                flash(msg, "primary")
+                _flash_change(msg, "primary", propose)
 
             else:
                 msg = "Operation FAILED for Concept : " + concept
@@ -767,11 +775,14 @@ def update_scopenote(dui):
         else:
             tstate = "updated"
 
-        if request.form.get("source_note_changed") == "true":
-            source_note = mtu.sanitize_input(request.form.get("source_note", ""))
-            source_old = mtu.sanitize_input(
-                request.form.get("source_note_original", ""), normalize=False
-            )
+        source_note = mtu.sanitize_input(request.form.get("source_note", ""))
+        source_old = mtu.sanitize_input(
+            request.form.get("source_note_original", ""), normalize=False
+        )
+        if (
+            request.form.get("source_note_changed") == "true"
+            and source_note != source_old
+        ):
             source_lang = app.config["TARGET_LANG"]
             source_ok = sparql.updateTriple(
                 template="note",
@@ -811,9 +822,10 @@ def update_scopenote(dui):
                         }
                     ),
                 )
-                flash(
+                _flash_change(
                     "Source note UPDATED" if source_note else "Source note DELETED",
                     "success" if source_note else "secondary",
+                    propose,
                 )
             else:
                 flash("Update sourceNote FAILED for : " + concept, "warning")
@@ -860,7 +872,7 @@ def update_scopenote(dui):
                     params["old"] = scnto
 
                 msg = "ScopeNoteTrx UPDATED"
-                flash(msg, "success")
+                _flash_change(msg, "success", propose)
                 mdb.addAudit(
                     session["uname"],
                     userid=session["userid"],
@@ -882,7 +894,7 @@ def update_scopenote(dui):
                     tstate = "deleted"
 
                 msg = "ScopeNoteTrx DELETED"
-                flash(msg, "secondary")
+                _flash_change(msg, "secondary", propose)
                 mdb.addAudit(
                     session["uname"],
                     userid=session["userid"],
@@ -939,7 +951,7 @@ def update_scopenote(dui):
                     event = "update_scopeNote"
 
                 msg = "English ScopeNote UPDATED"
-                flash(msg, "success")
+                _flash_change(msg, "success", propose)
                 mdb.addAudit(
                     session["uname"],
                     userid=session["userid"],
@@ -961,7 +973,7 @@ def update_scopenote(dui):
                     tstate = "deleted"
 
                 msg = "English ScopeNote DELETED"
-                flash(msg, "secondary")
+                _flash_change(msg, "secondary", propose)
                 mdb.addAudit(
                     session["uname"],
                     userid=session["userid"],
@@ -1134,7 +1146,7 @@ def update_audit():
         if tstate == "rejected":
             msg = event.upper() + " marked as REJECTED - revert the changes manually !"
             flash(msg, "warning")
-            return redirect(url_for("search", dui=dui, tab="history"))
+            return redirect(url_for("search", dui=dui, tab="history", apid=apid))
 
         if backlink == "ref":
             return redirect(ref_redirect())

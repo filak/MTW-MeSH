@@ -261,6 +261,14 @@ $(document).ready(function() {
         }
     });
 
+    const historyParams = new URLSearchParams(window.location.search);
+    if (historyParams.get('tab') === 'history' && historyParams.has('apid')) {
+        const auditEntry = $('#accordionHistory a[data-apid]').filter(function() {
+            return $(this).attr('data-apid') === historyParams.get('apid');
+        }).first();
+        auditEntry.closest('.collapse').collapse('show');
+    }
+
     $('#modify-user-modal').on('show.bs.modal', function(e) {
         const formid = $(e.currentTarget).data('formid');
 

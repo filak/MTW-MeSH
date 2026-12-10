@@ -138,13 +138,18 @@ def test_approval_and_manual_rejection_do_not_run_automatic_rollback(
 
     monkeypatch.setattr(routes.sparql, "updateSparqlBatch", unexpected)
     monkeypatch.setattr(routes.sparql, "updateTriple", unexpected)
-    assert (
-        web_client.post(
-            "/update_audit/",
-            data={"dui": "D000001", "apid": apid, "approved": approved, "event": event},
-        ).status_code
-        == 302
+    response = web_client.post(
+        "/update_audit/",
+        data={"dui": "D000001", "apid": apid, "approved": approved, "event": event},
     )
+    assert response.status_code == 302
+    if expected_state == "rejected":
+        from urllib.parse import parse_qs, urlsplit
+
+        assert parse_qs(urlsplit(response.location).query) == {
+            "tab": ["history"],
+            "apid": [apid],
+        }
     with web_app.app_context():
         audit = routes.mdb.getAuditRecord(apid)
         assert audit["tstate"] == expected_state

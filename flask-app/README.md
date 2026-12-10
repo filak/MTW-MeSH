@@ -110,13 +110,6 @@ If `TIMEZONE` is absent or empty, the migration uses the local machine timezone.
    python src/migrate-database.py --config conf/mtw.ini --upgrade --vacuum
    ```
 
-   This command also compacts a database that already has the UTC revision.
-   Keep writers stopped until compaction finishes. Allow up to twice the database
-   file size in additional free disk space for `VACUUM`, in addition to the backup.
-   See the [SQLite VACUUM documentation](https://www.sqlite.org/lang_vacuum.html).
-   If `VACUUM` fails, the migration remains committed. Resolve the cause and retry
-   the same command. `--vacuum` requires `--upgrade` and supports SQLite only.
-
 6. Restart the application after the migration and any requested compaction succeed.
 
 The Windows build provides `migrate-database.exe` with the same arguments.

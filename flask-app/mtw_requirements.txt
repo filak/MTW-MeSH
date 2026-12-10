@@ -1,4 +1,4 @@
-### Version 1.8.0 ###
+### Version 1.7.7 ###
 ### Python 3.12 ###
 arrow==1.4.0
 bcrypt==5.1.0  # NOT python-bcrypt !!!

@@ -39,7 +39,10 @@ class ModalElements(HTMLParser):
                 break
 
 
-@pytest.mark.parametrize("scenario", ["audit", "viewer", "notes", "scope"])
+@pytest.mark.parametrize(
+    "scenario",
+    ["audit", "viewer", "notes", "scope", "rejection", "missing-rejection"],
+)
 def test_modal_regressions(scenario):
     node = shutil.which("node")
     assert node, "Node.js is required for JavaScript regression tests"

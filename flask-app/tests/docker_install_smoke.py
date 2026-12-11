@@ -50,6 +50,7 @@ def main() -> None:
         )
         env = dict(os.environ)
         env.update(
+            MTW_VERSION=project,
             MTW_SOURCE_CONTEXT=str(ROOT),
             MTW_INSTANCE_DIR=(root / "instance").as_posix(),
             MTW_INPUT_DIR=(root / "input").as_posix(),

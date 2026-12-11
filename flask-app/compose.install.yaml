@@ -1,9 +1,9 @@
 name: mtw-mesh-install
 
 x-app: &app
-  image: mtw-mesh:app
+  image: mtw-mesh:app-${MTW_VERSION:-1.8.0}
   build:
-    context: ${MTW_SOURCE_CONTEXT:-https://github.com/filak/MTW-MeSH.git#main:flask-app}
+    context: ${MTW_SOURCE_CONTEXT:-https://github.com/filak/MTW-MeSH.git#${MTW_VERSION:-1.8.0}:flask-app}
     dockerfile: docker/App.Dockerfile
   environment: &settings
     MTW_SQLITE_BACKUP_DIR: /backups/db
@@ -18,9 +18,9 @@ x-app: &app
     - ${MTW_BACKUP_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data/backups}:/backups
 
 x-rdf: &rdf
-  image: mtw-mesh:fuseki
+  image: mtw-mesh:fuseki-${MTW_VERSION:-1.8.0}
   build:
-    context: ${MTW_SOURCE_CONTEXT:-https://github.com/filak/MTW-MeSH.git#main:flask-app}
+    context: ${MTW_SOURCE_CONTEXT:-https://github.com/filak/MTW-MeSH.git#${MTW_VERSION:-1.8.0}:flask-app}
     dockerfile: docker/Dockerfile
   environment:
     JAVA_TOOL_OPTIONS: --add-modules=jdk.incubator.vector ${MTW_JAVA_OPTIONS:--Xms256m -Xmx2g}

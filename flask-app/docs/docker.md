@@ -5,29 +5,41 @@ The complete installation needs no host Python, Java, or Jena.
 It runs web, worker, and Fuseki separately with local HTTP access.
 For production, use a trusted HTTPS proxy and secure cookies.
 For Fuseki with host web and worker, see [Host development](docker-development.md).
+For the old MTW 1.7.7 Docker setup, see the
+[MTW 1.8.0 upgrade checklist and implementation status](docker-legacy-upgrade.md).
 
 ## Complete installation
 
 ### 1. Download and build
 
-Download `compose.install.yaml` into an empty directory. Use the same published
-revision for Compose and the source build. After publication on `main`:
+The default `MTW_VERSION` is `1.8.0`. To override it, select a published tag or full
+commit. Use the same revision
+for Compose and the source build. Download into an empty directory.
+Set the selected revision before running these commands:
 
 ```powershell
-Invoke-WebRequest https://raw.githubusercontent.com/filak/MTW-MeSH/main/flask-app/compose.install.yaml -OutFile compose.install.yaml
+$env:MTW_VERSION = "1.8.0"
+Invoke-WebRequest "https://raw.githubusercontent.com/filak/MTW-MeSH/$env:MTW_VERSION/flask-app/compose.install.yaml" -OutFile compose.install.yaml
 ```
 
 On Linux:
 
 ```bash
-curl -fL https://raw.githubusercontent.com/filak/MTW-MeSH/main/flask-app/compose.install.yaml -o compose.install.yaml
+export MTW_VERSION=1.8.0
+curl -fL "https://raw.githubusercontent.com/filak/MTW-MeSH/${MTW_VERSION}/flask-app/compose.install.yaml" -o compose.install.yaml
 ```
 
 Run all commands from the Compose directory. The optional `.env` uses the shared
 [`.env.example`](../.env.example). Keep an existing `.env`.
 Use it for Docker paths, ports, volumes, runtime IDs, and build source only.
-Set `MTW_SOURCE_CONTEXT` to a published Git revision for repeatable builds,
-or `.` to test unpublished changes in a checkout.
+Save an overridden `MTW_VERSION` in `.env` for subsequent commands.
+An absent or empty value uses `1.8.0`.
+Both images build from the selected revision and use versioned image tags.
+Use a full commit for an immutable source revision. Do not use a moving branch.
+Remove an existing `MTW_SOURCE_CONTEXT` override to use the selected revision.
+To test unpublished changes in a checkout, set `MTW_VERSION=local` and
+`MTW_SOURCE_CONTEXT=.`. An explicit source context overrides the remote revision.
+After changing the version, run the build command before starting containers.
 On Linux, set `MTW_UID` and `MTW_GID` to the host owner's numeric IDs before preparation.
 
 ```text
@@ -141,6 +153,15 @@ These write to host `backups/db/` and `backups/rdf/` without configuration or ke
 Prefer a full set for recovery. All backup commands refuse existing destinations.
 
 ### Restore
+
+Restore accepts Jena RDF formats, including compressed N-Triples and N-Quads.
+Use N-Quads to retain named graphs. Export raw TDB directories with compatible Jena tools first.
+Restore rebuilds the index and checks SQLite integrity. It refuses existing destinations
+and does not initialize or migrate SQLite. See [UTC migration](database.md#utc-database-migration).
+
+For MSSQL or PostgreSQL, omit both management options. Restore with native backend tools
+into a separate database, then select it in the main INI and private configuration.
+Changing the backend does not transfer data.
 
 Select unused `MTW_INSTANCE_DIR`, `MTW_SQLITE_VOLUME`, and `MTW_DATA_VOLUME`.
 Keep previous storage for rollback. Set `MTW_BACKUP_DIR` to the existing backup parent.

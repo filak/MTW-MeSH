@@ -30,15 +30,6 @@ Select a fresh RDF volume and an unused SQLite filename:
 docker compose run --rm tools restore --backup /input/rdf/mesh-backup.nq.gz --management-db /input/db/mtw-backup.bak --management-name mtw.db
 ```
 
-Restore accepts Jena RDF formats, including compressed N-Triples and N-Quads.
-Use N-Quads to retain named graphs. Export raw TDB directories with compatible Jena tools first.
-Restore rebuilds the index and checks SQLite integrity. It refuses existing destinations
-and does not initialize or migrate SQLite. See [UTC migration](database.md#utc-database-migration).
-
-For MSSQL or PostgreSQL, omit both management options. Restore with native backend tools
-into a separate database, then select it in the main INI and private configuration.
-Changing the backend does not transfer data.
-
 ## Development updates
 
 Stop writers and take matching backups. Select a fresh `MTW_DATA_VOLUME` in `.env`.

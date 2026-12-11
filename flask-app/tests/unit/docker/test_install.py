@@ -245,6 +245,71 @@ def test_missing_sqlite_source_does_not_create_empty_replacement(tmp_path):
     assert not list(tmp_path.iterdir())
 
 
+def test_restore_sqlite_command_preserves_data_and_refuses_overwrite(
+    tmp_path, monkeypatch
+):
+    instance = tmp_path / "instance"
+    instance.mkdir()
+    source = tmp_path / "legacy.bak"
+    with closing(sqlite3.connect(source)) as connection, connection:
+        connection.execute("CREATE TABLE user (id INTEGER, password TEXT)")
+        connection.execute("INSERT INTO user VALUES (17, 'original password hash')")
+        connection.execute("CREATE TABLE audit (id INTEGER, snapshot TEXT)")
+        connection.execute("INSERT INTO audit VALUES (73, 'original snapshot')")
+    before = source.read_bytes()
+    monkeypatch.setattr(install, "INSTANCE", instance)
+    ownership = MagicMock()
+    monkeypatch.setattr(install, "own_files", ownership)
+    monkeypatch.setitem(install.sys.modules, "fcntl", MagicMock())
+    monkeypatch.setattr(
+        install.sys,
+        "argv",
+        ["install.py", "restore-sqlite", "--database", str(source)],
+    )
+    monkeypatch.setattr(
+        install.subprocess, "run", lambda *a, **k: pytest.fail("No initialization")
+    )
+
+    install.main()
+
+    target = instance / "db/mtw.db"
+    with closing(sqlite3.connect(target)) as connection:
+        assert connection.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+        assert connection.execute("SELECT * FROM user").fetchall() == [
+            (17, "original password hash")
+        ]
+        assert connection.execute("SELECT * FROM audit").fetchall() == [
+            (73, "original snapshot")
+        ]
+        assert connection.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"
+        ).fetchall() == [("audit",), ("user",)]
+    assert source.read_bytes() == before
+    assert not (instance / "conf").exists()
+    ownership.assert_called_once_with()
+    restored = target.read_bytes()
+    with pytest.raises(SystemExit) as error:
+        install.main()
+    assert error.value.code == 1
+    assert target.read_bytes() == restored
+
+
+@pytest.mark.parametrize("kind", ["missing", "corrupt", "unspecified"])
+def test_restore_sqlite_rejects_invalid_input_without_creating_database(
+    kind, tmp_path, monkeypatch
+):
+    instance = tmp_path / "instance"
+    source = tmp_path / "legacy.bak"
+    if kind == "corrupt":
+        source.write_bytes(b"not a SQLite database")
+    monkeypatch.setattr(install, "INSTANCE", instance)
+    with pytest.raises((ValueError, sqlite3.Error)):
+        install.restore_sqlite(None if kind == "unspecified" else source)
+    assert not (instance / "db/mtw.db").exists()
+    if kind == "missing":
+        assert not source.exists()
+
+
 def test_copy_new_never_overwrites_private_configuration(tmp_path):
     source, target = tmp_path / "source", tmp_path / "private"
     source.write_text("new", encoding="utf-8")

@@ -65,6 +65,9 @@ Allow anonymous UI access only in this local development mode.
 
 Use `compose.install.yaml` for the complete local Docker installation.
 Build application and Fuseki images from the same configured remote Git context.
+Use `MTW_VERSION` to select a published tag or full commit for both images.
+Default to `1.8.0` when this value is absent or empty.
+Include this version in image tags. Do not default to a moving branch.
 Allow a local context to test unpublished Docker changes.
 Use separate web, worker, and Fuseki services.
 Use SQLite in a named volume.

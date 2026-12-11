@@ -195,6 +195,17 @@ def backup_sqlite(name: str | None) -> None:
     LOG.info("SQLite backup saved: %s", target.name)
 
 
+def restore_sqlite(source: Path | None) -> None:
+    """Restore SQLite alone without initializing or migrating the database."""
+    if source is None:
+        raise ValueError("restore-sqlite requires --database")
+    sqlite_copy(source, INSTANCE / "db/mtw.db")
+    own_files()
+    LOG.info(
+        "SQLite restored and integrity checked. Migrate historical databases before startup"
+    )
+
+
 def initialize() -> None:
     """Initialize a new database or validate an existing installation."""
     validate()
@@ -430,6 +441,7 @@ def main() -> None:
             "validate",
             "backup-sqlite",
             "restore",
+            "restore-sqlite",
             "update-year",
             "web",
             "worker",
@@ -452,6 +464,7 @@ def main() -> None:
             "prepare",
             "init",
             "restore",
+            "restore-sqlite",
             "update-year",
             "backup-sqlite",
         ):
@@ -469,6 +482,8 @@ def main() -> None:
             initialize()
         elif args.operation == "restore":
             restore(args)
+        elif args.operation == "restore-sqlite":
+            restore_sqlite(args.database)
         elif args.operation == "update-year":
             if not args.year:
                 raise ValueError("update-year requires --year")

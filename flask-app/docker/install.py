@@ -64,7 +64,7 @@ def docker_config(config: configparser.ConfigParser) -> None:
     )
     config.remove_option("appconf", "DATABASE_NAME")
     config.remove_option("appconf", "SERVER_NAME")
-    config["worker"]["WORKER_HOST"] = "http://worker:55933/"
+    config["worker"]["WORKER_HOST"] = "http://worker:5903/"
     config["worker"]["API_STATUS"] = "private"
     config["sparqlconf"]["SPARQL_HOST"] = "http://fuseki:3030/"
     config["sparqlconf"]["SPARQL_DATASET"] = "mesh"
@@ -368,12 +368,12 @@ def main() -> None:
         elif args.operation == "web-health":
             # Static checks avoid creating a new login session on every health poll.
             with urlopen(
-                "http://127.0.0.1:55930/mtw/assets-mtw/img/favicon.ico", timeout=3
+                "http://127.0.0.1:5900/mtw/assets-mtw/img/favicon.ico", timeout=3
             ) as response:
                 if response.status != 200:
                     raise ValueError("Web server is not ready")
         elif args.operation == "worker-health":
-            with urlopen("http://127.0.0.1:55933/", timeout=3) as response:
+            with urlopen("http://127.0.0.1:5903/", timeout=3) as response:
                 if response.read() != b"MTW Worker API":
                     raise ValueError("Worker is not ready")
         else:

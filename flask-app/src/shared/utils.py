@@ -164,7 +164,7 @@ def getLocalConfValue(conf, fp=""):
 
         section = "worker"
         d["WORKER_HOST"] = conf.get(
-            section, "WORKER_HOST", fallback="http://127.0.0.1:55933/"
+            section, "WORKER_HOST", fallback="http://127.0.0.1:5903/"
         )
         d["WORKER_HEADER"] = conf.get(
             section, "WORKER_HEADER", fallback="x-mdv-api-token"

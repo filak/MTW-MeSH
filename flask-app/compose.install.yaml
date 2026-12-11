@@ -24,7 +24,7 @@ x-rdf: &rdf
     context: ${MTW_SOURCE_CONTEXT:-https://github.com/filak/MTW-MeSH.git#main:flask-app}
     dockerfile: docker/Dockerfile
   environment:
-    JAVA_TOOL_OPTIONS: ${MTW_JAVA_OPTIONS:--Xms256m -Xmx2g}
+    JAVA_TOOL_OPTIONS: --add-modules=jdk.incubator.vector ${MTW_JAVA_OPTIONS:--Xms256m -Xmx2g}
     MTW_YEAR: ${MTW_YEAR:-2026}
     MTW_MESH_FILE: ${MTW_MESH_FILE:-}
     MTW_MESH_URL: ${MTW_MESH_URL:-https://nlmpubs.nlm.nih.gov/projects/mesh/rdf/mesh.nt.gz}
@@ -99,7 +99,7 @@ services:
       worker:
         condition: service_healthy
     ports:
-      - "127.0.0.1:${MTW_WEB_PORT:-55930}:55930"
+      - "127.0.0.1:${MTW_WEB_PORT:-5900}:5900"
     healthcheck:
       test: [CMD, python, /opt/mtw/install.py, web-health]
       interval: 5s

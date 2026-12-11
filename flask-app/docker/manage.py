@@ -298,6 +298,11 @@ def main() -> None:
     )
     parser.add_argument("--name", help="Unused destination directory name for a backup")
     parser.add_argument(
+        "--ui",
+        action="store_true",
+        help="Enable the local development administration UI",
+    )
+    parser.add_argument(
         "--mesh", type=Path, help="Local official English .nt[.gz] file"
     )
     parser.add_argument("--url", help="HTTPS URL for an official English .nt[.gz] file")
@@ -315,6 +320,8 @@ def main() -> None:
     )
     parser.add_argument("--management-name", default="mtw.db")
     args = parser.parse_args()
+    if args.ui and args.operation != "serve":
+        parser.error("--ui is only supported with serve")
     try:
         # Compose can rerun completed init services while Fuseki is already running.
         # A completed installation needs no writes and must not contend with serving.
@@ -335,13 +342,24 @@ def main() -> None:
                 raise ValueError(
                     "Dataset is not prepared. Run clean, restore, or update first"
                 )
+            server_class = "org.apache.jena.fuseki.main.cmds.FusekiMainCmd"
+            if args.ui:
+                # Docker forwards host requests from a non-loopback container address.
+                # This mode is only for Compose's host-loopback development service.
+                base = DATA / "fuseki-dev"
+                base.mkdir(exist_ok=True)
+                security = base / "shiro.ini"
+                if not security.exists():
+                    security.write_text("[urls]\n/** = anon\n", encoding="utf-8")
+                os.environ["FUSEKI_BASE"] = str(base)
+                server_class = "org.apache.jena.fuseki.main.cmds.FusekiServerCmd"
             os.execvp(
                 "java",
                 [
                     "java",
                     "-cp",
                     JAR,
-                    "org.apache.jena.fuseki.main.cmds.FusekiMainCmd",
+                    server_class,
                     f"--conf={CONFIG}",
                     "--port=3030",
                     "--ping",

@@ -99,6 +99,10 @@ with an exclusive volume lock. Serve only completed preparations.
 Reuse the Jena 5 MTW assembler with container-specific storage paths.
 Build the text index after loading RDF. Preserve the existing search fields and analyzers.
 Bind the published development endpoint to the host loopback address.
+Enable the Fuseki administration UI in the development Compose service.
+Use a separate Fuseki runtime directory for the development UI.
+Allow anonymous UI access only in this local development mode.
+Keep the complete installation's default server without the UI.
 
 For annual updates, combine a new official English RDF dataset with the existing
 translation triples. Retain the previous volume for rollback.

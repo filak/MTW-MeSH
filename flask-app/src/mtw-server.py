@@ -9,7 +9,7 @@ from application.main import create_app
 from application.version import SERVER_VERSION
 
 DEFAULT_HOST = "127.0.0.1"
-DEFAULT_PORT = 55930
+DEFAULT_PORT = 5900
 DEFAULT_THREADS = 4
 DEFAULT_CONFIG = "conf/mtw-dist.ini"
 DEFAULT_PREFIX = "mtw"

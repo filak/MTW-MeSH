@@ -13,6 +13,6 @@ COPY instance/resources /opt/default-instance/resources
 COPY docker/mtw-docker.ini /opt/default-instance/conf/mtw-docker.ini
 COPY docker/install.py /opt/mtw/install.py
 RUN mkdir -p /app/instance
-EXPOSE 55930
+EXPOSE 5900
 ENTRYPOINT ["python", "/opt/mtw/install.py"]
 CMD ["web"]

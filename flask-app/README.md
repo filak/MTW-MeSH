@@ -7,11 +7,15 @@ See [specs/PROJECT.md](specs/PROJECT.md) for development and operations constrai
 
 ## Development
 
-Use Python 3.12 and Git.
-Run Jena/Fuseki with the [development Docker setup](#docker-fuseki-for-host-development) below.
+Use Python 3.12, Git, and Docker Compose v2.
+On Windows, use Docker Desktop with Linux containers. On Linux, use Docker Engine.
+Start Docker before running the commands below.
+This procedure creates a new English-only RDF dataset in Docker.
 Run the web application and worker on the host for development.
 For a complete container installation, use [Complete Docker installation](#complete-docker-installation).
 SQLite is the default database. MSSQL and PostgreSQL are supported.
+For existing data, use the [Docker restore or update procedures](#docker-fuseki-for-development).
+Do not initialize a management database restored from backup.
 
 Run the following commands.
 
@@ -37,29 +41,68 @@ Run the following commands.
 
    For runtime dependencies only, use `requirements_mtw.txt`.
 
-2. Edit [instance/conf/mtw.ini](instance/conf/mtw.ini).
-   Set the target language, namespaces, dataset, and SPARQL endpoint etc.
+2. If `.env` does not exist, copy `.env.example` to `.env`.
+   Keep an existing `.env` and its settings.
 
-3. For a new installation, initialize the configured database:
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+
+   On Linux, use `cp .env.example .env`.
+   Set `MTW_DATA_VOLUME` to an unused volume name, such as `mtw-mesh-dev-2026`.
+   Keep any existing volume that contains data you need.
+   Deleting a Docker image does not delete its data volume.
+
+3. Download the official English MeSH RDF as N-Triples, optionally gzip compressed.
+   Put `mesh2026.nt.gz` in `docker/input/`, or in the directory selected by
+   `MTW_INPUT_DIR` in `.env`.
+   Run each command below from `flask-app/`:
+
+   ```powershell
+   docker compose build
+   docker compose run --rm tools clean --year 2026 --mesh /input/mesh2026.nt.gz
+   docker compose up -d --wait fuseki
+   ```
+
+   Use the release year and filename that match your input.
+   The `clean` operation requires an empty volume.
+   It loads the English dataset and builds the multilingual search index.
+   It does not create translation triples.
+   Normal startup does not reload the dataset.
+
+4. Validate the dataset with a small SPARQL query. In PowerShell, run:
+
+   ```powershell
+   Invoke-RestMethod -Uri 'http://127.0.0.1:3030/mesh/query' -Method Post -Body @{ query = 'ASK { ?s ?p ?o }' } -Headers @{ Accept = 'application/sparql-results+json' } -TimeoutSec 30
+   ```
+
+   On Linux, run:
+
+   ```bash
+   curl --fail --max-time 30 -H 'Accept: application/sparql-results+json' --data-urlencode 'query=ASK { ?s ?p ?o }' http://127.0.0.1:3030/mesh/query
+   ```
+
+   The response must contain `boolean` with the value `True` (JSON: `true`).
+   Open <http://127.0.0.1:3030/> for the Fuseki GUI.
+   Select the `mesh` dataset to run queries and inspect data.
+   The dataset endpoint remains `http://127.0.0.1:3030/mesh/`.
+
+5. For a new installation, initialize the configured database:
 
    ```
    python src/init-database.py --config conf/mtw.ini
    ```
 
-   The command refuses existing SQLite files and server databases that contain tables.
-   For an existing installation, follow the [UTC migration procedure](#utc-database-migration).
-   Configure MSSQL or PostgreSQL below before initialization.
-
-4. Create the administrator configuration. Replace both placeholder values:
+6. Create the administrator configuration. Replace both placeholder values:
 
    ```
-   python src/set-mtw-admin.py --login 'ADMIN_LOGIN' --pwd 'ADMIN_PASSWORD'
+   python src/set-mtw-admin.py --login 'admin' --pwd 'test'
    ```
 
    This command writes `instance/conf/mtw-admin.tmp`, including authentication keys.
    Keep this file private. Run the command again only to reset credentials and keys.
 
-5. Start the worker and web application in separate terminals.
+7. Start the worker and web application in separate terminals.
    Activate the virtual environment in each terminal. Run from `flask-app/`:
 
    ```
@@ -70,7 +113,15 @@ Run the following commands.
    python src/run-server-dev.py
    ```
 
-   Open <http://127.0.0.1:5900/mtw/>.
+   Open <http://127.0.0.1:5900/mtw/>
+
+   Log in and check descriptor browsing and English search.
+   Check translated search after loading translation RDF.
+   A clean installation has no previous users or audit records to validate.
+
+To stop Fuseki, use `docker compose down` without `--volumes`.
+For Docker storage settings, restore, update, and backup procedures, see
+[Docker Fuseki for development](#docker-fuseki-for-development).
 
 ## Database configuration
 
@@ -331,7 +382,7 @@ Read the initial password from the host file
 The default login is `admin`, or the configured `MTW_ADMIN_LOGIN`.
 Use the administrator option on the login form.
 Keep this file private. The password is not printed in container logs.
-Open <http://127.0.0.1:55930/mtw/>. Use the configured `MTW_WEB_PORT` if changed.
+Open <http://127.0.0.1:5900/mtw/>. Use the configured `MTW_WEB_PORT` if changed.
 The worker is accessible only inside the Compose network.
 Worker token authentication remains enabled. Only the local HTTP web launcher uses `--relax`.
 Fuseki is available at <http://127.0.0.1:3030/mesh/> without an administration GUI.
@@ -424,7 +475,7 @@ Do not add `--volumes` during normal shutdown. For rollback, stop writers, selec
 the previous RDF volume, and restore the matching instance and SQLite backup into
 fresh storage. Restore matching snapshots if writes occurred after switching.
 
-## Docker Fuseki for host development
+## Docker Fuseki for development
 
 Use Docker Desktop with Linux containers on Windows, or Docker Engine on Linux.
 Install Git and Docker Compose v2. Start Docker before running the commands below.
@@ -438,18 +489,11 @@ This development mode runs Jena/Fuseki in Docker. Run web and worker separately 
 with the development commands above. Keep SQLite on the host, or use the existing
 MSSQL or PostgreSQL backend. Fuseki does not contain the management database.
 
-### Get the repository and build the image
+For a clean English-only installation, follow [Development](#development).
+The procedures below cover Docker configuration, restore, update, and backups.
+Run all Docker commands from the repository's `flask-app/` directory.
 
-Clone the repository and enter its `flask-app/` directory.
-These commands work in PowerShell and a Linux shell:
-
-```
-git clone https://github.com/filak/MTW-MeSH.git
-cd MTW-MeSH/flask-app
-```
-
-If you already cloned the repository, use the existing checkout and open a terminal
-in its `flask-app/` directory. Run all remaining Docker commands from that directory.
+### Docker configuration and image build
 
 If `.env` does not exist, copy `.env.example` to `.env`.
 If `.env` already exists, keep its settings.
@@ -461,7 +505,7 @@ Copy-Item .env.example .env
 
 On Linux, use:
 
-```
+```bash
 cp .env.example .env
 ```
 
@@ -486,29 +530,16 @@ Failed preparation leaves the volume incomplete. Select another fresh volume
 before retrying. Do not remove a volume that contains data you need.
 Normal startup does not download, reload, or replace data.
 
-Next, follow one preparation procedure below: **Clean installation**,
-**Restore an existing installation**, or **Update the official annual MeSH RDF**.
-Then follow **Start, validate, and switch** to start Fuseki and configure its endpoint.
+For a clean installation, use [Development](#development).
+For existing data, follow **Restore an existing installation** or
+**Update the official annual MeSH RDF** below.
+Then follow **Start, validate, and switch**.
 
-### Clean installation
-
-Download the official English MeSH RDF as N-Triples, optionally gzip compressed.
-Put the file in `MTW_INPUT_DIR`. Select the release year explicitly:
-
-```
-docker compose run --rm tools clean --year 2026 --mesh /input/mesh2026.nt.gz
-```
-
-Alternatively, replace `--mesh /input/mesh2026.nt.gz` with
+For `clean` or `update`, you can replace `--mesh /input/mesh2026.nt.gz` with
 `--url https://YOUR-OFFICIAL-SOURCE/mesh2026.nt.gz`.
 Use the exact official download URL. URLs must use HTTPS and contain no credentials.
 Add `--mesh-sha256 EXPECTED_SHA256` to verify the compressed input before loading.
 The operation records the input SHA256 and release year in `/data/ready.json`.
-It loads only the supplied English dataset. It creates no translation triples.
-It uses the MTW Jena 5 assembler and builds the multilingual Lucene index.
-
-Initialize the new management database and administrator configuration with
-the development commands above. Do not initialize a database restored from backup.
 
 ### Restore an existing installation
 
@@ -575,7 +606,21 @@ docker compose logs fuseki
 ```
 
 Fuseki listens at `http://127.0.0.1:3030/mesh/` by default.
-The image runs Fuseki Main without the administration GUI.
+The development service enables the Fuseki GUI at <http://127.0.0.1:3030/>.
+It allows anonymous administration access and publishes the port only on host loopback.
+Use this mode only for local development.
+Keep dataset preparation in the `clean`, `restore`, and `update` tools.
+Do not use the GUI to create or delete datasets managed by these tools.
+The complete Docker installation keeps the server without the GUI.
+If the dataset is already prepared, rebuild the image and recreate the service
+to enable the GUI. Keep the same `.env` and `MTW_DATA_VOLUME`:
+
+```powershell
+docker compose build
+docker compose up -d --wait --force-recreate fuseki
+```
+
+Do not run `clean` again for this change.
 Set the host application's main INI values:
 
 ```ini
@@ -590,9 +635,11 @@ SPARQL_DATASET = mesh
 Set `SOURCE_NS` to match the resource URIs in the supplied RDF.
 Preserve the previous `TARGET_NS` and `TARGET_LANG` when restoring or updating.
 Do not rewrite namespaces during an annual update without a separate migration.
+
+After a restore or update, start the web application and worker.
 Check descriptor browsing, English and translated search, users, audit records,
 statistics, and exports before enabling writes.
-To read the update report, use:
+Only `update` creates the missing-source report. To read it, use:
 
 ```
 docker compose exec fuseki cat /data/missing-source.tsv
@@ -674,8 +721,8 @@ For an existing database, use `migrate-database.exe` with the selected productio
 
 Run `mtw-worker.exe` and `mtw-server.exe` from `dist/` in separate processes.
 Both use `conf/mtw-dist.ini` by default, relative to `instance/`.
-The default worker address is `http://127.0.0.1:55933/`.
-The default web address is `http://127.0.0.1:55930/mtw/`.
+The default worker address is `http://127.0.0.1:5903/`.
+The default web address is `http://127.0.0.1:5900/mtw/`.
 Keep `WORKER_HOST` consistent with the worker port.
 
 In production, enable CSRF protection and secure session and CSRF cookies.

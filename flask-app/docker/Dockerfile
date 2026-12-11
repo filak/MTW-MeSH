@@ -3,6 +3,7 @@ FROM python:3.12-slim-bookworm
 
 ARG JENA_VERSION=5.6.0
 ENV JAVA_HOME=/opt/java/openjdk \
+    JAVA_TOOL_OPTIONS=--add-modules=jdk.incubator.vector \
     JENA_HOME=/opt/jena \
     FUSEKI_HOME=/opt/fuseki \
     FUSEKI_BASE=/data/fuseki \

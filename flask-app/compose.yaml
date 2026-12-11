@@ -6,14 +6,14 @@ x-fuseki: &fuseki
     context: .
     dockerfile: docker/Dockerfile
   environment:
-    JAVA_TOOL_OPTIONS: ${MTW_JAVA_OPTIONS:--Xms256m -Xmx2g}
+    JAVA_TOOL_OPTIONS: --add-modules=jdk.incubator.vector ${MTW_JAVA_OPTIONS:--Xms256m -Xmx2g}
   volumes:
     - fuseki-data:/data
 
 services:
   fuseki:
     <<: *fuseki
-    command: [serve]
+    command: [serve, --ui]
     ports:
       - "127.0.0.1:${MTW_FUSEKI_PORT:-3030}:3030"
     healthcheck:

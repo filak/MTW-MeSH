@@ -5,6 +5,8 @@ from contextlib import closing
 import importlib.util
 from pathlib import Path
 import sqlite3
+import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -117,3 +119,55 @@ def test_sqlite_restore_rejects_unsafe_destination(name):
 def test_splitter_rejects_nquads(tmp_path):
     with pytest.raises(ValueError, match="Splitting requires"):
         manage.extract_translation(tmp_path / "backup.nq.gz", tmp_path / "trx.nt.gz")
+
+
+@pytest.mark.parametrize("ui", [False, True])
+def test_serve_retains_volume_lock_and_selects_ui(tmp_path, monkeypatch, ui):
+    monkeypatch.setattr(manage, "DATA", tmp_path)
+    (tmp_path / "ready.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setenv("FUSEKI_BASE", "/data/fuseki")
+    monkeypatch.setattr(sys, "argv", ["manage.py", "serve"] + (["--ui"] if ui else []))
+    locked = []
+    monkeypatch.setitem(
+        sys.modules,
+        "fcntl",
+        SimpleNamespace(
+            LOCK_EX=2, LOCK_NB=4, flock=lambda fd, flags: locked.append(fd)
+        ),
+    )
+
+    class ServerStarted(Exception):
+        pass
+
+    def execute(program, command):
+        assert program == "java"
+        assert len(locked) == 1
+        assert manage.os.get_inheritable(locked[0])
+        expected = "FusekiServerCmd" if ui else "FusekiMainCmd"
+        assert command[3] == f"org.apache.jena.fuseki.main.cmds.{expected}"
+        assert f"--conf={manage.CONFIG}" in command
+        assert "--port=3030" in command
+        assert "--ping" in command
+        raise ServerStarted
+
+    monkeypatch.setattr(manage.os, "execvp", execute)
+    with pytest.raises(ServerStarted):
+        manage.main()
+    if ui:
+        base = tmp_path / "fuseki-dev"
+        assert manage.os.environ["FUSEKI_BASE"] == str(base)
+        assert (base / "shiro.ini").read_text(
+            encoding="utf-8"
+        ) == "[urls]\n/** = anon\n"
+    else:
+        assert manage.os.environ["FUSEKI_BASE"] == "/data/fuseki"
+        assert not (tmp_path / "fuseki-dev").exists()
+
+
+def test_ui_rejects_preparation_before_creating_files(tmp_path, monkeypatch):
+    monkeypatch.setattr(manage, "DATA", tmp_path)
+    monkeypatch.setattr(sys, "argv", ["manage.py", "clean", "--ui"])
+    with pytest.raises(SystemExit) as error:
+        manage.main()
+    assert error.value.code == 2
+    assert not list(tmp_path.iterdir())

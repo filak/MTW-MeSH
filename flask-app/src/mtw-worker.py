@@ -9,7 +9,7 @@ from worker import create_app
 from worker.version import WORKER_VERSION
 
 DEFAULT_HOST = "127.0.0.1"
-DEFAULT_PORT = 55933
+DEFAULT_PORT = 5903
 DEFAULT_THREADS = 4
 DEFAULT_CONFIG = "conf/mtw-dist.ini"
 

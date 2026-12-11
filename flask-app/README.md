@@ -163,14 +163,14 @@ python -m pytest tests/unit/shared/test_sparql_inputs.py tests/unit/worker/test_
 
 Run web, worker, and Fuseki in separate Linux containers with SQLite.
 Only Docker Compose v2 is required on the host. This setup uses local HTTP for evaluation.
-Follow [Complete Docker installation](docs/docker.md#complete-docker-installation)
+Follow [Complete Docker installation](docs/docker.md#complete-installation)
 for configuration, startup, backup, restore, and annual updates.
 
 ## Docker Fuseki for development
 
 Run only Fuseki in Docker while web and worker run on the host.
 Use [Development](#development) for a new dataset.
-See [Docker Fuseki operations](docs/docker.md#docker-fuseki-for-development)
+See [Docker Fuseki operations](docs/docker-development.md)
 for storage settings, restore, annual updates, backups, and Docker smoke tests.
 
 ## Deploy the application on Linux with Docker

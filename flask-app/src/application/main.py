@@ -26,7 +26,10 @@ from application.modules import utils as mtu
 from shared.logger import configure_log
 from shared.resources import register_shared_templates
 from application.version import SERVER_VERSION
-from application.modules.database_setup import UTCMigrationRequired, configure_database
+from application.modules.database_setup import (
+    DatabaseValidationError,
+    configure_database,
+)
 from shared.database_config import load_private_settings
 
 
@@ -130,7 +133,7 @@ def create_app(
     app.config.update(load_private_settings())
     try:
         configure_database(app)
-    except UTCMigrationRequired as error:
+    except DatabaseValidationError as error:
         app.logger.error("%s", error)
         raise SystemExit(1) from None
 

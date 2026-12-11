@@ -15,6 +15,7 @@ from sqlalchemy.schema import CreateTable
 from application.modules import database as mdb
 from application.modules.auth import check_pwd
 from application.modules.database_setup import (
+    DatabaseValidationError,
     UTCMigrationRequired,
     configure_database,
     database_url,
@@ -26,8 +27,9 @@ from application.modules.models import Audit, User
 from application.modules.database_migrations import upgrade_database
 
 
-def test_utc_migration_startup_logs_message_without_traceback(
-    tmp_path, monkeypatch, capsys
+@pytest.mark.parametrize("error_type", [UTCMigrationRequired, DatabaseValidationError])
+def test_database_startup_logs_message_without_traceback(
+    tmp_path, monkeypatch, capsys, error_type
 ):
     from application import main
 
@@ -36,15 +38,17 @@ def test_utc_migration_startup_logs_message_without_traceback(
     monkeypatch.setattr(app, "app_context", lambda: context)
     monkeypatch.setattr(main, "Flask", lambda *args, **kwargs: app)
     monkeypatch.setattr(main.shared_utils, "getConfig", lambda *args, **kwargs: True)
-    monkeypatch.setattr(main.shared_utils, "getAdminConfValue", lambda *a, **k: {"ok": True})
+    monkeypatch.setattr(
+        main.shared_utils, "getAdminConfValue", lambda *a, **k: {"ok": True}
+    )
     # Configuration must be nonempty so startup reaches database validation.
-    monkeypatch.setattr(main.shared_utils, "getLocalConfValue", lambda *a, **k: {"ok": True})
+    monkeypatch.setattr(
+        main.shared_utils, "getLocalConfValue", lambda *a, **k: {"ok": True}
+    )
     monkeypatch.setattr(main, "load_private_settings", lambda: {})
 
     def require_migration(app):
-        raise UTCMigrationRequired(
-            "Database requires UTC migration. Run migrate-database first."
-        )
+        raise error_type("Database requires UTC migration. Run migrate-database first.")
 
     monkeypatch.setattr(main, "configure_database", require_migration)
     try:

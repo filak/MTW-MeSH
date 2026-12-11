@@ -3,7 +3,9 @@
 MTW-MeSH supports translation of English MeSH into configured target languages.
 See [specs/PROJECT.md](specs/PROJECT.md) for development and operations constraints.
 
-## Development on Windows
+> This project uses LLM assisted programming tools.
+
+## Development
 
 Use Python 3.12, Git, and Apache Jena/Fuseki with a compatible Java runtime.
 Load the MeSH datasets as described in the [project wiki](https://github.com/filak/MTW-MeSH/wiki).
@@ -63,8 +65,7 @@ Run the following commands in PowerShell.
 
 SQLite is the default backend. The default file is `instance/db/mtw.db`.
 Set `[appconf] SQLITE_DB` to select another filename.
-The legacy `DATABASE_NAME` setting remains supported.
-If both settings exist, they must select the same file.
+
 Before a production upgrade, stop writers and take a consistent database backup.
 Validate the upgrade on a restored copy before deployment.
 
@@ -75,6 +76,7 @@ Initialize each new database once with `src/init-database.py`.
 ### UTC database migration
 
 The upgrade to MTW-MeSH version **1.8+** requires an explicit Alembic migration of existing databases.
+
 The web application refuses databases without the UTC revision.
 New databases created with `init-database.py` already use UTC.
 Do not use `alembic stamp` to bypass conversion of an existing database.
@@ -150,6 +152,14 @@ Keep all other `MSSQL_*` values in the private `[mssql]` section, shared by all 
 For existing installations, move misplaced values to these sections.
 The loader ignores private `MSSQL_DB` values and main-INI connection settings.
 The web process loads MSSQL credentials only when MSSQL is selected.
+
+If startup cannot validate the database, follow the checks in the console message.
+Recognized SQL Server failures identify authentication, database access, certificate,
+connection timeout, or permission checks. The message includes a recognized SQLSTATE
+when available. Other failures show a configuration and schema permission checklist.
+Raw driver messages are omitted because they can contain credentials.
+Do not initialize an existing database to repair a connection failure.
+Changing `DATABASE_TYPE` selects another database. It does not transfer existing data.
 
 ### PostgreSQL configuration
 
@@ -228,7 +238,7 @@ python -m pytest tests/unit/shared/test_sparql_inputs.py tests/unit/worker/test_
 
 ## Deploy on Linux with Docker
 
-Linux deployment with Docker is supported.
+Linux deployment with Docker is possible.
 Follow the [Docker deployment guide](https://github.com/filak/MTW-MeSH/wiki#docker).
 See also the [Flask deployment documentation](https://flask.palletsprojects.com/en/stable/deploying/#deployment).
 Run the web application and worker as separate processes.

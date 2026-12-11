@@ -1,6 +1,7 @@
 """Database engine setup and explicit initialization. Startup never applies DDL."""
 
 from pathlib import Path
+import re
 
 from flask import Flask, current_app
 from sqlalchemy import URL, inspect
@@ -15,7 +16,11 @@ from application.modules.database_migrations import (
 )
 
 
-class UTCMigrationRequired(ValueError):
+class DatabaseValidationError(ValueError):
+    """A database startup failure with a credential-safe operator message."""
+
+
+class UTCMigrationRequired(DatabaseValidationError):
     """The configured database needs the explicit UTC migration."""
 
 
@@ -70,7 +75,11 @@ def configure_database(
         import pyodbc
 
         if app.config["MSSQL_DRIVER"] not in pyodbc.drivers():
-            raise ValueError("Configured MSSQL ODBC driver is not installed")
+            raise DatabaseValidationError(
+                "Configured MSSQL ODBC driver is not installed. Check MSSQL_DRIVER "
+                "in instance/conf/cred/mtw.secrets.ini and install the matching "
+                "ODBC driver for the application process architecture."
+            )
     app.config.update(
         SQLALCHEMY_DATABASE_URI=url,
         SQLALCHEMY_TRACK_MODIFICATIONS=False,
@@ -83,6 +92,77 @@ def configure_database(
             validate_database(require_utc=not migration)
 
 
+def _validation_error(error: SQLAlchemyError) -> DatabaseValidationError:
+    """Classify driver diagnostics without including driver text or parameters."""
+    backend = current_app.config.get("DATABASE_TYPE", "sqlite")
+    if backend == "mssql":
+        original = getattr(error, "orig", None)
+        args = getattr(original, "args", ())
+        state = args[0] if args and isinstance(args[0], str) else ""
+        # Inspect raw diagnostics only for classification. Never return their text.
+        diagnostic = " ".join(str(arg) for arg in args[1:]).lower()
+        native = set(re.findall(r"\((18456|4060|916|229)\)", diagnostic))
+        if "certificate" in diagnostic or "ssl provider" in diagnostic:
+            reason = (
+                "TLS certificate validation or negotiation failed. Check the server "
+                "certificate, its hostname and trust chain, and MSSQL_ENCRYPT."
+            )
+        elif native & {"4060", "916"}:
+            reason = (
+                "The selected database cannot be opened. Check MSSQL_DB in the main "
+                "INI file, confirm that the database exists, and check login access."
+            )
+        elif state == "28000" or "18456" in native:
+            reason = (
+                "Authentication failed. Check MSSQL_USR and MSSQL_PWD, SQL Server "
+                "authentication settings, and whether the login is enabled."
+            )
+        elif state == "42501" or "229" in native:
+            reason = (
+                "Database permission was denied. Check the login's database mapping "
+                "and permissions to read the application tables and schema metadata."
+            )
+        elif state in {"08001", "08S01", "08004", "HYT00", "HYT01"}:
+            reason = (
+                "The connection failed or timed out. Check MSSQL_HOST, MSSQL_PORT, "
+                "SQL Server TCP/IP and service status, firewall access, and TLS settings."
+            )
+        else:
+            reason = (
+                "Check MSSQL_DB in the main INI file. Check MSSQL_HOST, MSSQL_PORT, "
+                "MSSQL_DRIVER, MSSQL_ENCRYPT, MSSQL_LONGASMAX, MSSQL_USR, and MSSQL_PWD "
+                "in instance/conf/cred/mtw.secrets.ini. Check database access and "
+                "schema metadata permissions."
+            )
+        safe_state = (
+            f" (SQLSTATE {state})"
+            if state
+            in {"28000", "42501", "08001", "08S01", "08004", "HYT00", "HYT01", "42000"}
+            else ""
+        )
+        return DatabaseValidationError(
+            f"Cannot validate the MSSQL database{safe_state}. {reason} "
+            "Connection settings belong in the private [mssql] section; "
+            "MSSQL_DB belongs in the main [appconf] section. "
+            "Raw driver details are omitted to protect credentials."
+        )
+    if backend == "postgres":
+        checks = (
+            "Check POSTGRES_DB in the main INI file and the [postgres] connection "
+            "settings in instance/conf/cred/mtw.secrets.ini. Check server availability, "
+            "TLS settings, authentication, and schema permissions."
+        )
+    else:
+        checks = (
+            "Check SQLITE_DB in the main INI file, the database file in instance/db/, "
+            "file permissions, available disk space, and database integrity."
+        )
+    return DatabaseValidationError(
+        f"Cannot validate the configured database connection. {checks} "
+        "Raw driver details are omitted to protect credentials."
+    )
+
+
 def validate_database(require_utc: bool = True) -> None:
     """Check required columns without changing the existing schema."""
     try:
@@ -90,11 +170,15 @@ def validate_database(require_utc: bool = True) -> None:
         for model in (User, Audit):
             table = model.__table__
             if not inspector.has_table(table.name):
-                raise ValueError(f"Missing database table: {table.name}")
+                raise DatabaseValidationError(
+                    f"Missing database table: {table.name}. Check the selected database "
+                    "and schema. For a new empty database, run init-database first. "
+                    "Changing DATABASE_TYPE does not transfer existing data."
+                )
             columns = {column["name"] for column in inspector.get_columns(table.name)}
             missing = set(table.columns.keys()) - columns
             if missing:
-                raise ValueError(
+                raise DatabaseValidationError(
                     f"Missing columns in {table.name}: {', '.join(sorted(missing))}"
                 )
         if require_utc:
@@ -103,8 +187,8 @@ def validate_database(require_utc: bool = True) -> None:
                     raise UTCMigrationRequired(
                         "Database requires UTC migration. Run migrate-database first."
                     )
-    except SQLAlchemyError:
-        raise ValueError("Cannot validate the configured database connection") from None
+    except SQLAlchemyError as error:
+        raise _validation_error(error) from None
 
 
 def initialize_database() -> None:

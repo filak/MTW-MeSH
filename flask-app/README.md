@@ -9,7 +9,7 @@ See [specs/PROJECT.md](specs/PROJECT.md) for development and operations constrai
 
 Use Python 3.12, Git, and Apache Jena/Fuseki with a compatible Java runtime.
 Load the MeSH datasets as described in the [project wiki](https://github.com/filak/MTW-MeSH/wiki).
-SQLite is the default relational database. MSSQL and PostgreSQL are also supported.
+SQLite is the default database. MSSQL and PostgreSQL are supported.
 
 Run the following commands in PowerShell.
 

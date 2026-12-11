@@ -10,8 +10,8 @@ Use this top-down authority structure:
 
 1. `AGENTS.md` defines the change process, repository policy, and quality rules.
 2. `specs/PROJECT.md` is the source of truth for development and operations.
-3. `README.md` provides user-facing instructions for installing, testing,
-   building, and deploying the project.
+3. `README.md` provides developer-facing instructions for installing, testing,
+   building the project.
 
 A specialized specification can add detail within its ownership boundary. It
 must not override a higher-level document or a sibling specification. Report a

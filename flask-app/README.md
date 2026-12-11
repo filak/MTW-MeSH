@@ -54,7 +54,7 @@ Do not initialize a management database restored from backup.
    cp .env.example .env
    ```
 
-   Set `MTW_DATA_VOLUME` to an unused volume name, such as `mtw-mesh-dev-2026`.
+   Set `MTW_DATA_VOLUME` to an unused volume name, such as `mtw-mesh-dev`.
    Preserve existing settings and data volumes.
 
 3. Download the official English MeSH RDF as N-Triples, gzip compressed.
@@ -114,7 +114,7 @@ Do not initialize a management database restored from backup.
    python src/run-server-dev.py
    ```
 
-   Open <http://127.0.0.1:5900/mtw/>
+   Open <http://127.0.0.1:5900>
 
    Check login, browsing, and English search. Check translated search after loading RDF.
 
@@ -193,7 +193,12 @@ It copies resources, templates, and static files.
 It does not copy local databases, configuration files, or secrets.
 
 Prepare `dist/instance/conf/mtw-dist.ini` from `instance/conf/mtw-dist.ini`.
+Copy `instance/conf/norm_chars_table.tsv.txt` to `dist/instance/conf/`.
+Copy `instance/conf/mesh_tree_top_<language>.json` to the same directory.
+Replace `<language>` with the configured `TARGET_LANG`, such as `cs` or `fr`.
+These configuration resources are required and are not copied by the build.
 Provision private configuration and the database under `dist/instance/`.
+
 For a new installation, run `init-database.exe --config conf/mtw-dist.ini`
 and `set-mtw-admin.exe` with the arguments shown above from `dist/`.
 For an existing database, use `migrate-database.exe` with the selected production INI.

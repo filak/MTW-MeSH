@@ -116,10 +116,3 @@ Usernames use case-sensitive comparison. Timestamps and report months use UTC.
 Initialization creates tables, indexes, and the UTC revision in one transaction.
 The historical local-time migration supports SQLite and MSSQL only.
 Do not use it to import or convert a PostgreSQL database.
-
-## Worker authentication (optional)
-
-For basic authentication, set both `API_AUTH_BASIC_USER` and `API_AUTH_BASIC_PWD`
-in the private INI's `[worker]` section. Remove old values from the main INI.
-Leave both empty to disable basic authentication. Token authentication stays active.
-Both processes load these values. The worker does not load database credentials.

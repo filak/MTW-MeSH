@@ -249,7 +249,7 @@ The operation records the input SHA256 and release year in `/data/ready.json`.
 
 Stop all writers. Take matching RDF and management database backups.
 Retain configuration, namespaces, private administrator file, and the custom concept
-counter from the configured temporary directory. Evaluate with copies.
+counter at `instance/conf/pid_counter.json`. Evaluate with copies.
 
 Put RDF inputs in `instance/_data/imports/rdf/`. Put SQLite inputs in `instance/_data/imports/db/`.
 Restore into a fresh `MTW_DATA_VOLUME` and an unused SQLite filename:

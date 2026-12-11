@@ -17,8 +17,7 @@ MTW-MeSH supports translation of English MeSH into these configurable target lan
 - Croatian (`scr` → `hr`)
 - Spanish (`spa` → `es`)
 
-Use `TARGET_LANG` to select the target language for each configuration.
-Set `TARGET_LANG` to the two-letter code.
+Set `TARGET_LANG` to the two-letter target language code for each configuration.
 Use `src/shared/templates/target_language.html` to map this code to the English
 language name in `src/shared/templates/prompt_trx.html`.
 Use `SOURCE_NS` for source MeSH resources and `TARGET_NS` for target resources.
@@ -30,11 +29,8 @@ not as requirements for other translations.
 
 ## Runtime and source layout
 
-Use Python 3.12 for development and production.
-Support Windows development and native Windows Server deployment.
-Support Linux production deployment with Docker.
+Follow the runtime and deployment requirements in [AGENTS.md](../AGENTS.md#runtime-and-deployment-context).
 During initial development, run the web application and worker on the Windows host.
-Keep the web application and worker as separate processes in both deployment environments.
 Use the existing Flask application factories and Waitress production servers.
 
 - `src/application/` contains the web factory, routes, login, database access,
@@ -53,20 +49,25 @@ The web application must not import worker processing code.
 Keep web-only functions in `application`.
 Keep worker-only processing in `worker/services.py`.
 
-## Docker installation and development RDF service
+## Docker
+
+### Development RDF service
 
 Use `compose.yaml` to run Fuseki in Linux containers on Docker Desktop or Linux
 Docker Engine. Build the `mtw-mesh` image with matching Jena and Fuseki versions.
-Keep the web application and worker on the host for initial development.
 Keep the relational management database separate from Fuseki.
-Use Docker Jena/Fuseki for host development. Keep development SQLite in the host
-`instance/db` directory.
+Keep development SQLite in the host `instance/db` directory.
+Bind the published development endpoint to the host loopback address.
+Enable the Fuseki administration UI with a separate runtime directory.
+Allow anonymous UI access only in this local development mode.
+
+### Complete installation
 
 Use `compose.install.yaml` for the complete local Docker installation.
 Build application and Fuseki images from the same configured remote Git context.
 Allow a local context to test unpublished Docker changes.
-Use separate web, worker, and Fuseki services with Python 3.12 and Waitress.
-Use SQLite in a named volume. The worker does not open the relational database.
+Use separate web, worker, and Fuseki services.
+Use SQLite in a named volume.
 Do not add a separate SQL server service. Use configurable numeric runtime user
 and group IDs. Use host bind mounts for instance files, read-only RDF inputs,
 and portable backups. Overlay the live SQLite volume at `instance/db`.
@@ -84,7 +85,10 @@ Validate configuration before loading RDF. Reject mismatched prepared RDF metada
 Apply Docker networking, file paths, SQLite selection, and local HTTP security
 settings to a temporary container configuration at each startup.
 Keep CSRF protection enabled. Do not rewrite the selected host INI during startup.
-Keep private settings in the mounted `conf/cred/mtw.secrets.ini` file.
+Mount the private configuration file.
+Keep the default Fuseki server without the administration UI.
+
+### Storage and startup
 
 Use host `instance/_data/imports/db` and `instance/_data/imports/rdf` for inputs.
 Mount their parent at `/input` read-only in container tools.
@@ -101,10 +105,12 @@ session keys, worker keys, and the custom concept counter on restart.
 Create an empty custom concept counter only for a new database when no counter exists.
 Generate a private initial administrator password file. Do not print its value.
 Wait for dependency readiness before starting application services.
-Use loopback HTTP with `--relax` only for local evaluation. Preserve CSRF protection.
-Keep worker token authentication enabled. Do not start the worker with `--relax`.
+Use loopback HTTP with web `--relax` only for local evaluation.
+Enforce worker token authentication as defined in
+[Private configuration and worker authentication](#private-configuration-and-worker-authentication).
 Refuse replacement database initialization when an existing instance loses its SQLite file.
-Keep production requirements for secure cookies and a trusted HTTPS proxy unchanged.
+
+### Backup and RDF preparation
 
 Take a portable backup with writers and Fuseki stopped. Include an integrity-checked
 SQLite copy, a full RDF dump, extracted default-graph translation triples, configuration,
@@ -112,7 +118,7 @@ resources, administrator keys, the counter, version metadata, and checksums.
 Exclude sessions, caches, stale locks, and generated exports.
 Publish completed backups into the host backup directory without overwriting existing sets.
 Restore into unused storage. Verify checksums before restoring data.
-Keep historical UTC migration explicit. Keep matching snapshots for rollback.
+Keep matching snapshots for rollback.
 Invalidate derived application caches when the RDF generation changes.
 Apply annual configuration changes only through an explicit operation.
 
@@ -121,11 +127,6 @@ Require a fresh named volume for each operation. Serialize preparation and servi
 with an exclusive volume lock. Serve only completed preparations.
 Reuse the Jena 5 MTW assembler with container-specific storage paths.
 Build the text index after loading RDF. Preserve the existing search fields and analyzers.
-Bind the published development endpoint to the host loopback address.
-Enable the Fuseki administration UI in the development Compose service.
-Use a separate Fuseki runtime directory for the development UI.
-Allow anonymous UI access only in this local development mode.
-Keep the complete installation's default server without the UI.
 
 For annual updates, combine a new official English RDF dataset with the existing
 translation triples. Retain the previous volume for rollback.
@@ -271,7 +272,10 @@ Use `[worker] API_AUTH_BASIC_USER` and `API_AUTH_BASIC_PWD` for optional worker 
 Both processes load these worker credentials.
 If both values are absent or empty, disable basic authentication.
 If only one value is present, reject the configuration.
-Keep worker token authentication unchanged.
+Set `[worker] API_STATUS = private` in the selected main INI files for both processes
+to enforce worker token authentication. The loader defaults to `public` when this
+setting is absent. Public mode bypasses both token and basic authentication checks.
+Do not start the worker with `--relax`, which also bypasses these checks.
 
 ## Shared resources
 
@@ -314,17 +318,16 @@ Preserve output filenames, compression formats, refresh intervals, and file lock
 
 ## Concept proposal rejection
 
-When a `set_notrx` proposal is rejected, clear the not-translatable flag and
-restore the previous target-language terms from the audit snapshot in one SPARQL
-batch. Restore their saved identifiers, relationships, and metadata. Resolve the
-audit only after the batch succeeds. If the batch fails or the term snapshot is
-missing, keep the proposal unresolved so the operation can be retried.
+Use the event stored in the audit record to select the automatic rollback.
+Supported rollbacks cover `set_notrx`, concept insertions and deletions, scope
+note deletions, and source note insertions, updates, and deletions.
+Resolve the audit only after the rollback succeeds. If it fails or a required
+snapshot is missing, keep the audit status, resolver, and review comment unchanged
+so the operation can be retried.
 
-Apply the same ordering to every supported automatic rollback. This includes
-rejected concept insertions and deletions, scope note deletions, and source note
-insertions, updates, and deletions. Use the event stored in the audit record to
-select the rollback. If a rollback fails or its required snapshot is missing,
-do not change the audit status, resolver, or review comment.
+For `set_notrx`, clear the not-translatable flag and restore the previous
+target-language terms from the audit snapshot in one SPARQL batch.
+Restore their saved identifiers, relationships, and metadata.
 
 ## Concept source notes
 
@@ -362,34 +365,28 @@ Sessions created before this validation was introduced require a new login.
 
 Allow descriptor lock changes for contributors, editors, managers, and administrators.
 Allow managers and administrators to override another user's descriptor lock.
-Block descriptor lock changes while the database maintenance lock exists.
 Descriptor locks are advisory flags that show who is working on a translation.
 The server does not reject concept or note edits, proposals, or proposal resolution
 because another user owns the descriptor flag. The edit modals retain ownership
 conditions on proposal and save controls. They also hide and disable an editor's
 concept deletion control when another user owns the flag.
 Keep the flag visible and retain the ownership rules for changing the flag itself.
-Reject concept and note edits, custom concept identifier allocation, and audit
-approval or rejection while the database maintenance lock exists. Check this lock
-on the server before changing RDF or audit status. Do not rely on hidden controls
-in the user interface to enforce the database maintenance lock.
+While the database maintenance lock exists, reject descriptor lock changes,
+concept and note edits, custom concept identifier allocation, and audit approval
+or rejection. Enforce this lock on the server before changing RDF or audit status.
 
 Serialize custom concept identifier allocation with exclusive creation of
 `_cpid.lock` in the configured temporary directory. Keep the lock through the
 counter read, SPARQL lookup, SPARQL update, and counter write. Return HTTP 409
-if another allocation holds the lock. Release the lock when an operation raises
-an exception. After an abrupt process termination, check for a stale lock
-before allocating another identifier.
+if another allocation holds the lock.
 
 Acquire worker processing locks with exclusive file creation.
 Keep the lock until statistics processing and export conversion finish.
-Release the lock when an operation raises an exception.
-After an abrupt process termination, check for a stale lock before restarting processing.
+For both allocation and worker processing, release the lock on exceptions.
+After abrupt process termination, check for a stale lock before starting another operation.
 
-Write operational logs to the console in all modes.
+Follow the logging requirements in [AGENTS.md](../AGENTS.md#logging-context).
 In debug mode, also write a separate debug log file.
-Include timestamps, severity, process names, component names, client addresses,
-and correlation identifiers when available.
 Do not log request headers or request environments.
 
 Validate SPARQL structural inputs before sending a query or update.
@@ -398,7 +395,6 @@ Allow custom UUIDs in the configured `TARGET_NS` for each target language.
 Retain support for legacy Czech identifiers in `TARGET_NS` for compatibility.
 Legacy Czech identifiers use `cze` followed by seven ASCII digits, such as
 `cze0074248`. Preserve existing identifier values during updates.
-Do not require the `cze` identifier format for other translations.
 Allow only the supported predicate names, relationships, operations, languages,
 and object types. Reject invalid structural inputs with HTTP 400.
 Use the shared SPARQL Jinja filters to serialize complete RDF literals and resources.
@@ -409,31 +405,17 @@ Preserve Lucene search syntax inside the serialized SPARQL search literal.
 
 ## Verification
 
-Use focused tests under `tests/unit/` for the affected component.
+Follow the verification sequence in [AGENTS.md](../AGENTS.md#verification).
 Use `tests/unit/worker/` to verify the source boundary, worker factory,
 authentication, endpoint dispatch, resource paths, and outputs.
 Block external service calls in unit tests.
-Follow the verification sequence in [AGENTS.md](../AGENTS.md#verification).
-Run each verification command separately.
 Verify Windows packages separately before production deployment.
 
 ### Templates
 
-Use djLint only for HTML Jinja templates in `src/application/templates`.
-For each changed HTML Jinja template, lint and safely repair errors:
-
-```powershell
-python -m djlint <template_path> --profile=jinja --lint
-```
-
-Then format the template:
-
-```powershell
-python -m djlint <template_path> --profile=jinja --reformat
-```
-
-Exclude `.sparql` files from djLint. HTML formatting can change namespace IRIs.
-If a SPARQL template changes, run the Jinja compilation and SPARQL parser tests:
+Apply the HTML Jinja checks to `src/application/templates`.
+Keep `.sparql` files excluded from djLint because HTML formatting can change
+namespace IRIs. Use these Jinja compilation and SPARQL parser tests:
 
 ```powershell
 python -m pytest tests/unit/shared/test_sparql_inputs.py tests/unit/worker/test_layout.py -q

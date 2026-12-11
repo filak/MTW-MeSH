@@ -6,23 +6,25 @@ on:
     paths-ignore:
       - 'AGENTS.md'
       - 'README.md'
+      - 'docker/**'
       - 'docs/**'
       - 'screenshots/**'
       - 'sparql/**'
       - 'specs/**'
       - '.codex/**'
-      - '.vscode/**'     
+      - '.vscode/**'
   pull_request:
     branches: [ master ]
     paths-ignore:
       - 'AGENTS.md'
       - 'README.md'
+      - 'docker/**'
       - 'docs/**'
       - 'screenshots/**'
       - 'sparql/**'
       - 'specs/**'
       - '.codex/**'
-      - '.vscode/**'   
+      - '.vscode/**'
 
 permissions:
   contents: read
@@ -41,7 +43,7 @@ jobs:
         run: |
           cd flask-app
           python -m pip install --upgrade pip
-          pip install -r mtw_requirements.txt
+          pip install -r requirements_mtw.txt
       - uses: github/codeql-action/init@v3
         with:
           languages: python

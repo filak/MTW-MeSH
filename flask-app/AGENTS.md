@@ -76,9 +76,7 @@ This section limits token usage and tool execution.
 - Use Python 3.12.
 - Support Microsoft Windows for development.
 - Support Microsoft Windows Server for native production deployment.
-- Support Linux production deployment with Docker.
-- Run application and background-worker processes on the Windows host during
-  initial development.
+- Support Docker deployment with Docker Desktop and Linus Docker.
 - Preserve the separate web and worker processes in both deployment environments.
 
 ## Logging context

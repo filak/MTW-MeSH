@@ -26,6 +26,15 @@ Run the following commands.
    python -m pip install -r requirements_dev.txt --upgrade
    ```
 
+   ```bash
+   git clone https://github.com/filak/MTW-MeSH
+   cd MTW-MeSH/flask-app
+   python3.12 -m venv venv
+   source venv/bin/activate
+   python -m pip install --upgrade pip
+   python -m pip install -r requirements_dev.txt --upgrade
+   ```
+
    For runtime dependencies only, use `requirements_mtw.txt`.
 
 2. Edit [instance/conf/mtw.ini](instance/conf/mtw.ini).
@@ -33,7 +42,7 @@ Run the following commands.
 
 3. For a new installation, initialize the configured database:
 
-   ```powershell
+   ```
    python src/init-database.py --config conf/mtw.ini
    ```
 
@@ -43,7 +52,7 @@ Run the following commands.
 
 4. Create the administrator configuration. Replace both placeholder values:
 
-   ```powershell
+   ```
    python src/set-mtw-admin.py --login 'ADMIN_LOGIN' --pwd 'ADMIN_PASSWORD'
    ```
 
@@ -53,11 +62,11 @@ Run the following commands.
 5. Start the worker and web application in separate terminals.
    Activate the virtual environment in each terminal. Run from `flask-app/`:
 
-   ```powershell
+   ```
    python src/run-worker-dev.py
    ```
 
-   ```powershell
+   ```
    python src/run-server-dev.py
    ```
 
@@ -104,13 +113,13 @@ If `TIMEZONE` is absent or empty, the migration uses the local machine timezone.
 3. Test the migration on a restored copy first.
 4. Validate the selected database without changing it:
 
-   ```powershell
+   ```
    python src/migrate-database.py --config conf/mtw.ini
    ```
 
 5. Apply the migration explicitly:
 
-   ```powershell
+   ```
    python src/migrate-database.py --config conf/mtw.ini --upgrade --vacuum
    ```
 
@@ -234,7 +243,7 @@ After repairing HTML lint errors, format each changed template with
 
 Do not run djLint on `.sparql` files. After changing a SPARQL template, run:
 
-```powershell
+```
 python -m pytest tests/unit/shared/test_sparql_inputs.py tests/unit/worker/test_layout.py -q
 ```
 
@@ -305,7 +314,7 @@ Only the web application opens SQLite during normal operation.
 
 ### Clean installation and startup
 
-```text
+```
 docker compose -f compose.install.yaml up --build -d --wait --wait-timeout 1800
 ```
 
@@ -333,7 +342,7 @@ If an existing instance is missing its SQLite file, startup stops instead of cre
 
 Stop writers and Fuseki. Then run the backup job with an unused name:
 
-```text
+```
 docker compose -f compose.install.yaml stop web worker fuseki
 docker compose -f compose.install.yaml run --rm rdf-tools backup --name before-update
 docker compose -f compose.install.yaml up -d --wait
@@ -357,7 +366,7 @@ Use a new host instance directory, a new `MTW_SQLITE_VOLUME`, and a new
 Place the backup directory under the configured host backup folder.
 Restore the management files and RDF before starting the stack:
 
-```text
+```
 docker compose -f compose.install.yaml run --rm app-tools restore --bundle /backups/before-update
 docker compose -f compose.install.yaml run --rm rdf-tools restore --backup /backups/before-update/fuseki.nq.gz
 docker compose -f compose.install.yaml up -d --wait
@@ -368,7 +377,7 @@ It preserves rows, password hashes, namespaces, audit records, keys, and the cou
 It adapts the copied INI to Docker service addresses and SQLite.
 For a native installation, supply its individual backup files instead:
 
-```text
+```
 docker compose -f compose.install.yaml run --rm app-tools restore --database /backups/legacy/mtw.db --config /backups/legacy/mtw.ini --admin /backups/legacy/mtw-admin.tmp --counter /backups/legacy/pid_counter.json
 docker compose -f compose.install.yaml run --rm rdf-tools restore --backup /backups/legacy/mesh.nt.gz
 ```
@@ -378,7 +387,7 @@ before startup. Preserve the historical `TIMEZONE` value.
 If the database requires UTC conversion, run the migration explicitly before startup.
 Do not initialize or stamp the restored database:
 
-```text
+```
 docker compose -f compose.install.yaml run --rm --entrypoint python app-tools src/migrate-database.py --config conf/mtw-docker.ini
 docker compose -f compose.install.yaml run --rm --entrypoint python app-tools src/migrate-database.py --config conf/mtw-docker.ini --upgrade
 ```
@@ -389,7 +398,7 @@ Stop writers, create a matching backup, and leave the stack stopped.
 Change `MTW_DATA_VOLUME` to a new name. Keep the current SQLite volume and instance.
 Put the new English dataset in the input directory, then run:
 
-```text
+```
 docker compose -f compose.install.yaml run --rm rdf-tools update --year 2027 --mesh /input/mesh2027.nt.gz --translations /backups/before-update/translation.nt.gz
 docker compose -f compose.install.yaml run --rm app-tools update-year --year 2027
 docker compose -f compose.install.yaml up -d --wait
@@ -406,7 +415,7 @@ The explicit year command retains previous years and updates the annual dates.
 Startup clears derived application caches when the RDF generation changes.
 Review the report with:
 
-```text
+```
 docker compose -f compose.install.yaml exec fuseki cat /data/missing-source.tsv
 ```
 
@@ -434,7 +443,7 @@ MSSQL or PostgreSQL backend. Fuseki does not contain the management database.
 Clone the repository and enter its `flask-app/` directory.
 These commands work in PowerShell and a Linux shell:
 
-```text
+```
 git clone https://github.com/filak/MTW-MeSH.git
 cd MTW-MeSH/flask-app
 ```
@@ -452,13 +461,13 @@ Copy-Item .env.example .env
 
 On Linux, use:
 
-```bash
+```
 cp .env.example .env
 ```
 
 Build the local `mtw-mesh` image:
 
-```text
+```
 docker compose build
 ```
 
@@ -486,7 +495,7 @@ Then follow **Start, validate, and switch** to start Fuseki and configure its en
 Download the official English MeSH RDF as N-Triples, optionally gzip compressed.
 Put the file in `MTW_INPUT_DIR`. Select the release year explicitly:
 
-```powershell
+```
 docker compose run --rm tools clean --year 2026 --mesh /input/mesh2026.nt.gz
 ```
 
@@ -512,7 +521,7 @@ Use copies for evaluation. Keep the original installation unchanged.
 Put the RDF dump and SQLite backup in `MTW_INPUT_DIR`.
 Restore into a fresh `MTW_DATA_VOLUME` and an unused SQLite filename:
 
-```powershell
+```
 docker compose run --rm tools restore --backup /input/mesh-backup.nq.gz --management-db /input/mtw-backup.db --management-name mtw-evaluation.db
 ```
 
@@ -537,7 +546,7 @@ Keep the current volume name for rollback. Set `MTW_DATA_VOLUME` in `.env` to a
 new name, for example `mtw-mesh-2027`. Keep the old volume.
 Put the new English dataset and current N-Triples backup in `MTW_INPUT_DIR`:
 
-```powershell
+```
 docker compose run --rm tools update --year 2027 --mesh /input/mesh2027.nt.gz --backup /input/mesh-backup.nt.gz
 ```
 
@@ -560,7 +569,7 @@ Review translation preservation and this report before resuming writers.
 
 ### Start, validate, and switch
 
-```powershell
+```
 docker compose up -d --wait fuseki
 docker compose logs fuseki
 ```
@@ -585,7 +594,7 @@ Check descriptor browsing, English and translated search, users, audit records,
 statistics, and exports before enabling writes.
 To read the update report, use:
 
-```powershell
+```
 docker compose exec fuseki cat /data/missing-source.tsv
 ```
 
@@ -599,7 +608,7 @@ Do not use `docker compose down --volumes` for normal shutdown or rollback.
 
 Stop the host web application and worker. Stop Fuseki, then use the same backup tool:
 
-```text
+```
 docker compose stop fuseki
 docker compose run --rm tools backup --name development-snapshot
 docker compose up -d --wait fuseki
@@ -614,11 +623,11 @@ Restart the host web application and worker after the backup completes.
 
 After building the image, run each check separately:
 
-```powershell
+```
 python -m pytest tests/unit/docker -q
 ```
 
-```powershell
+```
 python tests/docker_smoke.py
 ```
 
@@ -629,7 +638,7 @@ volume locking, and restart persistence. It does not use the installation's data
 
 To verify the complete installation after building both images, run:
 
-```powershell
+```
 python tests/docker_install_smoke.py
 ```
 

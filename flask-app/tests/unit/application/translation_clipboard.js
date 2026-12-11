@@ -35,6 +35,12 @@ const navigator = mode === 'unavailable' ? {} : {
 vm.runInNewContext(fs.readFileSync(process.argv[2], 'utf8'), {
     $,
     document: {},
+    URLSearchParams,
+    window: {
+        location: {
+            search: ''
+        }
+    },
     navigator,
     setTimeout(callback, delay) {
         assert.equal(delay, 150);

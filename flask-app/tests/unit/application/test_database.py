@@ -309,9 +309,9 @@ def test_initialization_refuses_existing_tables(legacy_app):
         initialize_database()
 
 
-def test_new_sqlite_initialization_retains_triggers_and_defaults(tmp_path):
-    root = Path(__file__).resolve().parents[3] / "instance"
-    app = Flask(__name__, instance_path=str(root))
+@pytest.mark.parametrize("table", ["users", "audit"])
+def test_new_sqlite_initialization_retains_triggers_and_defaults(tmp_path, table):
+    app = Flask(__name__, instance_path=str(tmp_path))
     path = tmp_path / "new.db"
     app.config.update(DATABASE=str(path), DATABASE_TYPE="sqlite", TARGET_YEAR=2026)
     configure_database(app, initialize=True)
@@ -325,9 +325,42 @@ def test_new_sqlite_initialization_retains_triggers_and_defaults(tmp_path):
                 "SELECT name FROM sqlite_master WHERE type='trigger' ORDER BY name"
             ).fetchall()
             assert triggers == [("audit_upd_trig",), ("users_upd_trig",)]
-            connection.execute("UPDATE users SET updated='2000-01-01 00:00:00.000000'")
-            connection.execute("UPDATE users SET firstname='Changed'")
-            updated = connection.execute("SELECT updated FROM users").fetchone()[0]
+            if table == "audit":
+                connection.execute(
+                    "INSERT INTO audit (userid, username, targetyear, event, otype) "
+                    "VALUES (1, 'new', 2026, 'insert', 'concept')"
+                )
+            else:
+                connection.execute(
+                    "INSERT INTO users (username, passwd) VALUES ('raw', 'hash')"
+                )
+            created, default_updated = connection.execute(
+                f"SELECT created, updated FROM {table} ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+            for value in (created, default_updated):
+                assert (
+                    abs(
+                        (
+                            datetime.fromisoformat(value).replace(tzinfo=timezone.utc)
+                            - datetime.now(timezone.utc)
+                        ).total_seconds()
+                    )
+                    < 10
+                )
+            for column in ("created", "updated"):
+                with pytest.raises(sqlite3.IntegrityError):
+                    connection.execute(f"UPDATE {table} SET {column}=NULL")
+            connection.execute(
+                f"UPDATE {table} SET updated='2000-01-01 00:00:00.000000'"
+            )
+            assert (
+                connection.execute(f"SELECT updated FROM {table}").fetchone()[0]
+                == "2000-01-01 00:00:00.000000"
+            )
+            connection.execute(f"UPDATE {table} SET username='Changed' WHERE id=1")
+            updated = connection.execute(
+                f"SELECT updated FROM {table} WHERE id=1"
+            ).fetchone()[0]
             assert updated != "2000-01-01 00:00:00.000000"
             assert (
                 abs(

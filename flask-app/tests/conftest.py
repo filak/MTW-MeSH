@@ -49,18 +49,24 @@ def worker_factory(monkeypatch):
 def web_app(tmp_path_factory):
     """Share one web app because route decorators register on the first factory call."""
     from flask.globals import _cv_app
+    from flask import Flask
     from application import main
     from application.modules.auth import hash_pwd
+    from application.modules.database_setup import (
+        configure_database,
+        initialize_database,
+    )
+    from application.modules.extensions import db
 
     root = tmp_path_factory.mktemp("web")
     database = root / "mtw.db"
-    schema = Path(__file__).resolve().parents[1] / "instance/db/mtw_schema.sql"
-    with sqlite3.connect(database) as connection:
-        connection.executescript(schema.read_text(encoding="utf-8"))
-        connection.execute(
-            "CREATE TABLE alembic_version (version_num VARCHAR(32) PRIMARY KEY NOT NULL)"
-        )
-        connection.execute("INSERT INTO alembic_version VALUES ('0001_utc')")
+    setup_app = Flask(__name__)
+    setup_app.config.update(DATABASE=str(database), DATABASE_TYPE="sqlite")
+    configure_database(setup_app, initialize=True)
+    with setup_app.app_context():
+        initialize_database()
+        db.session.remove()
+        db.engine.dispose()
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(main, "configure_log", lambda *args: None)
         patch.setattr(main, "load_private_settings", lambda: {"API_AUTH_BASIC": None})

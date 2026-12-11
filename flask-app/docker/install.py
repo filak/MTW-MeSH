@@ -235,10 +235,6 @@ def initialize() -> None:
             "Initial password saved in instance/conf/cred/docker-initial-admin-password.txt"
         )
     if not database.exists():
-        # The named SQLite volume overlays the host schema copied during prepare.
-        schema = INSTANCE / "db/mtw_schema.sql"
-        if not schema.exists():
-            copy_new(DEFAULTS / "db/mtw_schema.sql", schema)
         counter = INSTANCE / "conf/pid_counter.json"
         if not counter.exists():
             with counter.open("x", encoding="utf-8") as stream:

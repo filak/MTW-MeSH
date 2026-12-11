@@ -251,8 +251,8 @@ Use `python src/init-database.py --config conf/mtw.ini` to initialize a new data
 Refuse existing SQLite files and databases that contain tables.
 The SQL Server or PostgreSQL database must already exist and be empty.
 New database initialization creates the UTC schema and records its revision.
-Use the UTC SQLite schema script for new SQLite databases.
-Use model metadata and bounded indexes for new MSSQL and PostgreSQL databases.
+Use model metadata and bounded indexes for new databases on all backends.
+Create UTC update triggers for new SQLite databases.
 Create server tables, indexes, and the UTC revision in one transaction.
 PostgreSQL support starts with new UTC databases. The historical local-time
 migration supports only SQLite and MSSQL. Data transfer to PostgreSQL requires

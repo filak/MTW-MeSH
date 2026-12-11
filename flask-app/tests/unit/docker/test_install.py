@@ -189,8 +189,6 @@ def test_new_installation_initializes_from_selected_ini(
     instance, defaults = tmp_path / "instance", tmp_path / "defaults"
     (instance / "conf").mkdir(parents=True)
     (defaults / "conf").mkdir(parents=True)
-    (defaults / "db").mkdir()
-    (defaults / "db/mtw_schema.sql").write_text("-- schema", encoding="utf-8")
     source = instance / "conf/mtw.ini"
     write_ini(source)
     original = source.read_text(encoding="utf-8")
@@ -216,7 +214,6 @@ def test_new_installation_initializes_from_selected_ini(
     with pytest.raises(RuntimeError, match="initialization reached"):
         install.initialize()
     assert source.read_text(encoding="utf-8") == original
-    assert (instance / "db/mtw_schema.sql").read_text(encoding="utf-8") == "-- schema"
     assert json.loads(
         (instance / "conf/pid_counter.json").read_text(encoding="utf-8")
     ) == {

@@ -145,6 +145,10 @@ For a focused test, select the affected module under `tests/unit/`.
 Unit tests block external service calls. Worker tests require no live configuration
 or database. Security tests use a temporary SQLite database.
 
+The JavaScript regression wrappers require `node` on `PATH`.
+If `node` is unavailable, run the JavaScript scenarios with an available local
+Node harness. Report those results separately from the Python test results.
+
 To apply JavaScript formatting, run `python format_javascript.py`.
 After repairing HTML lint errors, format each changed template with
 `python -m djlint <template_path> --profile=jinja --reformat`.
@@ -185,7 +189,7 @@ Install the development dependencies. Run the build from `flask-app/`:
 ```
 
 The build writes executables to `dist/` and standalone tools to `dist/tools/`.
-It copies resources, templates, static files, and the database schema script.
+It copies resources, templates, and static files.
 It does not copy local databases, configuration files, or secrets.
 
 Prepare `dist/instance/conf/mtw-dist.ini` from `instance/conf/mtw-dist.ini`.

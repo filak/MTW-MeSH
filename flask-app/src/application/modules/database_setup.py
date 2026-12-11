@@ -195,30 +195,24 @@ def initialize_database() -> None:
     """Create a new schema only. Refuse databases that already contain tables."""
     if inspect(db.engine).get_table_names():
         raise ValueError("Database already contains tables. Initialization refused.")
-    if db.engine.dialect.name == "sqlite":
-        # Use the UTC schema, including views, indexes, and raw-SQL update triggers.
-        from shared.utils import get_instance_dir
-
-        schema = Path(get_instance_dir(current_app, "db/mtw_schema.sql"))
-        connection = db.engine.raw_connection()
-        try:
-            connection.executescript(schema.read_text(encoding="utf-8"))
-            connection.commit()
-        finally:
-            connection.close()
-        with db.engine.begin() as connection:
-            stamp_new_database(connection)
-    else:
-        # Create server schemas and their revision in one transaction.
-        with db.engine.begin() as connection:
-            db.metadata.create_all(bind=connection)
-            # Bounded keys also satisfy SQL Server index-size limits.
-            for name, columns in (
-                ("i_audit_year_state", "targetyear, tstate, otype"),
-                ("i_audit_apid", "apid"),
-                ("i_audit_dui", "dui"),
-                ("i_audit_user", "userid, targetyear"),
-            ):
-                connection.exec_driver_sql(f"CREATE INDEX {name} ON audit ({columns})")
-            stamp_new_database(connection)
+    with db.engine.begin() as connection:
+        db.metadata.create_all(bind=connection)
+        # Bounded keys also satisfy SQL Server index-size limits.
+        for name, columns in (
+            ("i_audit_year_state", "targetyear, tstate, otype"),
+            ("i_audit_apid", "apid"),
+            ("i_audit_dui", "dui"),
+            ("i_audit_user", "userid, targetyear"),
+        ):
+            connection.exec_driver_sql(f"CREATE INDEX {name} ON audit ({columns})")
+        if db.engine.dialect.name == "sqlite":
+            for table in ("users", "audit"):
+                connection.exec_driver_sql(
+                    f"CREATE TRIGGER {table}_upd_trig AFTER UPDATE ON {table} "
+                    "WHEN NEW.updated = OLD.updated BEGIN "
+                    f"UPDATE {table} SET updated = "
+                    "strftime('%Y-%m-%d %H:%M:%f','now') || '000' "
+                    "WHERE id = NEW.id; END"
+                )
+        stamp_new_database(connection)
     validate_database()

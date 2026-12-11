@@ -33,7 +33,7 @@ def test_translation_prompt_uses_configured_language(language_code, language):
 
     assert "MeSH - Heart Diseases" in prompt
     assert "MeSH - Heart Diseases" in empty_prompt
-    assert f"Respond in {language} language." in prompt
+    assert f"Write the entire response in {language} language:" in prompt
     assert f"REVIEW OF EXISTING {language.upper()} CONTENT" in prompt
     assert f"Source: [direct {language} sources links where applicable]" in prompt
     assert "Record D000001" in prompt

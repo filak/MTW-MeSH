@@ -49,7 +49,6 @@ xcopy %srcDir%\templates %targetDir%\templates /I /E /Q /Y
 xcopy %sharedTemplates% %targetDir%\templates /I /E /Q /Y
 xcopy %resDir% %targetDir%\instance\resources /I /E /Q /Y
 if not exist %targetDir%\instance\db mkdir %targetDir%\instance\db
-copy /Y instance\db\mtw_schema.sql %targetDir%\instance\db\mtw_schema.sql
 
 echo. > %logFile%
 

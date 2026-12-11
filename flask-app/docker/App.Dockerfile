@@ -8,7 +8,6 @@ COPY requirements_mtw.txt ./
 RUN pip install --no-cache-dir -r requirements_mtw.txt
 COPY src ./src
 COPY instance/conf/*.json instance/conf/norm_chars_table.tsv.txt /opt/default-instance/conf/
-COPY instance/db/mtw_schema.sql /opt/default-instance/db/mtw_schema.sql
 COPY instance/resources /opt/default-instance/resources
 COPY instance/conf/mtw.ini /opt/default-instance/conf/mtw.ini
 COPY docker/install.py /opt/mtw/install.py

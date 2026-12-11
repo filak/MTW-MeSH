@@ -10,7 +10,9 @@ from shared import utils
 
 @pytest.mark.parametrize("root", ["/mtw", "/custom", "/nested/mesh/", "/", ""])
 @pytest.mark.parametrize("override", [None, "https://example.org/link/%s"])
-def test_authority_link_uses_application_root_unless_overridden(monkeypatch, root, override):
+def test_authority_link_uses_application_root_unless_overridden(
+    monkeypatch, root, override
+):
     conf = configparser.ConfigParser(interpolation=None)
     conf.read_dict(
         {
@@ -24,7 +26,10 @@ def test_authority_link_uses_application_root_unless_overridden(monkeypatch, roo
                 "CREATED_AFTER": "2026-01-01",
                 "GCSP": "{}",
             },
-            "sparqlconf": {"TARGET_LANG": "fr", "TARGET_NS": "https://example.org/mesh/"},
+            "sparqlconf": {
+                "TARGET_LANG": "fr",
+                "TARGET_NS": "https://example.org/mesh/",
+            },
             "flowconf": {"ROLES": "viewer", "DESC_NOTES": "", "TRX_NOTES": ""},
         }
     )

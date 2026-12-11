@@ -77,7 +77,9 @@ def test_prompt_embedding(available, language_code, language):
     if available:
         assert json.loads(elements.payload) == prompt
         assert record in json.loads(elements.payload)
-        assert f"Respond in {language} language." in json.loads(elements.payload)
+        assert f"Write the entire response in {language} language:" in json.loads(
+            elements.payload
+        )
         assert "MeSH - Heart Diseases" in json.loads(elements.payload)
     else:
         assert elements.payload == ""

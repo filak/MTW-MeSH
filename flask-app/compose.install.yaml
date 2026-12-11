@@ -6,17 +6,16 @@ x-app: &app
     context: ${MTW_SOURCE_CONTEXT:-https://github.com/filak/MTW-MeSH.git#main:flask-app}
     dockerfile: docker/App.Dockerfile
   environment: &settings
-    MTW_YEAR: ${MTW_YEAR:-2026}
-    MTW_TARGET_LANG: ${MTW_TARGET_LANG:-cs}
-    MTW_TARGET_NS: ${MTW_TARGET_NS:-http://mesh.medvik.cz/link/}
-    MTW_SOURCE_NS: ${MTW_SOURCE_NS:-http://id.nlm.nih.gov/mesh/}
+    MTW_SQLITE_BACKUP_DIR: /backups/db
     MTW_ADMIN_LOGIN: ${MTW_ADMIN_LOGIN:-admin}
+    MTW_WEB_PREFIX: ${MTW_WEB_PREFIX:-mtw}
     MTW_UID: ${MTW_UID:-1000}
     MTW_GID: ${MTW_GID:-1000}
   volumes: &app-volumes
-    - ${MTW_INSTANCE_DIR:-./mtw-data/instance}:/app/instance
+    - ${MTW_INSTANCE_DIR:-./instance}:/app/instance
     - management-data:/app/instance/db
-    - ${MTW_INPUT_DIR:-./mtw-data/input}:/input:ro
+    - ${MTW_INPUT_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data/imports}:/input:ro
+    - ${MTW_BACKUP_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data/backups}:/backups
 
 x-rdf: &rdf
   image: mtw-mesh:fuseki
@@ -25,15 +24,22 @@ x-rdf: &rdf
     dockerfile: docker/Dockerfile
   environment:
     JAVA_TOOL_OPTIONS: --add-modules=jdk.incubator.vector ${MTW_JAVA_OPTIONS:--Xms256m -Xmx2g}
-    MTW_YEAR: ${MTW_YEAR:-2026}
-    MTW_MESH_FILE: ${MTW_MESH_FILE:-}
-    MTW_MESH_URL: ${MTW_MESH_URL:-https://nlmpubs.nlm.nih.gov/projects/mesh/rdf/mesh.nt.gz}
-    MTW_MESH_SHA256: ${MTW_MESH_SHA256:-}
-    MTW_SOURCE_NS: ${MTW_SOURCE_NS:-http://id.nlm.nih.gov/mesh/}
+    MTW_INSTALL_CONFIG: /instance/conf/mtw.ini
     MTW_UID: ${MTW_UID:-1000}
     MTW_GID: ${MTW_GID:-1000}
 
 services:
+  app-prepare:
+    <<: *app
+    profiles: [tools]
+    command: [prepare]
+    volumes:
+      - ${MTW_INSTANCE_DIR:-./instance}:/app/instance
+
+  app-validate:
+    <<: *app
+    command: [validate]
+
   app-init:
     <<: *app
     command: [init]
@@ -41,18 +47,22 @@ services:
       rdf-init:
         condition: service_completed_successfully
     volumes:
-      - ${MTW_INSTANCE_DIR:-./mtw-data/instance}:/app/instance
+      - ${MTW_INSTANCE_DIR:-./instance}:/app/instance
       - management-data:/app/instance/db
       - fuseki-data:/rdf:ro
-      - ${MTW_INPUT_DIR:-./mtw-data/input}:/input
-      - ${MTW_BACKUP_DIR:-./mtw-data/backups}:/backups
+      - ${MTW_INPUT_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data/imports}:/input:ro
+      - ${MTW_BACKUP_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data/backups}:/backups
 
   rdf-init:
     <<: *rdf
     command: [ensure]
+    depends_on:
+      app-validate:
+        condition: service_completed_successfully
     volumes:
       - fuseki-data:/data
-      - ${MTW_INPUT_DIR:-./mtw-data/input}:/input:ro
+      - ${MTW_INPUT_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data/imports}:/input:ro
+      - ${MTW_INSTANCE_DIR:-./instance}:/instance:ro
 
   fuseki:
     <<: *rdf
@@ -78,8 +88,8 @@ services:
     user: ${MTW_UID:-1000}:${MTW_GID:-1000}
     command: [worker]
     volumes:
-      - ${MTW_INSTANCE_DIR:-./mtw-data/instance}:/app/instance
-      - ${MTW_INPUT_DIR:-./mtw-data/input}:/input:ro
+      - ${MTW_INSTANCE_DIR:-./instance}:/app/instance
+      - ${MTW_INPUT_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data/imports}:/input:ro
     depends_on:
       app-init:
         condition: service_completed_successfully
@@ -110,9 +120,10 @@ services:
     <<: *app
     profiles: [tools]
     volumes:
-      - ${MTW_INSTANCE_DIR:-./mtw-data/instance}:/app/instance
+      - ${MTW_INSTANCE_DIR:-./instance}:/app/instance
       - management-data:/app/instance/db
-      - ${MTW_BACKUP_DIR:-./mtw-data/backups}:/backups:ro
+      - ${MTW_INPUT_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data/imports}:/input:ro
+      - ${MTW_BACKUP_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data/backups}:/backups
     command: [--help]
 
   rdf-tools:
@@ -121,9 +132,9 @@ services:
     volumes:
       - fuseki-data:/data
       - management-data:/management:ro
-      - ${MTW_INPUT_DIR:-./mtw-data/input}:/input:ro
-      - ${MTW_BACKUP_DIR:-./mtw-data/backups}:/backups
-      - ${MTW_INSTANCE_DIR:-./mtw-data/instance}:/instance:ro
+      - ${MTW_INPUT_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data/imports}:/input:ro
+      - ${MTW_BACKUP_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data/backups}:/backups
+      - ${MTW_INSTANCE_DIR:-./instance}:/instance:ro
     command: [--help]
 
 volumes:

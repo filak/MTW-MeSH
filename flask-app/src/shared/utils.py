@@ -85,12 +85,6 @@ def getLocalConfValue(conf, fp=""):
         d.update(database_settings(conf))
 
         d["DEFAULT_THEME"] = conf.get(section, "DEFAULT_THEME", fallback="slate")
-        d["SRC_DIR"] = conf.get(
-            section, "SRC_DIR", fallback=get_instance_dir(app, "_data/in")
-        )
-        d["EXP_DIR"] = conf.get(
-            section, "EXP_DIR", fallback=get_instance_dir(app, "_data/out")
-        )
         d["TARGET_YEAR"] = conf.get(section, "TARGET_YEAR")
         d["PREV_YEAR_DEF"] = conf.get(section, "PREV_YEAR_DEF")
         d["PREV_YEARS"] = conf.get(section, "PREV_YEARS").strip().split(",")
@@ -105,7 +99,11 @@ def getLocalConfValue(conf, fp=""):
         d["REFRESH_AFTER"] = int(conf.get(section, "REFRESH_AFTER", fallback=30))
         d["LOGOUT_AFTER"] = int(conf.get(section, "LOGOUT_AFTER", fallback=30))
         d["CLIPBOARD_SIZE"] = int(conf.get(section, "CLIPBOARD_SIZE", fallback=20))
-        d["AUT_LINK"] = conf.get(section, "AUT_LINK", fallback="/mtw/search/dui:")
+        d["AUT_LINK"] = conf.get(
+            section,
+            "AUT_LINK",
+            fallback=f"{app.config['APPLICATION_ROOT'].rstrip('/')}/search/ui:%s",
+        )
         d["PID_PREFIX_CONCEPT"] = conf.get(section, "PID_PREFIX_CONCEPT", fallback="F")
 
         d["CSRF_DISABLE"] = conf.getboolean(
@@ -125,8 +123,10 @@ def getLocalConfValue(conf, fp=""):
         d["CHAR_NORM_FILE"] = conf.get(
             section, "CHAR_NORM_FILE", fallback="norm_chars_table.tsv.txt"
         )
-        d["MESH_BROWSER"] = conf.get(
-            section, "MESH_BROWSER", fallback="https://meshb.nlm.nih.gov/record/ui?ui="
+        d["MESH_BROWSER_LINK"] = conf.get(
+            section,
+            "MESH_BROWSER_LINK",
+            fallback="https://meshb.nlm.nih.gov/record/ui?ui=%s",
         )
         d["USE_PROP_LISTS"] = conf.getboolean(section, "USE_PROP_LISTS", fallback=False)
 
@@ -221,7 +221,7 @@ def getStatsFpath(stat, ext="json", params=None, target_year=None):
     if not target_year:
         target_year = app.config["TARGET_YEAR"]
 
-    return safe_join(app.config["EXP_DIR"], f"{target_year}_{stat}.{ext}")
+    return safe_join(get_instance_dir(app, "_data/out"), f"{target_year}_{stat}.{ext}")
 
 
 def getLockFpath(stat):

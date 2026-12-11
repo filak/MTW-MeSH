@@ -4,19 +4,20 @@
 -r requirements_mtw.txt
 
 ### Development tools ###
-djlint>=1.54.8  # djlint src --reformat
-black>=26.12.0  # black (Get-ChildItem -Path . -Filter *.py -File)
+djlint==1.54.8  # djlint src --lint
+black>=26.12.0,<27  # black (Get-ChildItem -Path . -Filter *.py -File)
 flake8>=7.5.0  # flake8 (Get-ChildItem -Path . -Filter *.py -File)
-isort>=9.0.2
-jsbeautifier>=2.0.3
+isort==9.0.2
+jsbeautifier==2.0.3
 pip_audit>=2.10.1  # Run outside the IDE(!) in venv: py -m pip_audit
 pytest>=9.2.0
+setuptools==84.2.1
 wheel>=0.48.0
 
 ### (optional) If building for Windows:
-pyinstaller>=6.22.3; sys_platform == "win32"
-pyinstaller-hooks-contrib>=2026.10; sys_platform == "win32"
+pyinstaller==6.22.3; sys_platform == "win32"
+pyinstaller-hooks-contrib>=2026.11; sys_platform == "win32"
 ## Install pywin32
-pywin32>=312; sys_platform == "win32"
+pywin32==312; sys_platform == "win32"
 ## and run AS Admin (!):
 ##  python venv\Scripts\pywin32_postinstall.py -install

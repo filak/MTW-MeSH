@@ -58,11 +58,9 @@
                            class="d-block"
                            target="{{ link_target }}">
                             {% if state_todo and row["lockedBy"] %}
-                                <button class="btn btn-warning btn-sm align-middle"
-                                        type="button"
-                                        title="Descriptor LOCKED">
+                                <span class="btn btn-warning btn-sm align-middle" title="Descriptor LOCKED">
                                     <i class="fas fa-lock"></i>
-                                </button>
+                                </span>
                             {% endif %}
                             <span class="align-middle {{ TEXT_COLOR }} {{ TEXT_STYLE }}">
                                 {{ row['label']['value']|truncate(50, True) }}

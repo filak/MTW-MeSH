@@ -5,6 +5,7 @@
 !instance/
 !instance/conf/
 !instance/conf/*.json
+!instance/conf/mtw.ini
 !instance/conf/norm_chars_table.tsv.txt
 !instance/db/
 !instance/db/mtw_schema.sql
@@ -13,6 +14,5 @@
 !docker/
 !docker/App.Dockerfile
 !docker/install.py
-!docker/mtw-docker.ini
 **/__pycache__/
 **/*.py[cod]

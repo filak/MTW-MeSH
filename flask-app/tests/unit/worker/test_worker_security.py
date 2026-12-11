@@ -9,8 +9,9 @@ from worker import services
 
 @pytest.fixture
 def processing_app(tmp_path):
-    app = Flask(__name__)
-    app.config.update(TEMP_DIR=str(tmp_path), EXP_DIR=str(tmp_path), TARGET_YEAR="2026")
+    app = Flask(__name__, instance_path=str(tmp_path))
+    (tmp_path / "_data/out").mkdir(parents=True)
+    app.config.update(TEMP_DIR=str(tmp_path), TARGET_YEAR="2026")
     with app.app_context():
         yield app
 

@@ -3,6 +3,8 @@
 import argparse
 from contextlib import closing
 import importlib.util
+import io
+import json
 from pathlib import Path
 import sqlite3
 import sys
@@ -171,3 +173,74 @@ def test_ui_rejects_preparation_before_creating_files(tmp_path, monkeypatch):
         manage.main()
     assert error.value.code == 2
     assert not list(tmp_path.iterdir())
+
+
+def test_installation_rdf_settings_come_from_host_ini(arguments, tmp_path, monkeypatch):
+    ini = tmp_path / "mtw.ini"
+    ini.write_text(
+        "[appconf]\nTARGET_YEAR=2027\n[sparqlconf]\nSOURCE_NS=https://example.test/mesh/\n"
+        "[docker]\nMESH_FILE=/input/rdf/local.nt\nMESH_SHA256=abc\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("MTW_INSTALL_CONFIG", str(ini))
+    monkeypatch.setenv("MTW_YEAR", "2026")
+    captured = []
+    monkeypatch.setattr(manage, "prepare", lambda args: captured.append(args))
+    monkeypatch.setattr(manage, "set_owner", lambda path: None)
+    manage.ensure(arguments)
+    assert captured[0].year == 2027
+    assert captured[0].source_ns == "https://example.test/mesh/"
+    assert captured[0].mesh == Path("/input/rdf/local.nt")
+    assert captured[0].url is None
+    assert captured[0].mesh_sha256 == "abc"
+
+
+def test_existing_rdf_must_match_ini_without_running_jena(
+    arguments, tmp_path, monkeypatch
+):
+    ini = tmp_path / "mtw.ini"
+    ini.write_text(
+        "[appconf]\nTARGET_YEAR=2027\n[sparqlconf]\nSOURCE_NS=http://example.test/\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("MTW_INSTALL_CONFIG", str(ini))
+    ready = manage.DATA / "ready.json"
+    ready.write_text(
+        json.dumps({"year": 2026, "source_ns": "http://example.test/"}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(manage, "prepare", lambda args: pytest.fail("No RDF writes"))
+    with pytest.raises(ValueError, match="does not match"):
+        manage.ensure(arguments)
+    ready.write_text(
+        json.dumps({"year": 2027, "source_ns": "http://example.test/"}),
+        encoding="utf-8",
+    )
+    manage.ensure(arguments)
+
+
+def test_dump_refuses_existing_file_and_removes_failed_output(tmp_path, monkeypatch):
+    target = tmp_path / "snapshot.nq.gz"
+    target.write_bytes(b"retained")
+    with pytest.raises(FileExistsError):
+        manage.dump_gzip(["unused"], target)
+    assert target.read_bytes() == b"retained"
+    target.unlink()
+
+    class FailedDump:
+        stdout = io.BytesIO(b"partial RDF")
+        returncode = 1
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def wait(self):
+            return 1
+
+    monkeypatch.setattr(manage.subprocess, "Popen", lambda *a, **k: FailedDump())
+    with pytest.raises(manage.subprocess.CalledProcessError):
+        manage.dump_gzip(["jena"], target)
+    assert not target.exists()

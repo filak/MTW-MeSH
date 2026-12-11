@@ -26,7 +26,7 @@
                title="Compare versions"
                aria-label="Compare versions">
                 <i class="fas fa-not-equal"></i></a>
-            <a href="{{ config.AUT_LINK }}{{ dui }}"
+            <a href="{{ config.AUT_LINK|format(dui) }}"
                target="_blank"
                rel="noopener noreferrer"
                title="Show Authority"
@@ -40,7 +40,7 @@
                role="button"
                class="btn btn-outline-info mr-1">
                 <i class="fas fa-external-link-alt"></i></a>
-            <a href="{{ config.MESH_BROWSER }}{{ dui }}"
+            <a href="{{ config.MESH_BROWSER_LINK|format(dui) }}"
                target="_blank"
                rel="noopener noreferrer"
                title="MeSH Browser"

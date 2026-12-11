@@ -2,6 +2,7 @@
 
 from contextlib import closing
 import argparse
+import configparser
 import json
 import os
 from pathlib import Path
@@ -17,6 +18,11 @@ def main() -> None:
     """Verify initialization, restart, backup, restore, update, and login delivery."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
+        "--prefix",
+        default="smoke/mesh",
+        help="Web URL prefix to exercise (use / for root)",
+    )
+    parser.add_argument(
         "--clean-only",
         action="store_true",
         help="Check startup, login, and backup only",
@@ -31,12 +37,15 @@ def main() -> None:
         project + "-update-rdf",
     ]
     with tempfile.TemporaryDirectory(prefix="mtw-install-test-") as temporary:
-        root = Path(temporary)
+        root = Path(temporary).resolve()
+        assert root.is_relative_to(Path(tempfile.gettempdir()).resolve())
         for directory in ("input", "instance", "backups", "restored-instance"):
             (root / directory).mkdir()
+        (root / "input/rdf").mkdir()
+        (root / "input/db").mkdir()
         original = '<http://id.nlm.nih.gov/mesh/T1> <http://id.nlm.nih.gov/mesh/vocab#prefLabel> "Original"@en .\n'
-        (root / "input/mesh.nt").write_text(original, encoding="utf-8")
-        (root / "input/new.nt").write_text(
+        (root / "input/rdf/mesh.nt").write_text(original, encoding="utf-8")
+        (root / "input/rdf/new.nt").write_text(
             original.replace("Original", "Replacement"), encoding="utf-8"
         )
         env = dict(os.environ)
@@ -45,8 +54,8 @@ def main() -> None:
             MTW_INSTANCE_DIR=(root / "instance").as_posix(),
             MTW_INPUT_DIR=(root / "input").as_posix(),
             MTW_BACKUP_DIR=(root / "backups").as_posix(),
-            MTW_MESH_FILE="/input/mesh.nt",
             MTW_WEB_PORT="0",
+            MTW_WEB_PREFIX=args.prefix,
             MTW_FUSEKI_PORT="0",
             MTW_DATA_VOLUME=volumes[0],
             MTW_SQLITE_VOLUME=volumes[1],
@@ -55,7 +64,7 @@ def main() -> None:
             "docker",
             "compose",
             "--env-file",
-            "docker/install.env.example",
+            ".env.example",
             "-f",
             "compose.install.yaml",
             "-p",
@@ -64,7 +73,13 @@ def main() -> None:
 
         def compose(*args: str, success: bool = True) -> str:
             result = subprocess.run(
-                [*base, *args], cwd=ROOT, env=env, text=True, capture_output=True
+                [*base, *args],
+                cwd=ROOT,
+                env=env,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                capture_output=True,
             )
             if (result.returncode == 0) != success:
                 logs = subprocess.run(
@@ -72,6 +87,8 @@ def main() -> None:
                     cwd=ROOT,
                     env=env,
                     text=True,
+                    encoding="utf-8",
+                    errors="replace",
                     capture_output=True,
                 )
                 raise AssertionError(
@@ -100,14 +117,25 @@ def main() -> None:
             )["boolean"]
 
         try:
+            compose("build")
+            compose("run", "--rm", "app-prepare")
+            ini_path = root / "instance/conf/mtw.ini"
+            ini = configparser.ConfigParser(interpolation=None)
+            ini.read(ini_path, encoding="utf-8-sig")
+            ini["appconf"]["TARGET_YEAR"] = "2026"
+            ini["docker"] = {"MESH_FILE": "/input/rdf/mesh.nt"}
+            with ini_path.open("w", encoding="utf-8") as stream:
+                ini.write(stream)
+            source_ini = ini_path.read_bytes()
             up()
+            assert ini_path.read_bytes() == source_ini
             compose(
                 "exec",
                 "-T",
                 "web",
                 "python",
                 "-c",
-                "import configparser, urllib.request, urllib.error; from itsdangerous import URLSafeTimedSerializer; c=configparser.ConfigParser(interpolation=None); c.read('/app/instance/conf/mtw-admin.tmp'); token=URLSafeTimedSerializer(c['worker']['API_KEY'], salt='mtw_api_worker').dumps('localhost'); assert urllib.request.urlopen('http://worker:55933/test?token='+token, timeout=5).status == 200\ntry:\n urllib.request.urlopen('http://worker:55933/test', timeout=5)\n raise AssertionError('Worker accepted missing token')\nexcept urllib.error.HTTPError as error:\n assert error.code == 403",
+                "import configparser, urllib.request, urllib.error; from itsdangerous import URLSafeTimedSerializer; c=configparser.ConfigParser(interpolation=None); c.read('/app/instance/conf/mtw-admin.tmp'); token=URLSafeTimedSerializer(c['worker']['API_KEY'], salt='mtw_api_worker').dumps('localhost'); assert urllib.request.urlopen('http://worker:5903/test?token='+token, timeout=5).status == 200\ntry:\n urllib.request.urlopen('http://worker:5903/test', timeout=5)\n raise AssertionError('Worker accepted missing token')\nexcept urllib.error.HTTPError as error:\n assert error.code == 403",
             )
             admin = (root / "instance/conf/mtw-admin.tmp").read_bytes()
             compose(
@@ -116,7 +144,8 @@ def main() -> None:
                 "web",
                 "python",
                 "-c",
-                "from pathlib import Path; import requests; s=requests.Session(); url='http://127.0.0.1:55930/mtw/login/'; assert s.get(url, timeout=5).status_code == 200; token=next(c.value for c in s.cookies if 'csrf' in c.name); response=s.post(url, data={'username':'admin','password':Path('/app/instance/conf/cred/docker-initial-admin-password.txt').read_text().strip(),'isadmin':'yes'}, headers={'X-CSRFToken':token,'Referer':url}, allow_redirects=False, timeout=5); assert response.status_code == 302, response.status_code",
+                "from pathlib import Path; import sys; import requests; s=requests.Session(); url='http://127.0.0.1:5900'+sys.argv[1]+'/login/'; assert s.get(url, timeout=5).status_code == 200; token=next(c.value for c in s.cookies if 'csrf' in c.name); response=s.post(url, data={'username':'admin','password':Path('/app/instance/conf/cred/docker-initial-admin-password.txt').read_text().strip(),'isadmin':'yes'}, headers={'X-CSRFToken':token,'Referer':url}, allow_redirects=False, timeout=5); assert response.status_code == 302, response.status_code",
+                ("/" + args.prefix.strip().strip("/")).rstrip("/"),
             )
             initial_password = (
                 root / "instance/conf/cred/docker-initial-admin-password.txt"
@@ -140,8 +169,34 @@ def main() -> None:
             up()  # Completed init services must be safe while the existing stack is running.
             assert (root / "instance/conf/mtw-admin.tmp").read_bytes() == admin
             compose("stop", "web", "worker", "fuseki")
+            compose(
+                "run", "--rm", "app-tools", "backup-sqlite", "--name", "snapshot.bak"
+            )
+            compose(
+                "run", "--rm", "rdf-tools", "backup-rdf", "--name", "snapshot.nq.gz"
+            )
+            assert (root / "backups/db/snapshot.bak").is_file()
+            assert (root / "backups/rdf/snapshot.nq.gz").is_file()
+            compose(
+                "run",
+                "--rm",
+                "app-tools",
+                "backup-sqlite",
+                "--name",
+                "snapshot.bak",
+                success=False,
+            )
+            compose(
+                "run",
+                "--rm",
+                "rdf-tools",
+                "backup-rdf",
+                "--name",
+                "snapshot.nq.gz",
+                success=False,
+            )
             compose("run", "--rm", "rdf-tools", "backup", "--name", "snapshot")
-            bundle = root / "backups/snapshot"
+            bundle = root / "backups/sets/snapshot"
             with closing(sqlite3.connect(bundle / "management.db")) as connection:
                 assert connection.execute("PRAGMA integrity_check").fetchall() == [
                     ("ok",)
@@ -164,7 +219,12 @@ def main() -> None:
                 MTW_SQLITE_VOLUME=volumes[3],
             )
             compose(
-                "run", "--rm", "app-tools", "restore", "--bundle", "/backups/snapshot"
+                "run",
+                "--rm",
+                "app-tools",
+                "restore",
+                "--bundle",
+                "/backups/sets/snapshot",
             )
             compose(
                 "run",
@@ -172,8 +232,9 @@ def main() -> None:
                 "rdf-tools",
                 "restore",
                 "--backup",
-                "/backups/snapshot/fuseki.nq.gz",
+                "/backups/sets/snapshot/fuseki.nq.gz",
             )
+            compose("run", "--rm", "app-prepare")
             up()
             assert (root / "restored-instance/conf/mtw-admin.tmp").read_bytes() == admin
             assert ask(
@@ -194,9 +255,9 @@ def main() -> None:
                 "--year",
                 "2027",
                 "--mesh",
-                "/input/new.nt",
+                "/input/rdf/new.nt",
                 "--translations",
-                "/backups/snapshot/translation.nt.gz",
+                "/backups/sets/snapshot/translation.nt.gz",
             )
             compose("run", "--rm", "app-tools", "update-year", "--year", "2027")
             up()

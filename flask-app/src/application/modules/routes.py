@@ -1959,7 +1959,9 @@ def download(fname):
         flash(msg, "warning")
         return render_template("errors/error_page.html", errcode=403, error=msg), 403
     else:
-        return send_from_directory(app.config["EXP_DIR"], fname, as_attachment=True)
+        return send_from_directory(
+            shared_utils.get_instance_dir(app, "_data/out"), fname, as_attachment=True
+        )
 
 
 @app.route("/update_stats/<stat>", methods=["POST"])

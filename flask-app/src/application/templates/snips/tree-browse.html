@@ -31,15 +31,9 @@
                         {% set TEXT_COLOR_TRN = "text-muted" %}
                         {% set TEXT_BOLD = "" %}
                     {% endif %}
-                    {% if row.val %}
-                        <a href="{{ url_for('search', dui=row['d']['repr']) }}"
-                           class="btn btn-secondary btn-sm mr-2 align-middle"
-                           title="Edit">
-                    {% else %}
-                        <a href="{{ url_for('search', dui=row['d']['repr']) }}"
-                           class="btn btn-primary btn-sm mr-2 align-middle"
-                           title="Translate">
-                    {% endif %}
+                    <a href="{{ url_for('search', dui=row['d']['repr']) }}"
+                       class="btn btn-{{ 'secondary' if row.val else 'primary' }} btn-sm mr-2 align-middle"
+                       title="{{ 'Edit' if row.val else 'Translate' }}">
                         <i class="fas fa-pen"></i>
                     </a>
                     {% if row.val %}

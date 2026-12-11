@@ -10,7 +10,7 @@ COPY src ./src
 COPY instance/conf/*.json instance/conf/norm_chars_table.tsv.txt /opt/default-instance/conf/
 COPY instance/db/mtw_schema.sql /opt/default-instance/db/mtw_schema.sql
 COPY instance/resources /opt/default-instance/resources
-COPY docker/mtw-docker.ini /opt/default-instance/conf/mtw-docker.ini
+COPY instance/conf/mtw.ini /opt/default-instance/conf/mtw.ini
 COPY docker/install.py /opt/mtw/install.py
 RUN mkdir -p /app/instance
 EXPOSE 5900

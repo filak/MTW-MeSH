@@ -283,6 +283,23 @@ def test_backup_restores_complete_legacy_database(historical_database, journal_m
         assert backups[0].read_bytes() == backup_bytes
 
 
+def test_docker_migration_backup_is_written_to_host_directory(
+    historical_database, tmp_path, monkeypatch
+):
+    path, engine = historical_database
+    directory = tmp_path / "host-backups/db"
+    monkeypatch.setenv("MTW_SQLITE_BACKUP_DIR", str(directory))
+    with closing(sqlite3.connect(path)) as connection:
+        before = list(connection.iterdump())
+    upgrade_database(engine, "Europe/Prague")
+    backups = list(directory.glob("*.bak"))
+    assert len(backups) == 1
+    assert not list(path.parent.glob("*.bak"))
+    with closing(sqlite3.connect(backups[0])) as connection:
+        assert connection.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+        assert list(connection.iterdump()) == before
+
+
 @pytest.mark.parametrize("stage", ["create", "copy", "integrity"])
 def test_backup_failure_prevents_migration(historical_database, monkeypatch, stage):
     path, engine = historical_database

@@ -26,6 +26,8 @@ If `TIMEZONE` is absent or empty, the migration uses the local machine timezone.
 2. Take a consistent backup and verify that it restores.
    SQLite `--upgrade` also creates and integrity-checks
    `<database filename>.pre-utc-<UTC timestamp>-<unique suffix>.bak` beside the database.
+   In the complete Docker installation, `MTW_SQLITE_BACKUP_DIR=/backups/db`
+   sends this file directly to the host `instance/_data/backups/db/` directory.
    It logs the path and stops if backup creation or validation fails.
    Retain this backup for rollback. Validation-only runs and databases already at
    the UTC revision create no backup. Other backends require a manually verified backup.

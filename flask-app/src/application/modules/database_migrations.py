@@ -1,6 +1,7 @@
 """Explicit Alembic migration support. Never called to upgrade at web startup."""
 
 import logging
+import os
 import re
 import sqlite3
 import sys
@@ -146,11 +147,13 @@ def backup_sqlite_database(connection) -> Path:
     if not filename:
         raise ValueError("SQLite migration requires a file database for backup")
     source = Path(filename).resolve()
+    directory = Path(os.environ.get("MTW_SQLITE_BACKUP_DIR") or source.parent)
+    directory.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     with tempfile.NamedTemporaryFile(
         prefix=f"{source.name}.pre-utc-{stamp}-",
         suffix=".bak",
-        dir=source.parent,
+        dir=directory,
         delete=False,
     ) as stream:
         backup = Path(stream.name)
@@ -162,6 +165,9 @@ def backup_sqlite_database(connection) -> Path:
                 reader.backup(target)
                 if target.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
                     raise ValueError("SQLite backup integrity check failed")
+        if hasattr(os, "chown") and os.geteuid() == 0:
+            owner = source.stat()
+            os.chown(backup, owner.st_uid, owner.st_gid)
     except Exception:
         backup.unlink()
         raise

@@ -125,10 +125,10 @@ def test_export_dispatch(worker_factory, monkeypatch):
 
 
 def test_worker_generates_stats_at_shared_paths(tmp_path, monkeypatch):
-    app = Flask(__name__)
+    app = Flask(__name__, instance_path=str(tmp_path))
+    (tmp_path / "_data/out").mkdir(parents=True)
     app.config.update(
         TEMP_DIR=str(tmp_path),
-        EXP_DIR=str(tmp_path),
         TARGET_YEAR="2026",
         TARGET_LANG="cs",
         REFRESH_AFTER=30,
@@ -149,10 +149,10 @@ def test_worker_generates_stats_at_shared_paths(tmp_path, monkeypatch):
 
 
 def test_worker_training_export_keeps_gzip_csv(tmp_path, monkeypatch):
-    app = Flask(__name__)
+    app = Flask(__name__, instance_path=str(tmp_path))
+    (tmp_path / "_data/out").mkdir(parents=True)
     app.config.update(
         TEMP_DIR=str(tmp_path),
-        EXP_DIR=str(tmp_path),
         TARGET_YEAR="2026",
         TARGET_LANG="cs",
         CHAR_NORM_MAP=[],

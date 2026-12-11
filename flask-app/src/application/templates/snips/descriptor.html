@@ -96,43 +96,25 @@
                href="#concepts">Concepts</a>
         </li>
         <li class="nav-item">
-            {% if descriptor["notes"] %}
-                <a class="nav-link {{ tab_notes }}"
-                   data-toggle="tab"
-                   href="#notes"
-                   title="Descriptor Annotation and Notes">
-            {% else %}
-                <a class="nav-link disabled" data-toggle="tab" href="#notes">
-            {% endif %}
-            Notes</a>
+            <a class="nav-link {{ tab_notes if descriptor['notes'] else 'disabled' }}"
+               data-toggle="tab"
+               href="#notes"
+               {% if descriptor['notes'] %}title="Descriptor Annotation and Notes"{% endif %}>Notes</a>
         </li>
         <li class="nav-item">
-            {% if descriptor["details"] %}
-                <a class="nav-link {{ tab_details }}" data-toggle="tab" href="#details">
-            {% else %}
-                <a class="nav-link disabled" data-toggle="tab" href="#details">
-            {% endif %}
-            Details</a>
+            <a class="nav-link {{ tab_details if descriptor['details'] else 'disabled' }}"
+               data-toggle="tab"
+               href="#details">Details</a>
         </li>
         <li class="nav-item">
-            {% if descriptor["relations"] %}
-                <a class="nav-link {{ tab_relations }}"
-                   data-toggle="tab"
-                   href="#relations">
-            {% else %}
-                <a class="nav-link disabled" data-toggle="tab" href="#relations">
-            {% endif %}
-            Relations</a>
+            <a class="nav-link {{ tab_relations if descriptor['relations'] else 'disabled' }}"
+               data-toggle="tab"
+               href="#relations">Relations</a>
         </li>
         <li class="nav-item">
-            {% if descriptor["qualifiers"] %}
-                <a class="nav-link {{ tab_qualifiers }}"
-                   data-toggle="tab"
-                   href="#qualifiers">
-            {% else %}
-                <a class="nav-link disabled" data-toggle="tab" href="#qualifiers">
-            {% endif %}
-            Qualifs</a>
+            <a class="nav-link {{ tab_qualifiers if descriptor['qualifiers'] else 'disabled' }}"
+               data-toggle="tab"
+               href="#qualifiers">Qualifs</a>
         </li>
         <li class="nav-item">
             <a class="nav-link {{ tab_history }}" data-toggle="tab" href="#history">History</a>

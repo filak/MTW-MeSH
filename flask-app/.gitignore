@@ -24,6 +24,8 @@ instance/models/
 logs/
 instance/rocksdb/
 instance/sessions/
+instance/.docker-*
+instance/.setup.lock
 uploads/
 tmp/
 temp/

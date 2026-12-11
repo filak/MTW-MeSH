@@ -1,6 +1,7 @@
 """Explicit, offline preparation of the MTW Fuseki dataset."""
 
 import argparse
+import configparser
 from contextlib import closing
 import gzip
 import hashlib
@@ -193,10 +194,28 @@ def set_owner(root: Path) -> None:
 
 def ensure(args: argparse.Namespace) -> None:
     """Prepare a new installation once; never reload an existing ready store."""
-    if (DATA / "ready.json").exists() and not (DATA / "preparing").exists():
-        LOG.info("Existing dataset retained")
+    settings = os.getenv("MTW_INSTALL_CONFIG")
+    if settings:
+        config = configparser.ConfigParser(interpolation=None)
+        with Path(settings).open(encoding="utf-8-sig") as stream:
+            config.read_file(stream)
+        args.year = config.getint("appconf", "TARGET_YEAR")
+        args.source_ns = config.get(
+            "sparqlconf", "SOURCE_NS", fallback="http://id.nlm.nih.gov/mesh/"
+        )
+        filename = config.get("docker", "MESH_FILE", fallback="").strip()
+        args.mesh = Path(filename) if filename else None
+        args.url = (
+            None
+            if args.mesh
+            else config.get(
+                "docker",
+                "MESH_URL",
+                fallback="https://nlmpubs.nlm.nih.gov/projects/mesh/rdf/mesh.nt.gz",
+            )
+        )
+        args.mesh_sha256 = config.get("docker", "MESH_SHA256", fallback="") or None
     else:
-        args.operation = "clean"
         args.year = int(os.getenv("MTW_YEAR", "2026"))
         args.source_ns = os.getenv("MTW_SOURCE_NS", "http://id.nlm.nih.gov/mesh/")
         args.mesh = (
@@ -204,17 +223,52 @@ def ensure(args: argparse.Namespace) -> None:
         )
         args.url = None if args.mesh else os.getenv("MTW_MESH_URL")
         args.mesh_sha256 = os.getenv("MTW_MESH_SHA256") or None
+    if (DATA / "ready.json").exists() and not (DATA / "preparing").exists():
+        ready = json.loads((DATA / "ready.json").read_text(encoding="utf-8"))
+        if settings and (
+            ready.get("year") not in (None, args.year)
+            or ready.get("source_ns") != args.source_ns
+        ):
+            raise ValueError(
+                "Prepared RDF does not match the INI year or source namespace"
+            )
+        LOG.info("Existing dataset retained")
+        return
+    else:
+        args.operation = "clean"
         prepare(args)
     set_owner(DATA)
 
 
 def dump_gzip(command: list[str], target: Path) -> None:
     """Stream a Jena dump through gzip and propagate command failures."""
-    with subprocess.Popen(command, stdout=subprocess.PIPE) as process:
-        with gzip.open(target, "wb") as output:
-            shutil.copyfileobj(process.stdout, output)
-        if process.wait():
-            raise subprocess.CalledProcessError(process.returncode, command)
+    with target.open("xb") as raw:
+        try:
+            with subprocess.Popen(command, stdout=subprocess.PIPE) as process:
+                with gzip.GzipFile(fileobj=raw, mode="wb") as output:
+                    shutil.copyfileobj(process.stdout, output)
+                if process.wait():
+                    raise subprocess.CalledProcessError(process.returncode, command)
+        except Exception:
+            raw.close()
+            target.unlink()
+            raise
+
+
+def backup_rdf(name: str | None) -> None:
+    """Export all RDF graphs into a new host backup file while Fuseki is stopped."""
+    if not (DATA / "ready.json").is_file() or (DATA / "preparing").exists():
+        raise ValueError("Only a completed dataset can be backed up")
+    name = name or datetime.now(timezone.utc).strftime("mesh-%Y%m%dT%H%M%S-%fZ.nq.gz")
+    if Path(name).name != name or not name.endswith(".nq.gz"):
+        raise ValueError("RDF backup name must be a basename ending in .nq.gz")
+    directory = Path("/backups/rdf")
+    directory.mkdir(parents=True, exist_ok=True)
+    target = directory / name
+    dump_gzip(["tdb2.tdbdump", "--loc=/data/database"], target)
+    target.chmod(0o600)
+    set_owner(target)
+    LOG.info("RDF backup saved: %s", name)
 
 
 def backup(name: str | None, management_name: str = "mtw.db") -> None:
@@ -224,10 +278,12 @@ def backup(name: str | None, management_name: str = "mtw.db") -> None:
     name = name or datetime.now(timezone.utc).strftime("mtw-%Y%m%dT%H%M%S-%fZ")
     if Path(name).name != name or name in ("", ".", ".."):
         raise ValueError("Backup name must be a directory basename")
-    destination = Path("/backups") / name
+    directory = Path("/backups/sets")
+    directory.mkdir(parents=True, exist_ok=True)
+    destination = directory / name
     if destination.exists():
         raise ValueError("Backup destination already exists")
-    with tempfile.TemporaryDirectory(prefix=".pending-", dir="/backups") as temporary:
+    with tempfile.TemporaryDirectory(prefix=".pending-", dir=directory) as temporary:
         staging = Path(temporary) / "bundle"
         staging.mkdir()
         if Path(management_name).name != management_name:
@@ -294,7 +350,16 @@ def main() -> None:
     )
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "operation", choices=("serve", "ensure", "clean", "restore", "update", "backup")
+        "operation",
+        choices=(
+            "serve",
+            "ensure",
+            "clean",
+            "restore",
+            "update",
+            "backup",
+            "backup-rdf",
+        ),
     )
     parser.add_argument("--name", help="Unused destination directory name for a backup")
     parser.add_argument(
@@ -331,6 +396,7 @@ def main() -> None:
             and not (DATA / "preparing").exists()
         ):
             LOG.info("Existing dataset retained")
+            ensure(args)
             return
         import fcntl
 
@@ -369,6 +435,8 @@ def main() -> None:
             ensure(args)
         elif args.operation == "backup":
             backup(args.name, args.management_name)
+        elif args.operation == "backup-rdf":
+            backup_rdf(args.name)
         else:
             prepare(args)
             if os.getenv("MTW_UID"):

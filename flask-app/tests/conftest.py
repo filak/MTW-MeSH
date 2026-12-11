@@ -125,7 +125,8 @@ def web_client(web_app, tmp_path, monkeypatch):
         connection.execute("DELETE FROM users")
         connection.execute("DELETE FROM sqlite_sequence")
     monkeypatch.setitem(web_app.config, "TEMP_DIR", str(tmp_path))
-    monkeypatch.setitem(web_app.config, "EXP_DIR", str(tmp_path))
+    monkeypatch.setattr(web_app, "instance_path", str(tmp_path))
+    (tmp_path / "_data/out").mkdir(parents=True)
     monkeypatch.setitem(
         web_app.config, "pid_counter_file", str(tmp_path / "pid_counter.json")
     )

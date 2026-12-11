@@ -47,6 +47,8 @@ def test_prompt_embedding(available, language_code, language):
     app = Flask(__name__, template_folder=str(ROOT / "src/application/templates"))
     register_shared_templates(app)
     app.config["TARGET_LANG"] = language_code
+    app.config["AUT_LINK"] = "https://example.org/authority/%s/view"
+    app.config["MESH_BROWSER_LINK"] = "https://meshb.nlm.nih.gov/record/ui?ui=%s"
     for endpoint in ("compare",):
         app.add_url_rule(f"/{endpoint}/", endpoint=endpoint)
     record = '</script><img src=x onerror=alert(1)> & "žluťoučký"\nNext line'
@@ -70,6 +72,8 @@ def test_prompt_embedding(available, language_code, language):
     elements.feed(html)
     assert elements.disabled is not available
     assert "<img" not in html
+    assert 'href="https://example.org/authority/D000001/view"' in html
+    assert 'href="https://meshb.nlm.nih.gov/record/ui?ui=D000001"' in html
     if available:
         assert json.loads(elements.payload) == prompt
         assert record in json.loads(elements.payload)

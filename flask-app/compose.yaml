@@ -30,13 +30,13 @@ services:
     volumes:
       - fuseki-data:/data
       - type: bind
-        source: ${MTW_INPUT_DIR:-./docker/input}
+        source: ${MTW_INPUT_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data/imports}
         target: /input
         read_only: true
       - type: bind
         source: ${MTW_MANAGEMENT_DIR:-./instance/db}
         target: /management
-      - ${MTW_BACKUP_DIR:-./docker/backups}:/backups
+      - ${MTW_BACKUP_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data/backups}:/backups
       - ${MTW_INSTANCE_DIR:-./instance}:/instance:ro
     command: [--help]
 

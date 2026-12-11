@@ -16,6 +16,8 @@ Do not initialize a management database restored from backup.
 
 1. Clone the repository and create the virtual environment:
 
+   Windows:
+
    ```powershell
    git clone https://github.com/filak/MTW-MeSH
    cd MTW-MeSH\flask-app
@@ -24,6 +26,8 @@ Do not initialize a management database restored from backup.
    python -m pip install --upgrade pip
    python -m pip install -r requirements_dev.txt --upgrade
    ```
+
+   Linux:
 
    ```bash
    git clone https://github.com/filak/MTW-MeSH
@@ -38,22 +42,29 @@ Do not initialize a management database restored from backup.
 
 2. If `.env` does not exist, copy `.env.example` to `.env`.
 
+   Windows:
+
    ```powershell
    Copy-Item .env.example .env
    ```
 
-   On Linux, use `cp .env.example .env`.
+   Linux:
+
+   ```bash
+   cp .env.example .env
+   ```
+
    Set `MTW_DATA_VOLUME` to an unused volume name, such as `mtw-mesh-dev-2026`.
    Preserve existing settings and data volumes.
 
-3. Download the official English MeSH RDF as N-Triples, optionally gzip compressed.
-   Put `mesh2026.nt.gz` in `docker/input/`, or in the directory selected by
-   `MTW_INPUT_DIR` in `.env`.
+3. Download the official English MeSH RDF as N-Triples, gzip compressed.
+   Put `mesh2026.nt.gz` in `instance/_data/imports/rdf/`.
+   If `MTW_INPUT_DIR` is set in `.env`, use its `rdf/` subdirectory instead.
    Run each command below from `flask-app/`:
 
-   ```powershell
+   ```
    docker compose build
-   docker compose run --rm tools clean --year 2026 --mesh /input/mesh2026.nt.gz
+   docker compose run --rm tools clean --year 2026 --mesh /input/rdf/mesh2026.nt.gz
    docker compose up -d --wait fuseki
    ```
 
@@ -61,13 +72,15 @@ Do not initialize a management database restored from backup.
    It loads English RDF and builds the search index without translation triples.
    Normal startup does not reload data.
 
-4. Validate the dataset with a small SPARQL query. In PowerShell, run:
+4. Validate the dataset with a small SPARQL query.
+
+   Windows:
 
    ```powershell
    Invoke-RestMethod -Uri 'http://127.0.0.1:3030/mesh/query' -Method Post -Body @{ query = 'ASK { ?s ?p ?o }' } -Headers @{ Accept = 'application/sparql-results+json' } -TimeoutSec 30
    ```
 
-   On Linux, run:
+   Linux:
 
    ```bash
    curl --fail --max-time 30 -H 'Accept: application/sparql-results+json' --data-urlencode 'query=ASK { ?s ?p ?o }' http://127.0.0.1:3030/mesh/query
@@ -105,14 +118,13 @@ Do not initialize a management database restored from backup.
 
    Check login, browsing, and English search. Check translated search after loading RDF.
 
-Stop Fuseki with `docker compose down` without `--volumes`.
+Stop Fuseki with `docker compose down`.
 
 ## Database configuration
 
 SQLite is the default backend (`instance/db/mtw.db`). MSSQL and PostgreSQL are also supported.
 See [Database setup and migration](docs/database.md) for connection settings,
 worker authentication, and the required UTC migration for existing databases on version **1.8+**.
-Do not initialize a restored database or use `alembic stamp` to bypass conversion.
 
 ## Run tests and formatting checks
 
@@ -125,7 +137,8 @@ Run each command separately from `flask-app/`:
 | Worker unit tests | `python -m pytest tests/unit/worker -q` |
 | Python formatting | `python -m black --check src tests` |
 | Python lint | `python -m flake8 src tests` |
-| HTML Jinja lint | `python -m djlint src/application/templates --profile=jinja --lint` |
+| HTML Jinja lint | `python -m djlint src --profile=jinja --lint` |
+| HTML Jinja reformat | `python -m djlint src --profile=jinja --reformat` |
 | JavaScript formatting | `python format_javascript.py --check` |
 
 For a focused test, select the affected module under `tests/unit/`.
@@ -161,7 +174,7 @@ for storage settings, restore, annual updates, backups, and Docker smoke tests.
 Follow the [Docker deployment guide](https://github.com/filak/MTW-MeSH/wiki#docker)
 and [Flask deployment documentation](https://flask.palletsprojects.com/en/stable/deploying/#deployment).
 Run web and worker separately. The local Docker setups above are for development
-and evaluation; production requires a trusted HTTPS proxy.
+and evaluation only.
 
 ## Build and deploy on Windows
 

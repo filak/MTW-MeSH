@@ -3,6 +3,7 @@
 import argparse
 import configparser
 from contextlib import closing
+from datetime import datetime, timezone
 import hashlib
 import json
 import logging
@@ -13,6 +14,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import tempfile
 from urllib.request import urlopen
 
 INSTANCE = Path("/app/instance")
@@ -58,9 +60,8 @@ def docker_config(config: configparser.ConfigParser) -> None:
         DATABASE_TYPE="sqlite",
         SQLITE_DB="mtw",
         CSRF_COOKIE_SECURE="False",
+        DEV_DISABLE_CSRF="False",
         SESSIONS='{"SESSION_COOKIE_NAME":"mtw_docker","SESSION_COOKIE_SECURE":false}',
-        SRC_DIR="/input",
-        EXP_DIR="/app/instance/_data/out",
     )
     config.remove_option("appconf", "DATABASE_NAME")
     config.remove_option("appconf", "SERVER_NAME")
@@ -86,6 +87,24 @@ def write_config(config: configparser.ConfigParser, path: Path) -> None:
     temporary.replace(path)
 
 
+def selected_config() -> Path:
+    """Use the prepared host configuration for every installation stage."""
+    path = INSTANCE / "conf/mtw.ini"
+    if not path.is_file():
+        raise ValueError("Missing instance/conf/mtw.ini. Run prepare first")
+    return path
+
+
+def runtime_config() -> Path:
+    """Apply container settings to a private, temporary copy of the selected INI."""
+    config = load_config(selected_config())
+    docker_config(config)
+    path = Path(tempfile.gettempdir()) / "mtw-runtime.ini"
+    write_config(config, path)
+    path.chmod(0o600)
+    return path
+
+
 def own_files() -> None:
     """Give the configured runtime user access to this installation's files."""
     if not hasattr(os, "chown") or os.geteuid() != 0:
@@ -97,33 +116,89 @@ def own_files() -> None:
             os.chown(path, uid, gid)
 
 
-def initialize() -> None:
-    """Seed missing resources and initialize only a new SQLite database."""
-    config_path = INSTANCE / "conf/mtw-docker.ini"
-    new_config = not config_path.exists()
+def prepare() -> None:
+    """Create host directories and copy missing defaults without opening databases."""
+    # Retain the configuration from an earlier complete Docker installation.
+    legacy = INSTANCE / "conf/mtw-docker.ini"
+    if legacy.is_file() and not (INSTANCE / "conf/mtw.ini").exists():
+        copy_new(legacy, INSTANCE / "conf/mtw.ini")
     for source in DEFAULTS.rglob("*"):
         if source.is_file():
             target = INSTANCE / source.relative_to(DEFAULTS)
             if not target.exists():
                 copy_new(source, target)
-    for directory in ("cache", "sessions", "temp", "logs", "_data/out", "conf/cred"):
+    for directory in (
+        "cache",
+        "sessions",
+        "temp",
+        "logs",
+        "_data/out",
+        "conf/cred",
+        "_data/imports/db",
+        "_data/imports/rdf",
+        "_data/backups/db",
+        "_data/backups/rdf",
+        "_data/backups/sets",
+    ):
         (INSTANCE / directory).mkdir(parents=True, exist_ok=True)
-    if new_config:
-        config = load_config(config_path)
-        year = int(os.getenv("MTW_YEAR", "2026"))
-        config["appconf"].update(
-            TARGET_YEAR=str(year),
-            PREV_YEAR_DEF=str(year - 1),
-            PREV_YEARS=str(year - 1),
-            REVISED_AFTER=f"{year}-01-01",
-            CREATED_AFTER=f"{year}-01-01",
+    own_files()
+    LOG.info("Instance prepared. Review instance/conf/mtw.ini before installation")
+
+
+def validate() -> None:
+    """Reject incomplete application configuration before RDF preparation."""
+    config = load_config(selected_config())
+    for section, options in {
+        "appconf": (
+            "TARGET_YEAR",
+            "PREV_YEAR_DEF",
+            "PREV_YEARS",
+            "CREATED_AFTER",
+            "REVISED_AFTER",
+        ),
+        "sparqlconf": ("TARGET_LANG", "TARGET_NS"),
+        "flowconf": ("ROLES", "DESC_NOTES", "TRX_NOTES"),
+    }.items():
+        for option in options:
+            if not config.get(section, option, fallback="").strip():
+                raise ValueError(f"Missing configuration value: [{section}] {option}")
+    int(config["appconf"]["TARGET_YEAR"])
+    for option in ("CACHING", "GCSP"):
+        json.loads(config.get("appconf", option, fallback="{}"))
+    database = INSTANCE / "db/mtw.db"
+    if not database.exists() and any(
+        (INSTANCE / marker).exists()
+        for marker in (
+            ".docker-database-initialized",
+            ".docker-image.json",
+            "conf/mtw-docker.ini",
         )
-        config["sparqlconf"].update(
-            TARGET_LANG=os.getenv("MTW_TARGET_LANG", "cs"),
-            TARGET_NS=os.getenv("MTW_TARGET_NS", "http://mesh.medvik.cz/link/"),
-            SOURCE_NS=os.getenv("MTW_SOURCE_NS", "http://id.nlm.nih.gov/mesh/"),
+    ):
+        raise ValueError(
+            "Existing instance is missing SQLite. Restore its matching database; initialization refused"
         )
-        write_config(config, config_path)
+    LOG.info("Installation configuration validated")
+
+
+def backup_sqlite(name: str | None) -> None:
+    """Write an integrity-checked SQLite backup directly to the host backup mount."""
+    name = name or datetime.now(timezone.utc).strftime("mtw-%Y%m%dT%H%M%S-%fZ.bak")
+    if Path(name).name != name or not name.endswith(".bak"):
+        raise ValueError("SQLite backup name must be a basename ending in .bak")
+    target = Path("/backups/db") / name
+    sqlite_copy(INSTANCE / "db/mtw.db", target)
+    target.chmod(0o600)
+    if hasattr(os, "chown") and os.geteuid() == 0:
+        os.chown(
+            target, int(os.getenv("MTW_UID", "1000")), int(os.getenv("MTW_GID", "1000"))
+        )
+    LOG.info("SQLite backup saved: %s", target.name)
+
+
+def initialize() -> None:
+    """Initialize a new database or validate an existing installation."""
+    validate()
+    config_path = runtime_config()
     config = load_config(config_path)
     if (
         config.get("appconf", "DATABASE_TYPE") != "sqlite"
@@ -134,10 +209,6 @@ def initialize() -> None:
         )
     database = INSTANCE / "db/mtw.db"
     admin = INSTANCE / "conf/mtw-admin.tmp"
-    if not new_config and not database.exists():
-        raise ValueError(
-            "Existing instance is missing SQLite. Restore its matching database; initialization refused"
-        )
     if database.exists() and not admin.exists():
         raise ValueError(
             "Existing database requires its matching administrator configuration"
@@ -164,8 +235,19 @@ def initialize() -> None:
             "Initial password saved in instance/conf/cred/docker-initial-admin-password.txt"
         )
     if not database.exists():
+        # The named SQLite volume overlays the host schema copied during prepare.
+        schema = INSTANCE / "db/mtw_schema.sql"
+        if not schema.exists():
+            copy_new(DEFAULTS / "db/mtw_schema.sql", schema)
+        counter = INSTANCE / "conf/pid_counter.json"
+        if not counter.exists():
+            with counter.open("x", encoding="utf-8") as stream:
+                json.dump({"cpid_count": 0, "issued": [], "issued_for": []}, stream)
+            counter.chmod(0o600)
+        # A failed or removed database must never become an empty replacement.
+        (INSTANCE / ".docker-database-initialized").touch(exist_ok=True)
         subprocess.run(
-            [sys.executable, "src/init-database.py", "--config", "conf/mtw-docker.ini"],
+            [sys.executable, "src/init-database.py", "--config", str(config_path)],
             check=True,
         )
     # Startup validation applies no migrations and must reject historical databases.
@@ -183,6 +265,7 @@ def initialize() -> None:
             if "sqlalchemy" in app.extensions:
                 db.session.remove()
                 db.engine.dispose()
+    (INSTANCE / ".docker-database-initialized").touch(exist_ok=True)
     rdf = Path("/rdf/ready.json")
     if rdf.is_file():
         signature = hashlib.sha256(rdf.read_bytes()).hexdigest()
@@ -205,9 +288,9 @@ def initialize() -> None:
     own_files()
     if hasattr(os, "chown") and os.geteuid() == 0:
         uid, gid = int(os.getenv("MTW_UID", "1000")), int(os.getenv("MTW_GID", "1000"))
-        for directory in (Path("/input"), Path("/backups")):
-            if directory.is_dir():
-                os.chown(directory, uid, gid)
+        directory = Path("/backups")
+        if directory.is_dir():
+            os.chown(directory, uid, gid)
     LOG.info(
         "SQLite and instance files are ready; existing configuration and keys retained"
     )
@@ -215,7 +298,15 @@ def initialize() -> None:
 
 def restore(args: argparse.Namespace) -> None:
     """Restore a bundle or explicit legacy files into an unused installation."""
-    if (INSTANCE / "db/mtw.db").exists() or (INSTANCE / "conf/mtw-docker.ini").exists():
+    if any(
+        (INSTANCE / name).exists()
+        for name in (
+            "db/mtw.db",
+            "conf/mtw.ini",
+            "conf/mtw-docker.ini",
+            ".docker-database-initialized",
+        )
+    ):
         raise ValueError(
             "Restore requires a fresh instance directory and SQLite volume"
         )
@@ -251,10 +342,13 @@ def restore(args: argparse.Namespace) -> None:
             )
         database = bundle / "management.db"
         source_config = (
-            getattr(args, "config", None) or bundle / "instance/conf/mtw-docker.ini"
+            getattr(args, "config", None) or bundle / "instance/conf/mtw.ini"
         )
-        if not source_config.is_file() and (bundle / "instance/conf/mtw.ini").is_file():
-            source_config = bundle / "instance/conf/mtw.ini"
+        if (
+            not source_config.is_file()
+            and (bundle / "instance/conf/mtw-docker.ini").is_file()
+        ):
+            source_config = bundle / "instance/conf/mtw-docker.ini"
         source_admin = bundle / "instance/conf/mtw-admin.tmp"
     else:
         database, source_config, source_admin = args.database, args.config, args.admin
@@ -285,7 +379,7 @@ def restore(args: argparse.Namespace) -> None:
     else:
         copy_new(source_admin, INSTANCE / "conf/mtw-admin.tmp")
         copy_new(args.counter, INSTANCE / "conf/pid_counter.json")
-    config_path = INSTANCE / "conf/mtw-docker.ini"
+    config_path = INSTANCE / "conf/mtw.ini"
     config_path.parent.mkdir(parents=True, exist_ok=True)
     write_config(config, config_path)
     own_files()
@@ -303,7 +397,7 @@ def clear_cache() -> None:
 
 def update_year(year: int) -> None:
     """Apply an explicit annual configuration change after stopping writers."""
-    config_path = INSTANCE / "conf/mtw-docker.ini"
+    config_path = selected_config()
     config = load_config(config_path)
     previous = config.get("appconf", "TARGET_YEAR")
     years = config.get("appconf", "PREV_YEARS").split(",")
@@ -336,6 +430,9 @@ def main() -> None:
         "operation",
         choices=(
             "init",
+            "prepare",
+            "validate",
+            "backup-sqlite",
             "restore",
             "update-year",
             "web",
@@ -350,14 +447,29 @@ def main() -> None:
     parser.add_argument("--config", type=Path)
     parser.add_argument("--admin", type=Path)
     parser.add_argument("--counter", type=Path)
+    parser.add_argument("--name")
+    parser.add_argument("--prefix", default=os.getenv("MTW_WEB_PREFIX", "mtw"))
     args = parser.parse_args()
+    prefix = "/" + args.prefix.strip().strip("/")
     try:
-        if args.operation in ("init", "restore", "update-year"):
+        if args.operation in (
+            "prepare",
+            "init",
+            "restore",
+            "update-year",
+            "backup-sqlite",
+        ):
             import fcntl
 
             lock = (INSTANCE / ".setup.lock").open("a")
             fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        if args.operation == "init":
+        if args.operation == "prepare":
+            prepare()
+        elif args.operation == "validate":
+            validate()
+        elif args.operation == "backup-sqlite":
+            backup_sqlite(args.name)
+        elif args.operation == "init":
             initialize()
         elif args.operation == "restore":
             restore(args)
@@ -368,7 +480,8 @@ def main() -> None:
         elif args.operation == "web-health":
             # Static checks avoid creating a new login session on every health poll.
             with urlopen(
-                "http://127.0.0.1:5900/mtw/assets-mtw/img/favicon.ico", timeout=3
+                f"http://127.0.0.1:5900{prefix.rstrip('/')}/assets-mtw/img/favicon.ico",
+                timeout=3,
             ) as response:
                 if response.status != 200:
                     raise ValueError("Web server is not ready")
@@ -383,10 +496,14 @@ def main() -> None:
                     sys.executable,
                     f"src/mtw-{args.operation if args.operation == 'worker' else 'server'}.py",
                     "--config",
-                    "conf/mtw-docker.ini",
+                    str(runtime_config()),
                     "--host",
                     "0.0.0.0",
-                    *(["--relax"] if args.operation == "web" else []),
+                    *(
+                        ["--relax", "--prefix", prefix]
+                        if args.operation == "web"
+                        else []
+                    ),
                 ],
             )
     except Exception as error:

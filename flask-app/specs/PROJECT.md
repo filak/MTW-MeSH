@@ -72,10 +72,33 @@ and group IDs. Use host bind mounts for instance files, read-only RDF inputs,
 and portable backups. Overlay the live SQLite volume at `instance/db`.
 Keep exports and temporary locks shared between the web and worker containers.
 
+Allow development and complete Docker installation to use the same optional `.env`.
+Maintain one shared environment template at the repository root: `.env.example`.
+Keep only Docker build, storage, ports, and runtime identity settings in `.env`.
+Require an explicit `prepare` step before a new complete installation.
+Copy missing repository defaults from the application image into the host instance.
+Preserve existing files. Always use `instance/conf/mtw.ini` in the complete installation.
+Read RDF preparation year and source namespace from this INI.
+Use its optional `[docker] MESH_FILE`, `MESH_URL`, and `MESH_SHA256` values for RDF inputs.
+Validate configuration before loading RDF. Reject mismatched prepared RDF metadata.
+Apply Docker networking, file paths, SQLite selection, and local HTTP security
+settings to a temporary container configuration at each startup.
+Keep CSRF protection enabled. Do not rewrite the selected host INI during startup.
+Keep private settings in the mounted `conf/cred/mtw.secrets.ini` file.
+
+Use host `instance/_data/imports/db` and `instance/_data/imports/rdf` for inputs.
+Mount their parent at `/input` read-only in container tools.
+Write standalone SQLite `.bak` files to `instance/_data/backups/db`.
+Write full RDF dumps to `instance/_data/backups/rdf`.
+Write matching portable backup sets to `instance/_data/backups/sets`.
+Use these defaults in both Compose installations. Create these directories during preparation.
+Mount the backup parent at `/backups`. Refuse existing backup destinations.
+
 Run initialization as Compose dependencies before application startup.
 Seed missing instance resources. Initialize only a new database. Validate existing
 databases without migration. Retain configuration, administrator credentials,
 session keys, worker keys, and the custom concept counter on restart.
+Create an empty custom concept counter only for a new database when no counter exists.
 Generate a private initial administrator password file. Do not print its value.
 Wait for dependency readiness before starting application services.
 Use loopback HTTP with `--relax` only for local evaluation. Preserve CSRF protection.
@@ -204,7 +227,9 @@ Reject invalid names, NULL or malformed historical timestamps,
 ambiguous local times, and nonexistent local times before changing the database.
 Stop writers and verify a database backup before applying the migration.
 For SQLite, the migration creates a unique `.pre-utc-*.bak` file beside the
-database after preflight and before any changes. Use the SQLite backup API while
+database after preflight and before any changes. In Docker, use
+`MTW_SQLITE_BACKUP_DIR=/backups/db` to write it directly to the host backup directory.
+Use the SQLite backup API while
 holding the write lock. Check the backup with `PRAGMA integrity_check`.
 If backup creation or validation fails, stop without applying the migration.
 Keep the backup if migration fails. Do not create backups during validation-only
@@ -282,7 +307,9 @@ Fetch this view without a separate cache entry so edits do not leave stale data.
 
 Keep configuration and runtime data in the project-root `instance/` directory.
 For frozen executables, use `instance/` beside the executable.
-Both processes use the same configured export and temporary directories.
+Both processes use the instance `_data/out/` directory for exports.
+Do not read an `EXP_DIR` configuration override. Use the same temporary directory
+in both processes.
 Preserve output filenames, compression formats, refresh intervals, and file locks.
 
 ## Concept proposal rejection

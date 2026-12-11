@@ -1,3 +1,6 @@
+# Local complete Docker installation data
+/mtw-data/
+
 # Environment files and secrets
 .env.*
 !.env.example

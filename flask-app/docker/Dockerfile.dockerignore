@@ -1,0 +1,11 @@
+# Limit this image's build context to its public runtime files.
+**
+!docker/
+!docker/Dockerfile
+!docker/manage.py
+!instance/
+!instance/conf/
+!instance/conf/mesh_Jena5.ttl
+!src/
+!src/tools/
+!src/tools/mesh-nt2trx.py

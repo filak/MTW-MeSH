@@ -7,11 +7,13 @@ See [specs/PROJECT.md](specs/PROJECT.md) for development and operations constrai
 
 ## Development
 
-Use Python 3.12, Git, and Apache Jena/Fuseki with a compatible Java runtime.
-Load the MeSH datasets as described in the [project wiki](https://github.com/filak/MTW-MeSH/wiki).
+Use Python 3.12 and Git.
+Run Jena/Fuseki with the [development Docker setup](#docker-fuseki-for-host-development) below.
+Run the web application and worker on the host for development.
+For a complete container installation, use [Complete Docker installation](#complete-docker-installation).
 SQLite is the default database. MSSQL and PostgreSQL are supported.
 
-Run the following commands in PowerShell.
+Run the following commands.
 
 1. Clone the repository and create the virtual environment:
 
@@ -200,7 +202,7 @@ Initialization creates tables, indexes, and the UTC revision in one transaction.
 The historical local-time migration supports SQLite and MSSQL only.
 Do not use it to import or convert a PostgreSQL database.
 
-### Worker authentication
+### Worker authentication (optional)
 
 For optional basic authentication, set both `API_AUTH_BASIC_USER` and
 `API_AUTH_BASIC_PWD` in the private INI file's `[worker]` section.
@@ -236,9 +238,409 @@ Do not run djLint on `.sparql` files. After changing a SPARQL template, run:
 python -m pytest tests/unit/shared/test_sparql_inputs.py tests/unit/worker/test_layout.py -q
 ```
 
-## Deploy on Linux with Docker
+## Complete Docker installation
 
-Linux deployment with Docker is possible.
+This mode runs the web application, worker, and Jena/Fuseki in separate Linux
+containers. It uses SQLite for the management database. It requires Docker Desktop
+with Linux containers on Windows, or Docker Engine with Compose v2 on Linux.
+You do not need Git, Python, Java, or Jena on the host.
+The web endpoint uses local HTTP and binds to loopback. This is an evaluation
+installation. Use a separate deployment with a trusted HTTPS proxy for production.
+
+### Get the installation files
+
+Create an empty installation directory and open a terminal in it.
+Download `compose.install.yaml` and `docker/install.env.example` from the same
+published MTW revision. Save the environment example as `.env` beside the Compose file.
+For example, after these files are published on `main`, use PowerShell:
+
+```powershell
+Invoke-WebRequest https://raw.githubusercontent.com/filak/MTW-MeSH/main/flask-app/compose.install.yaml -OutFile compose.install.yaml
+Invoke-WebRequest https://raw.githubusercontent.com/filak/MTW-MeSH/main/flask-app/docker/install.env.example -OutFile .env
+```
+
+On Linux, use:
+
+```bash
+curl -fL https://raw.githubusercontent.com/filak/MTW-MeSH/main/flask-app/compose.install.yaml -o compose.install.yaml
+curl -fL https://raw.githubusercontent.com/filak/MTW-MeSH/main/flask-app/docker/install.env.example -o .env
+```
+
+For a repeatable installation, set `MTW_SOURCE_CONTEXT` in `.env` to the Git URL
+with a published tag or full commit hash, followed by `:flask-app`.
+Compose fetches that source during the image build. It builds `mtw-mesh:app` and
+`mtw-mesh:fuseki`. Do not replace `.env` when upgrading an existing installation.
+To test unpublished changes from a local checkout, copy `docker/install.env.example`
+to `.env.install`, set `MTW_SOURCE_CONTEXT=.`, and run from `flask-app/`.
+Add `--env-file .env.install` after `docker compose` in each command below.
+This keeps the installation settings separate from an existing development `.env`.
+Remote builds require the selected revision to contain these Docker files.
+
+### Configure storage and MeSH
+
+Edit `.env`. Set the release year, target language, and target namespace.
+Set `MTW_MESH_URL` to the official English RDF download URL. Alternatively, put a
+local `.nt` or `.nt.gz` file in the input folder and set `MTW_MESH_FILE=/input/FILENAME`.
+The local file takes precedence. Set `MTW_MESH_SHA256` to verify its SHA256 if available.
+Set `MTW_SOURCE_NS` to match the resource URIs in the RDF. Do not change namespaces
+for an existing translation without reviewing its resource references.
+After initialization, edit the host `instance/conf/mtw-docker.ini` to change
+application settings. Environment defaults do not replace existing settings.
+
+| Host or Docker storage | Container path | Contents |
+| --- | --- | --- |
+| Host `mtw-data/instance/` | `/app/instance` | Configuration, private keys, resources, caches, sessions, shared locks, and exports |
+| Named volume `MTW_SQLITE_VOLUME` | `/app/instance/db` | Live SQLite; overlays the host `instance/db` directory |
+| Host `mtw-data/input/` | `/input`, read-only | Local RDF inputs |
+| Host `mtw-data/backups/` | `/backups` in tools | Portable backup sets and restore inputs |
+| Named volume `MTW_DATA_VOLUME` | `/data` in Fuseki | Live RDF and Lucene index |
+
+Use `MTW_INSTANCE_DIR`, `MTW_INPUT_DIR`, and `MTW_BACKUP_DIR` to change the host paths.
+Use forward slashes in Windows paths, for example `D:/MTW/backups`.
+Use a dedicated instance directory. Do not share it with a running host installation.
+On Linux, set `MTW_UID` and `MTW_GID` to the directory owner's numeric IDs.
+Setup assigns instance and volume files to these IDs. Web, worker, and Fuseki run
+with these IDs. Both application containers share exports and temporary locks.
+Only the web application opens SQLite during normal operation.
+
+### Clean installation and startup
+
+```text
+docker compose -f compose.install.yaml up --build -d --wait --wait-timeout 1800
+```
+
+Compose downloads and validates the English RDF, loads a new store, builds the text
+index, and initializes a new UTC SQLite database. It seeds missing instance files.
+It generates administrator credentials and worker keys once. Existing databases,
+configuration, and keys are retained. Incomplete data volumes are rejected.
+The first load can take more than 30 minutes. If the wait command times out, check
+`docker compose -f compose.install.yaml logs rdf-init app-init` before taking action.
+Do not delete a volume while its loading operation is running.
+
+Read the initial password from the host file
+`mtw-data/instance/conf/cred/docker-initial-admin-password.txt`.
+The default login is `admin`, or the configured `MTW_ADMIN_LOGIN`.
+Use the administrator option on the login form.
+Keep this file private. The password is not printed in container logs.
+Open <http://127.0.0.1:55930/mtw/>. Use the configured `MTW_WEB_PORT` if changed.
+The worker is accessible only inside the Compose network.
+Worker token authentication remains enabled. Only the local HTTP web launcher uses `--relax`.
+Fuseki is available at <http://127.0.0.1:3030/mesh/> without an administration GUI.
+Normal startup does not reload RDF, migrate databases, or reset credentials.
+If an existing instance is missing its SQLite file, startup stops instead of creating a replacement.
+
+### Back up the complete installation
+
+Stop writers and Fuseki. Then run the backup job with an unused name:
+
+```text
+docker compose -f compose.install.yaml stop web worker fuseki
+docker compose -f compose.install.yaml run --rm rdf-tools backup --name before-update
+docker compose -f compose.install.yaml up -d --wait
+```
+
+The host `mtw-data/backups/before-update/` directory contains `management.db`,
+`fuseki.nq.gz`, `translation.nt.gz`, configuration and resource snapshots, RDF
+metadata, and a checksum manifest. It includes administrator keys and
+`conf/pid_counter.json`. The SQLite copy is integrity-checked.
+The translation file contains default-graph triples with MTW translation predicates.
+The full N-Quads dump retains all graphs and predicates.
+The backup job holds the Fuseki volume lock and refuses an existing backup name.
+It publishes the directory only after all components succeed.
+Caches, sessions, temporary locks, and generated exports are not included.
+Protect backup directories because they contain private configuration and keys.
+
+### Restore a matching backup set
+
+Use a new host instance directory, a new `MTW_SQLITE_VOLUME`, and a new
+`MTW_DATA_VOLUME`. Keep previous storage for rollback.
+Place the backup directory under the configured host backup folder.
+Restore the management files and RDF before starting the stack:
+
+```text
+docker compose -f compose.install.yaml run --rm app-tools restore --bundle /backups/before-update
+docker compose -f compose.install.yaml run --rm rdf-tools restore --backup /backups/before-update/fuseki.nq.gz
+docker compose -f compose.install.yaml up -d --wait
+```
+
+Restore verifies checksums and refuses an existing installation.
+It preserves rows, password hashes, namespaces, audit records, keys, and the counter.
+It adapts the copied INI to Docker service addresses and SQLite.
+For a native installation, supply its individual backup files instead:
+
+```text
+docker compose -f compose.install.yaml run --rm app-tools restore --database /backups/legacy/mtw.db --config /backups/legacy/mtw.ini --admin /backups/legacy/mtw-admin.tmp --counter /backups/legacy/pid_counter.json
+docker compose -f compose.install.yaml run --rm rdf-tools restore --backup /backups/legacy/mesh.nt.gz
+```
+
+Copy matching private INI settings into the restored host `instance/conf/cred/`
+before startup. Preserve the historical `TIMEZONE` value.
+If the database requires UTC conversion, run the migration explicitly before startup.
+Do not initialize or stamp the restored database:
+
+```text
+docker compose -f compose.install.yaml run --rm --entrypoint python app-tools src/migrate-database.py --config conf/mtw-docker.ini
+docker compose -f compose.install.yaml run --rm --entrypoint python app-tools src/migrate-database.py --config conf/mtw-docker.ini --upgrade
+```
+
+### Update the official annual MeSH RDF
+
+Stop writers, create a matching backup, and leave the stack stopped.
+Change `MTW_DATA_VOLUME` to a new name. Keep the current SQLite volume and instance.
+Put the new English dataset in the input directory, then run:
+
+```text
+docker compose -f compose.install.yaml run --rm rdf-tools update --year 2027 --mesh /input/mesh2027.nt.gz --translations /backups/before-update/translation.nt.gz
+docker compose -f compose.install.yaml run --rm app-tools update-year --year 2027
+docker compose -f compose.install.yaml up -d --wait
+```
+
+Use `--url` instead of `--mesh` to download the dataset.
+Use `--backup /input/OLD-BACKUP.nt.gz` instead of `--translations` to extract with
+`mesh-nt2trx.py`. Use a reviewed Jena export for additional predicates or named graphs.
+Pass `--source-ns` if the new English data uses a versioned source namespace.
+Review namespace changes before loading them into an existing translation.
+The update retains SQLite and translation identifiers, rebuilds the text index,
+and writes `/data/missing-source.tsv`. It does not delete missing references.
+The explicit year command retains previous years and updates the annual dates.
+Startup clears derived application caches when the RDF generation changes.
+Review the report with:
+
+```text
+docker compose -f compose.install.yaml exec fuseki cat /data/missing-source.tsv
+```
+
+Stop the installation with `docker compose -f compose.install.yaml down`.
+Do not add `--volumes` during normal shutdown. For rollback, stop writers, select
+the previous RDF volume, and restore the matching instance and SQLite backup into
+fresh storage. Restore matching snapshots if writes occurred after switching.
+
+## Docker Fuseki for host development
+
+Use Docker Desktop with Linux containers on Windows, or Docker Engine on Linux.
+Install Git and Docker Compose v2. Start Docker before running the commands below.
+You do not need to install Java, Jena, or Python on the host to run Fuseki.
+The Docker build requires files from this repository.
+The image and Compose project are named `mtw-mesh`.
+The image includes Python 3.12, Java 21, Jena 5.6.0, and Fuseki 5.6.0.
+The build checks the Jena archives against their published SHA512 checksums.
+
+This development mode runs Jena/Fuseki in Docker. Run web and worker separately on the host
+with the development commands above. Keep SQLite on the host, or use the existing
+MSSQL or PostgreSQL backend. Fuseki does not contain the management database.
+
+### Get the repository and build the image
+
+Clone the repository and enter its `flask-app/` directory.
+These commands work in PowerShell and a Linux shell:
+
+```text
+git clone https://github.com/filak/MTW-MeSH.git
+cd MTW-MeSH/flask-app
+```
+
+If you already cloned the repository, use the existing checkout and open a terminal
+in its `flask-app/` directory. Run all remaining Docker commands from that directory.
+
+If `.env` does not exist, copy `.env.example` to `.env`.
+If `.env` already exists, keep its settings.
+On PowerShell, copy the file with:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+On Linux, use:
+
+```bash
+cp .env.example .env
+```
+
+Build the local `mtw-mesh` image:
+
+```text
+docker compose build
+```
+
+The first build downloads Java, Python, and the Jena distributions.
+Keep the same `.env` for preparation and serving.
+`MTW_DATA_VOLUME` selects the named volume for RDF and its Lucene index.
+`MTW_INPUT_DIR` selects the read-only import directory. Its default is `docker/input/`.
+Use forward slashes for Windows paths in `.env`, for example `D:/MTW/import`.
+`MTW_MANAGEMENT_DIR` selects the SQLite destination directory. Its default is `instance/db/`.
+`MTW_JAVA_OPTIONS` sets the Java heap limits. Allow additional Docker memory for
+Python, native memory, loading, and indexing.
+
+Each preparation operation requires an empty destination volume.
+An exclusive volume lock prevents serving and preparation at the same time.
+Failed preparation leaves the volume incomplete. Select another fresh volume
+before retrying. Do not remove a volume that contains data you need.
+Normal startup does not download, reload, or replace data.
+
+Next, follow one preparation procedure below: **Clean installation**,
+**Restore an existing installation**, or **Update the official annual MeSH RDF**.
+Then follow **Start, validate, and switch** to start Fuseki and configure its endpoint.
+
+### Clean installation
+
+Download the official English MeSH RDF as N-Triples, optionally gzip compressed.
+Put the file in `MTW_INPUT_DIR`. Select the release year explicitly:
+
+```powershell
+docker compose run --rm tools clean --year 2026 --mesh /input/mesh2026.nt.gz
+```
+
+Alternatively, replace `--mesh /input/mesh2026.nt.gz` with
+`--url https://YOUR-OFFICIAL-SOURCE/mesh2026.nt.gz`.
+Use the exact official download URL. URLs must use HTTPS and contain no credentials.
+Add `--mesh-sha256 EXPECTED_SHA256` to verify the compressed input before loading.
+The operation records the input SHA256 and release year in `/data/ready.json`.
+It loads only the supplied English dataset. It creates no translation triples.
+It uses the MTW Jena 5 assembler and builds the multilingual Lucene index.
+
+Initialize the new management database and administrator configuration with
+the development commands above. Do not initialize a database restored from backup.
+
+### Restore an existing installation
+
+Stop the web application, worker, and other writers before taking backups.
+Take a consistent RDF dump and a matching management database backup.
+Retain the matching MTW configuration, namespaces, private administrator file,
+and custom concept counter from the configured temporary directory.
+Use copies for evaluation. Keep the original installation unchanged.
+
+Put the RDF dump and SQLite backup in `MTW_INPUT_DIR`.
+Restore into a fresh `MTW_DATA_VOLUME` and an unused SQLite filename:
+
+```powershell
+docker compose run --rm tools restore --backup /input/mesh-backup.nq.gz --management-db /input/mtw-backup.db --management-name mtw-evaluation.db
+```
+
+Restore accepts RDF formats understood by Jena, including `.nt`, `.nt.gz`,
+`.nq`, and `.nq.gz`. N-Quads retain named graphs.
+Raw TDB directories are not supported. Export them with the compatible Jena tools first.
+The operation loads the dump and rebuilds the text index.
+For SQLite, it uses the backup API and checks database integrity.
+It refuses an existing destination file. It does not initialize or migrate the database.
+Set `SQLITE_DB = mtw-evaluation` in the selected main INI.
+Follow the UTC migration procedure above if the restored database requires conversion.
+
+For MSSQL or PostgreSQL, omit `--management-db` and `--management-name`.
+Restore the management backup with the backend's native tools into a separate database.
+Select that database in the main INI and private configuration.
+Do not change the backend to transfer data.
+
+### Update the official annual MeSH RDF
+
+Stop all writers. Take consistent RDF and management database backups.
+Keep the current volume name for rollback. Set `MTW_DATA_VOLUME` in `.env` to a
+new name, for example `mtw-mesh-2027`. Keep the old volume.
+Put the new English dataset and current N-Triples backup in `MTW_INPUT_DIR`:
+
+```powershell
+docker compose run --rm tools update --year 2027 --mesh /input/mesh2027.nt.gz --backup /input/mesh-backup.nt.gz
+```
+
+The operation uses `src/tools/mesh-nt2trx.py` to extract triples with predicates
+in `http://www.medvik.cz/schema/mesh/vocab/#`.
+This extraction requires an N-Triples backup. It stops if no translation triples exist.
+For N-Quads or installations with additional translation predicates, prepare and
+review a translation export with compatible Jena tools instead.
+Supply that export with `--translations /input/translation.nt.gz` in place of `--backup`.
+The export must contain every translation triple that the installation needs.
+You can also use an extraction made with the standalone splitter.
+
+Use `--url` instead of `--mesh` to download the new English dataset.
+The operation loads the new English data and extracted translations into the fresh
+volume. It builds the text index. It does not modify the management database.
+It writes `/data/missing-source.tsv` with translation references to English resources
+that have no remaining source statements in the default graph. It does not delete them.
+For a versioned source namespace, pass `--source-ns` with the corresponding URI.
+Review translation preservation and this report before resuming writers.
+
+### Start, validate, and switch
+
+```powershell
+docker compose up -d --wait fuseki
+docker compose logs fuseki
+```
+
+Fuseki listens at `http://127.0.0.1:3030/mesh/` by default.
+The image runs Fuseki Main without the administration GUI.
+Set the host application's main INI values:
+
+```ini
+[appconf]
+USE_PROP_LISTS = True
+
+[sparqlconf]
+SPARQL_HOST = http://127.0.0.1:3030/
+SPARQL_DATASET = mesh
+```
+
+Set `SOURCE_NS` to match the resource URIs in the supplied RDF.
+Preserve the previous `TARGET_NS` and `TARGET_LANG` when restoring or updating.
+Do not rewrite namespaces during an annual update without a separate migration.
+Check descriptor browsing, English and translated search, users, audit records,
+statistics, and exports before enabling writes.
+To read the update report, use:
+
+```powershell
+docker compose exec fuseki cat /data/missing-source.tsv
+```
+
+To stop the selected stack, use `docker compose down` without `--volumes`.
+To roll back, stop writers and the stack. Restore the previous `MTW_DATA_VOLUME`
+in `.env`, then start Fuseki again. If writes occurred after switching, restore the
+matching management backup and RDF backup together to retain audit consistency.
+Do not use `docker compose down --volumes` for normal shutdown or rollback.
+
+### Back up a host development installation
+
+Stop the host web application and worker. Stop Fuseki, then use the same backup tool:
+
+```text
+docker compose stop fuseki
+docker compose run --rm tools backup --name development-snapshot
+docker compose up -d --wait fuseki
+```
+
+The host backup directory defaults to `docker/backups/`. The tool reads the host
+instance and SQLite directory configured in `.env`. For another SQLite filename,
+add `--management-name FILENAME.db`. The default is `mtw.db`.
+Restart the host web application and worker after the backup completes.
+
+### Verify the Docker setup
+
+After building the image, run each check separately:
+
+```powershell
+python -m pytest tests/unit/docker -q
+```
+
+```powershell
+python tests/docker_smoke.py
+```
+
+The smoke test uses synthetic RDF and SQLite data. It creates uniquely named
+test containers and volumes, then removes them. It checks all preparation modes,
+English and translated text search, named graph restoration, SQLite preservation,
+volume locking, and restart persistence. It does not use the installation's datasets.
+
+To verify the complete installation after building both images, run:
+
+```powershell
+python tests/docker_install_smoke.py
+```
+
+This test starts the actual web and worker services. It checks first installation,
+repeated startup, private credentials, backup, restore, and annual updates with
+synthetic data. It removes its disposable volumes and containers.
+
+## Deploy the application on Linux with Docker
+
+The Fuseki setup above is intended for local development and evaluation.
+Linux deployment of the full application with Docker is possible.
 Follow the [Docker deployment guide](https://github.com/filak/MTW-MeSH/wiki#docker).
 See also the [Flask deployment documentation](https://flask.palletsprojects.com/en/stable/deploying/#deployment).
 Run the web application and worker as separate processes.

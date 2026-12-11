@@ -53,6 +53,61 @@ The web application must not import worker processing code.
 Keep web-only functions in `application`.
 Keep worker-only processing in `worker/services.py`.
 
+## Docker installation and development RDF service
+
+Use `compose.yaml` to run Fuseki in Linux containers on Docker Desktop or Linux
+Docker Engine. Build the `mtw-mesh` image with matching Jena and Fuseki versions.
+Keep the web application and worker on the host for initial development.
+Keep the relational management database separate from Fuseki.
+Use Docker Jena/Fuseki for host development. Keep development SQLite in the host
+`instance/db` directory.
+
+Use `compose.install.yaml` for the complete local Docker installation.
+Build application and Fuseki images from the same configured remote Git context.
+Allow a local context to test unpublished Docker changes.
+Use separate web, worker, and Fuseki services with Python 3.12 and Waitress.
+Use SQLite in a named volume. The worker does not open the relational database.
+Do not add a separate SQL server service. Use configurable numeric runtime user
+and group IDs. Use host bind mounts for instance files, read-only RDF inputs,
+and portable backups. Overlay the live SQLite volume at `instance/db`.
+Keep exports and temporary locks shared between the web and worker containers.
+
+Run initialization as Compose dependencies before application startup.
+Seed missing instance resources. Initialize only a new database. Validate existing
+databases without migration. Retain configuration, administrator credentials,
+session keys, worker keys, and the custom concept counter on restart.
+Generate a private initial administrator password file. Do not print its value.
+Wait for dependency readiness before starting application services.
+Use loopback HTTP with `--relax` only for local evaluation. Preserve CSRF protection.
+Keep worker token authentication enabled. Do not start the worker with `--relax`.
+Refuse replacement database initialization when an existing instance loses its SQLite file.
+Keep production requirements for secure cookies and a trusted HTTPS proxy unchanged.
+
+Take a portable backup with writers and Fuseki stopped. Include an integrity-checked
+SQLite copy, a full RDF dump, extracted default-graph translation triples, configuration,
+resources, administrator keys, the counter, version metadata, and checksums.
+Exclude sessions, caches, stale locks, and generated exports.
+Publish completed backups into the host backup directory without overwriting existing sets.
+Restore into unused storage. Verify checksums before restoring data.
+Keep historical UTC migration explicit. Keep matching snapshots for rollback.
+Invalidate derived application caches when the RDF generation changes.
+Apply annual configuration changes only through an explicit operation.
+
+Use explicit `clean`, `restore`, and `update` preparation operations.
+Require a fresh named volume for each operation. Serialize preparation and serving
+with an exclusive volume lock. Serve only completed preparations.
+Reuse the Jena 5 MTW assembler with container-specific storage paths.
+Build the text index after loading RDF. Preserve the existing search fields and analyzers.
+Bind the published development endpoint to the host loopback address.
+
+For annual updates, combine a new official English RDF dataset with the existing
+translation triples. Retain the previous volume for rollback.
+Keep the management database unchanged. Report missing source references without
+deleting translation data. Review namespace changes separately.
+Restore SQLite through the backup API into an unused filename and check integrity.
+Use native backend procedures for MSSQL and PostgreSQL restores.
+Do not initialize, migrate, or convert an existing database during RDF preparation.
+
 ## Processing boundary
 
 The web application requests statistics and exports through the worker HTTP API.

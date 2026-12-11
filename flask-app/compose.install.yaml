@@ -1,0 +1,133 @@
+name: mtw-mesh-install
+
+x-app: &app
+  image: mtw-mesh:app
+  build:
+    context: ${MTW_SOURCE_CONTEXT:-https://github.com/filak/MTW-MeSH.git#main:flask-app}
+    dockerfile: docker/App.Dockerfile
+  environment: &settings
+    MTW_YEAR: ${MTW_YEAR:-2026}
+    MTW_TARGET_LANG: ${MTW_TARGET_LANG:-cs}
+    MTW_TARGET_NS: ${MTW_TARGET_NS:-http://mesh.medvik.cz/link/}
+    MTW_SOURCE_NS: ${MTW_SOURCE_NS:-http://id.nlm.nih.gov/mesh/}
+    MTW_ADMIN_LOGIN: ${MTW_ADMIN_LOGIN:-admin}
+    MTW_UID: ${MTW_UID:-1000}
+    MTW_GID: ${MTW_GID:-1000}
+  volumes: &app-volumes
+    - ${MTW_INSTANCE_DIR:-./mtw-data/instance}:/app/instance
+    - management-data:/app/instance/db
+    - ${MTW_INPUT_DIR:-./mtw-data/input}:/input:ro
+
+x-rdf: &rdf
+  image: mtw-mesh:fuseki
+  build:
+    context: ${MTW_SOURCE_CONTEXT:-https://github.com/filak/MTW-MeSH.git#main:flask-app}
+    dockerfile: docker/Dockerfile
+  environment:
+    JAVA_TOOL_OPTIONS: ${MTW_JAVA_OPTIONS:--Xms256m -Xmx2g}
+    MTW_YEAR: ${MTW_YEAR:-2026}
+    MTW_MESH_FILE: ${MTW_MESH_FILE:-}
+    MTW_MESH_URL: ${MTW_MESH_URL:-https://nlmpubs.nlm.nih.gov/projects/mesh/rdf/mesh.nt.gz}
+    MTW_MESH_SHA256: ${MTW_MESH_SHA256:-}
+    MTW_SOURCE_NS: ${MTW_SOURCE_NS:-http://id.nlm.nih.gov/mesh/}
+    MTW_UID: ${MTW_UID:-1000}
+    MTW_GID: ${MTW_GID:-1000}
+
+services:
+  app-init:
+    <<: *app
+    command: [init]
+    depends_on:
+      rdf-init:
+        condition: service_completed_successfully
+    volumes:
+      - ${MTW_INSTANCE_DIR:-./mtw-data/instance}:/app/instance
+      - management-data:/app/instance/db
+      - fuseki-data:/rdf:ro
+      - ${MTW_INPUT_DIR:-./mtw-data/input}:/input
+      - ${MTW_BACKUP_DIR:-./mtw-data/backups}:/backups
+
+  rdf-init:
+    <<: *rdf
+    command: [ensure]
+    volumes:
+      - fuseki-data:/data
+      - ${MTW_INPUT_DIR:-./mtw-data/input}:/input:ro
+
+  fuseki:
+    <<: *rdf
+    user: ${MTW_UID:-1000}:${MTW_GID:-1000}
+    command: [serve]
+    depends_on:
+      rdf-init:
+        condition: service_completed_successfully
+    volumes:
+      - fuseki-data:/data
+    ports:
+      - "127.0.0.1:${MTW_FUSEKI_PORT:-3030}:3030"
+    healthcheck:
+      test: [CMD, curl, --fail, --silent, http://127.0.0.1:3030/$$/ping]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    stop_grace_period: 60s
+
+  worker:
+    <<: *app
+    user: ${MTW_UID:-1000}:${MTW_GID:-1000}
+    command: [worker]
+    volumes:
+      - ${MTW_INSTANCE_DIR:-./mtw-data/instance}:/app/instance
+      - ${MTW_INPUT_DIR:-./mtw-data/input}:/input:ro
+    depends_on:
+      app-init:
+        condition: service_completed_successfully
+      fuseki:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, python, /opt/mtw/install.py, worker-health]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  web:
+    <<: *app
+    user: ${MTW_UID:-1000}:${MTW_GID:-1000}
+    command: [web]
+    depends_on:
+      worker:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${MTW_WEB_PORT:-55930}:55930"
+    healthcheck:
+      test: [CMD, python, /opt/mtw/install.py, web-health]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  app-tools:
+    <<: *app
+    profiles: [tools]
+    volumes:
+      - ${MTW_INSTANCE_DIR:-./mtw-data/instance}:/app/instance
+      - management-data:/app/instance/db
+      - ${MTW_BACKUP_DIR:-./mtw-data/backups}:/backups:ro
+    command: [--help]
+
+  rdf-tools:
+    <<: *rdf
+    profiles: [tools]
+    volumes:
+      - fuseki-data:/data
+      - management-data:/management:ro
+      - ${MTW_INPUT_DIR:-./mtw-data/input}:/input:ro
+      - ${MTW_BACKUP_DIR:-./mtw-data/backups}:/backups
+      - ${MTW_INSTANCE_DIR:-./mtw-data/instance}:/instance:ro
+    command: [--help]
+
+volumes:
+  fuseki-data:
+    name: ${MTW_DATA_VOLUME:-mtw-mesh-install-rdf}
+  management-data:
+    name: ${MTW_SQLITE_VOLUME:-mtw-mesh-install-sqlite}

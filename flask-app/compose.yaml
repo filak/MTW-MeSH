@@ -1,0 +1,45 @@
+name: mtw-mesh
+
+x-fuseki: &fuseki
+  image: mtw-mesh
+  build:
+    context: .
+    dockerfile: docker/Dockerfile
+  environment:
+    JAVA_TOOL_OPTIONS: ${MTW_JAVA_OPTIONS:--Xms256m -Xmx2g}
+  volumes:
+    - fuseki-data:/data
+
+services:
+  fuseki:
+    <<: *fuseki
+    command: [serve]
+    ports:
+      - "127.0.0.1:${MTW_FUSEKI_PORT:-3030}:3030"
+    healthcheck:
+      test: [CMD, curl, --fail, --silent, http://127.0.0.1:3030/$$/ping]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    stop_grace_period: 60s
+
+  tools:
+    <<: *fuseki
+    profiles: [tools]
+    volumes:
+      - fuseki-data:/data
+      - type: bind
+        source: ${MTW_INPUT_DIR:-./docker/input}
+        target: /input
+        read_only: true
+      - type: bind
+        source: ${MTW_MANAGEMENT_DIR:-./instance/db}
+        target: /management
+      - ${MTW_BACKUP_DIR:-./docker/backups}:/backups
+      - ${MTW_INSTANCE_DIR:-./instance}:/instance:ro
+    command: [--help]
+
+volumes:
+  fuseki-data:
+    name: ${MTW_DATA_VOLUME:-mtw-mesh-data}

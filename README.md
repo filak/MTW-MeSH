@@ -18,8 +18,8 @@ Codacy status
 Use Python 3.12, Git, and Docker Compose v2. Start Docker first.
 Use Docker Desktop with Linux containers on Windows, or Docker Engine on Linux.
 This setup creates English-only RDF in Docker and runs MTW app and MTW worker on the host.
-For a complete container installation, use [Complete Docker installation](#complete-docker-installation).
-For existing data, use the [Docker restore or update procedures](#docker-fuseki-for-development).
+For a complete container installation, use [Complete Docker installation](docs/docker.md#complete-installation).
+For existing data, use the [Docker restore or update procedures](docs/docker-development.md).
 Do not initialize a management database restored from backup.
 
 1. Clone the repository and create the virtual environment:
@@ -171,25 +171,9 @@ Do not run djLint on `.sparql` files. After changing a SPARQL template, run:
 python -m pytest tests/unit/shared/test_sparql_inputs.py tests/unit/worker/test_layout.py -q
 ```
 
-## Complete Docker installation
-
-Run MTW app , worker, and Fuseki in separate Linux containers with SQLite.
-Only Docker Compose v2 is required on the host. This setup uses local HTTP for evaluation.
-Follow [Complete Docker installation](docs/docker.md#complete-installation)
-for configuration, startup, backup, restore, and annual updates.
-
-## Docker Fuseki for development
-
-Run only Fuseki in Docker while MTW app and MTW worker run on the host.
-See [Docker Fuseki operations](docs/docker-development.md)
-for storage settings, restore, annual updates, backups, and Docker smoke tests.
-
 ## Deploy the application on Linux with Docker
 
 Follow the [Docker deployment guide](https://github.com/filak/MTW-MeSH/wiki#docker)
-and [Flask deployment documentation](https://flask.palletsprojects.com/en/stable/deploying/#deployment).
-Run MTW app and MTW worker separately. The local Docker setups above are for development
-and evaluation only.
 
 ## Windows deployment
 

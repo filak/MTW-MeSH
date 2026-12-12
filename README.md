@@ -171,10 +171,10 @@ Do not run djLint on `.sparql` files. After changing a SPARQL template, run:
 python -m pytest tests/unit/shared/test_sparql_inputs.py tests/unit/worker/test_layout.py -q
 ```
 
-## Deploy the application on Linux with Docker
+## Deploy the application with Docker
 
-Follow the [Docker deployment guide](https://github.com/filak/MTW-MeSH/wiki#docker)
+Follow [Installation with Docker](https://github.com/filak/MTW-MeSH/wiki/Installation-with-Docker)
 
 ## Windows deployment
 
-See [Build and deploy on Windows](docs/windows.md)
+Follow [Build and deploy on Windows](docs/windows.md)

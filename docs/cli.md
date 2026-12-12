@@ -176,5 +176,3 @@ Keep previous storage for rollback.
 
 Exit codes are `0` for success, `1` for an operation failure, `2` for invalid syntax,
 and `130` for interruption. Logs use standard output/error and do not print passwords.
-
-For implementation details, see [Management CLI constraints](../specs/PROJECT.md#management-cli).

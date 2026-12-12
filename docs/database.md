@@ -114,4 +114,3 @@ Use `mtw database migrate --upgrade` to apply the supported Alembic revisions.
 Use `--vacuum` only with SQLite and `--upgrade`.
 The existing `src/init-database.py` and `src/migrate-database.py` scripts remain available.
 See [Management CLI](cli.md) for instance paths and Docker execution.
-See [Relational database](../specs/PROJECT.md#relational-database) for implementation constraints.

@@ -16,6 +16,7 @@ Use this top-down authority structure:
 
 When writing the installation documentation - do not describe what a command does internally.
 Public info shall go into the cli.md reference and the internals into the PROJECT.md
+Do not reference PROJECT.md from the user-facing docs.
 
 A specialized specification can add detail within its ownership boundary. It
 must not override a higher-level document or a sibling specification. Report a

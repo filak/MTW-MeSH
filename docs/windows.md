@@ -27,5 +27,4 @@ Keep `WORKER_HOST` consistent with the MTW worker port.
 In production, enable CSRF protection and secure session and CSRF cookies.
 Allow MTW app access only through a trusted reverse proxy that replaces forwarded
 client address and scheme headers. Verify Windows packages before deployment.
-For build contents, see [Windows packaging](../specs/PROJECT.md#windows-packaging).
 See the [Windows service installation guide](https://github.com/filak/MTW-MeSH/wiki/Installation-on-Windows).

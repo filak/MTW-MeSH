@@ -215,5 +215,3 @@ python tests/docker_install_smoke.py
 ```
 
 Add `--prefix /` to the complete installation smoke test to check a root installation.
-
-For implementation details, see [Project constraints](../specs/PROJECT.md#docker).

@@ -70,6 +70,6 @@ The checklist does not yet provide a complete upgrade procedure for that case.
 
 10. [ ] Validate the historical SQLite database and apply the required UTC migration.
     Follow [UTC database migration](database.md#utc-database-migration).
-    Keep web and worker stopped until migration succeeds.
-11. [ ] Start Fuseki, MTW-worker, and MTW-app.
+    Keep the MTW app and worker stopped until migration succeeds.
+11. [ ] Start Fuseki, the worker, and the MTW app.
     Log in with the new administrator credentials.

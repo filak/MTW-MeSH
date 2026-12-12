@@ -3,7 +3,7 @@
 See [storage and preparation rules](docker.md#storage-and-preparation-rules) for shared settings and safety requirements.
 See [Docker verification](docker.md#verify-docker-changes) for checks after Docker changes.
 
-This mode runs only Fuseki in Docker. Run web and worker on the host with SQLite,
+This mode runs only Fuseki in Docker. Run the MTW app and worker on the host with SQLite,
 MSSQL, or PostgreSQL. Follow [Development](../README.md#development) for prerequisites
 and a new dataset. Run commands from `flask-app/`.
 
@@ -75,7 +75,7 @@ SPARQL_DATASET = mesh
 
 Match `SOURCE_NS` to the RDF. Preserve `TARGET_NS` and `TARGET_LANG` on restore or update.
 Namespace changes require a separate migration.
-Start web and worker. Before enabling writes, check browsing, English and translated
+Start the MTW app and worker. Before enabling writes, check browsing, English and translated
 search, users, audit records, statistics, and exports.
 After an update, read the report with:
 
@@ -88,7 +88,7 @@ If writes occurred after switching, restore matching management and RDF backups 
 
 ## Back up
 
-Stop host web and worker, then run:
+Stop the host MTW app and worker, then run:
 
 ```text
 docker compose stop fuseki
@@ -98,4 +98,4 @@ docker compose up -d --wait fuseki
 
 The set goes to `instance/_data/backups/sets/`. The tool uses the host instance and
 SQLite directory from `.env`. Add `--management-name FILENAME.db` if different from `mtw.db`.
-Restart host web and worker after completion.
+Restart the host MTW app and worker after completion.

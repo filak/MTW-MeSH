@@ -22,7 +22,7 @@ TIMEZONE = Europe/Prague
 
 If `TIMEZONE` is absent or empty, the migration uses the local machine timezone.
 
-1. Stop all database writers, including the web application and administration tools.
+1. Stop all database writers, including the MTW app and administration tools.
 2. Take a consistent backup and verify that it restores.
    SQLite `--upgrade` also creates and integrity-checks
    `<database filename>.pre-utc-<UTC timestamp>-<unique suffix>.bak` beside the database.

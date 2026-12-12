@@ -30,10 +30,10 @@ not as requirements for other translations.
 ## Runtime and source layout
 
 Follow the runtime and deployment requirements in [AGENTS.md](../AGENTS.md#runtime-and-deployment-context).
-During initial development, run the web application and worker on the Windows host.
+During initial development, run the MTW app and worker on the Windows host.
 Use the existing Flask application factories and Waitress production servers.
 
-- `src/application/` contains the web factory, routes, login, database access,
+- `src/application/` contains the MTW app factory, routes, login, database access,
   audit handling, and presentation code.
 - `src/worker/` contains the worker factory, API endpoints, statistics processing,
   export processing, and worker version.
@@ -45,8 +45,8 @@ Use the existing Flask application factories and Waitress production servers.
 
 The worker and shared Python modules must not import `application`.
 Shared Python modules must not import `worker`.
-The web application must not import worker processing code.
-Keep web-only functions in `application`.
+The MTW app must not import worker processing code.
+Keep functions used only by the MTW app in `application`.
 Keep worker-only processing in `worker/services.py`.
 
 ## Docker
@@ -69,12 +69,12 @@ Use `MTW_VERSION` to select a published tag or full commit for both images.
 Default to `1.8.0` when this value is absent or empty.
 Include this version in image tags. Do not default to a moving branch.
 Allow a local context to test unpublished Docker changes.
-Use separate web, worker, and Fuseki services.
+Use separate MTW app, worker, and Fuseki services.
 Use SQLite in a named volume.
 Do not add a separate SQL server service. Use configurable numeric runtime user
 and group IDs. Use host bind mounts for instance files, read-only RDF inputs,
 and portable backups. Overlay the live SQLite volume at `instance/db`.
-Keep exports and temporary locks shared between the web and worker containers.
+Keep exports and temporary locks shared between the MTW app and worker containers.
 
 Allow development and complete Docker installation to use the same optional `.env`.
 Maintain one shared environment template at the repository root: `.env.example`.
@@ -108,7 +108,7 @@ session keys, worker keys, and the custom concept counter on restart.
 Create an empty custom concept counter only for a new database when no counter exists.
 Generate a private initial administrator password file. Do not print its value.
 Wait for dependency readiness before starting application services.
-Use loopback HTTP with web `--relax` only for local evaluation.
+Use loopback HTTP with MTW app `--relax` only for local evaluation.
 Enforce worker token authentication as defined in
 [Private configuration and worker authentication](#private-configuration-and-worker-authentication).
 Refuse replacement database initialization when an existing instance loses its SQLite file.
@@ -141,7 +141,7 @@ Do not initialize, migrate, or convert an existing database during RDF preparati
 
 ## Processing boundary
 
-The web application requests statistics and exports through the worker HTTP API.
+The MTW app requests statistics and exports through the worker HTTP API.
 The worker runs each operation in its request thread. There is no job queue.
 
 Preserve the existing API paths, HTTP methods, authentication, and response bodies.
@@ -149,7 +149,7 @@ Preserve the entry script names, CLI options, default ports, and version values.
 
 ## Relational database
 
-Use Flask-SQLAlchemy and SQLAlchemy models for web database access.
+Use Flask-SQLAlchemy and SQLAlchemy models for MTW app database access.
 Keep the extension in `application/modules/extensions.py`.
 Keep `User` and `Audit` in `application/modules/models.py`.
 Keep the existing database service functions in `application/modules/database.py`.
@@ -157,7 +157,7 @@ Return plain dictionaries and lists to callers.
 The worker does not initialize a relational database engine.
 
 Select `sqlite` (default), `mssql`, or `postgres` with `[appconf] DATABASE_TYPE`.
-Load credentials for the selected database backend only in the web process or
+Load credentials for the selected database backend only in the MTW app process or
 database administration tools. From the private INI file, the worker loads only
 the optional worker basic-authentication credentials.
 
@@ -196,7 +196,7 @@ Choose the database locale before initialization. Do not add `citext` or extensi
 
 ### Schema, timestamps, and reports
 
-Normal web startup validates required tables and columns without applying DDL.
+Normal MTW app startup validates required tables and columns without applying DDL.
 Require the existing SQLite file. Do not silently create an empty replacement.
 Keep existing data, indexes, views, and unrelated triggers unchanged.
 Use timezone-aware UTC datetime values for `User.created`, `User.updated`,
@@ -282,13 +282,13 @@ Do not start the worker with `--relax`, which also bypasses these checks.
 
 ## Shared resources
 
-Use the custom `FileSystemCacheMsgspec` backend for Flask-Caching in the web
-application. Store MessagePack cache files in `instance/cache/` with `msgspec`.
+Use the custom `FileSystemCacheMsgspec` backend for Flask-Caching in the MTW app.
+Store MessagePack cache files in `instance/cache/` with `msgspec`.
 Use `mmh3` for cache filenames. Compression is disabled by default.
 Keep the Flask-Session cachelib backend and session directory separate.
 Do not reuse cache entries from the previous backend. Regenerate values on cache misses.
 
-Keep web templates in `src/application/templates/`.
+Keep MTW app templates in `src/application/templates/`.
 Keep SPARQL templates in `src/shared/templates/sparql/`.
 Both application factories register the shared template loader.
 Preserve template names such as `sparql/stats/descriptor.sparql`.
@@ -350,10 +350,10 @@ source note proposal is rejected.
 
 Use `Flask-Limiter` for request limits.
 Limit login POST requests to 10 per minute for each client address.
-Use in-process rate limit storage for the single web server process.
+Use in-process rate limit storage for the single MTW app server process.
 Rate limit counters reset when the process restarts.
-Before adding web server processes, configure a shared rate limit backend.
-Allow access to the web server only through the trusted reverse proxy in production.
+Before adding MTW app server processes, configure a shared rate limit backend.
+Allow access to the MTW app server only through the trusted reverse proxy in production.
 The proxy must replace forwarded client address and scheme headers.
 
 Production startup rejects disabled CSRF protection and insecure session or CSRF cookies.

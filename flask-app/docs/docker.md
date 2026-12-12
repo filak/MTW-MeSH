@@ -2,9 +2,9 @@
 
 Use Docker Desktop with Linux containers on Windows, or Docker Engine with Compose v2.
 The complete installation needs no host Python, Java, or Jena.
-It runs web, worker, and Fuseki separately with local HTTP access.
+It runs the MTW app, worker, and Fuseki separately with local HTTP access.
 For production, use a trusted HTTPS proxy and secure cookies.
-For Fuseki with host web and worker, see [Host development](docker-development.md).
+For Fuseki with the MTW app and worker on the host, see [Host development](docker-development.md).
 For the old MTW 1.7.7 Docker setup, see the
 [MTW 1.8.0 upgrade checklist and implementation status](docker-legacy-upgrade.md).
 
@@ -67,7 +67,7 @@ Keep private values in `instance/conf/cred/mtw.secrets.ini`.
 
 Startup adapts `conf/mtw.ini` to Docker addresses, paths, SQLite, and local HTTP
 cookies in a temporary copy. It preserves the host INI, CSRF, and worker authentication.
-Restart web and worker after configuration edits.
+Restart the MTW app and worker after configuration edits.
 Exports use `instance/_data/out/`; `EXP_DIR` is ignored. Move old exports manually if needed.
 
 ### 3. Start and log in
@@ -77,7 +77,7 @@ docker compose -f compose.install.yaml up -d --wait --wait-timeout 1800
 ```
 
 Compose validates configuration, prepares RDF in a new volume, and initializes new
-SQLite or validates existing SQLite before starting web and worker.
+SQLite or validates existing SQLite before starting the MTW app and worker.
 Incomplete RDF, mismatched metadata, or a missing initialized SQLite file stops startup.
 Restore matching data in these cases.
 
@@ -95,7 +95,7 @@ Set `MTW_WEB_PREFIX=mesh` in `.env` for `/mesh/`, or `/` for the site root.
 If you override the command with `web --prefix mesh`, also set `MTW_WEB_PREFIX=mesh`
 for the health check.
 Fuseki uses <http://127.0.0.1:3030/mesh/> without a GUI. The worker stays internal.
-Only the local HTTP web launcher uses `--relax`.
+Only the local HTTP MTW app launcher uses `--relax`.
 
 ## Storage and preparation rules
 
@@ -113,7 +113,7 @@ Import and backup defaults follow `MTW_INSTANCE_DIR`. Override them with
 `MTW_INPUT_DIR` and `MTW_BACKUP_DIR`. Use forward slashes in Windows paths.
 Existing `.env` overrides remain active; change old paths explicitly.
 Host database files are not imported automatically.
-Stop host web and worker before sharing their instance with the complete installation.
+Stop the host MTW app and worker before sharing their instance with the complete installation.
 Stop development Fuseki if it shares a volume or port.
 
 Each RDF preparation requires a fresh volume. A volume lock prevents concurrent

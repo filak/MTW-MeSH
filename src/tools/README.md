@@ -4,7 +4,7 @@ Run source tools from the matching repository root with
 Python 3.12 and the runtime dependencies installed. For example:
 
 ```powershell
-python src/tools/mesh-nt2trx.py --help
+python src/tools/update-ns.py --help
 ```
 
 Windows packages provide the corresponding executables in `tools/`.
@@ -27,7 +27,7 @@ loading it. A success message alone does not establish complete data coverage.
 | `mesh-get-inactive.py` | Fetch inactive records from the fixed NLM SPARQL endpoint. | No CLI arguments. Confirm the interactive prompt. | Source execution writes `mesh_inactive.ttl` beside the script in `src/tools/`. Requests are paginated. An endpoint failure can leave partial output. Review coverage and validation before use. |
 | `mesh-extract-deleted.py` | Extract inactive source records from a gzip N-Triples backup and `deleted_mh.txt`. | `meshrdf deleted [--out FILE]` | Writes plain N-Triples; default `mesh_inactive_new.nt` in the current directory. Requires a tab-separated report with `Language`, `DescriptorUI`, `ConceptUI`, and `String` columns; selects `ENG` rows. The source namespace is fixed to unversioned NLM MeSH. Its line parser is not a general N-Quads parser. |
 | `mesh-trx2nt.py` | Convert extended UMLS translation TSV, plain or gzipped, into translation RDF. | `inputFile langCode meshxPrefix [--out PREFIX]` | Writes `PREFIX-LANGUAGE_YYYY-MM-DD.nt.gz`; default prefix `mesh-trx`. Requires the 11 columns below in order. Match `langCode` and `meshxPrefix` to `TARGET_LANG` and `TARGET_NS`. Generates new UUIDs for translated resources. Do not use conversion as an identity-preserving backup. |
-| `mesh-nt2trx.py` | Extract MTW translation predicates from plain or gzipped N-Triples. | `inputFile [--out PREFIX]` | Writes `PREFIX_YYYY-MM-DD.nt.gz`; default prefix `mtw-trx`. Selects the fixed `http://www.medvik.cz/schema/mesh/vocab/#` predicate namespace. Does not preserve a complete dataset, named graphs, or unrelated predicates. Use reviewed N-Triples input, not N-Quads. |
+| `mesh-nt2trx.py` | Legacy utility to extract MTW translation predicates from plain or gzipped N-Triples. | `inputFile [--out PREFIX]` | Writes `PREFIX_YYYY-MM-DD.nt.gz`; default prefix `mtw-trx`. Selects the fixed `http://www.medvik.cz/schema/mesh/vocab/#` predicate namespace. Does not preserve a complete dataset, named graphs, or unrelated predicates. Use reviewed N-Triples input. Rejects `.nq` and `.nq.gz` before output creation. For MTW 1.8.0 annual updates, use `translation.nt.gz` from `mtw backup`; see the [CLI reference](../../docs/cli.md#commands). |
 | `mesh-xml2trx.py` | Convert a legacy MeSH translation XML file, plain or gzipped. | `inputFile meshxPrefix [--out PREFIX]` | Writes `PREFIX_YYYY-MM-DD.nt.gz`; default prefix `mesh-trx`. This is a legacy-format converter. Review input compatibility and output language/identifiers before use. Prefer a full dataset restore for an existing MTW installation. |
 
 `YYYY-MM-DD` in generated filenames is the run date, not the MeSH data year.
@@ -66,7 +66,6 @@ python src/tools/update-ns.py mesh2026.nt.gz http://id.nlm.nih.gov/mesh/2026/ ht
 python src/tools/mesh-get-inactive.py
 python src/tools/mesh-extract-deleted.py old-mesh.nt.gz deleted_mh.txt --out inactive-2026.nt
 python src/tools/mesh-trx2nt.py trans_only_2026_extended.txt fr http://id.mesh.fr/ --out translation
-python src/tools/mesh-nt2trx.py old-mesh.nt.gz --out translation
 python src/tools/mesh-xml2trx.py legacy-translation.xml http://id.mesh.fr/ --out legacy-translation
 ```
 

@@ -7,12 +7,20 @@ import gzip
 from timeit import default_timer as timer
 
 appname = "mesh-nt2trx"
-appversion = "1.5.1 14-5-2024"
-appdesc = "Extracting translation dataset from Fuseki backup dump"
+appversion = "1.5.2 12-12-2026"
+appdesc = "Legacy translation extraction from N-Triples (not N-Quads)"
 appusage = "Help:   " + appname + ".py -h \n"
 appauthor = "Filip Kriz"
 
 mesht_prefix = "http://www.medvik.cz/schema/mesh/vocab/#"
+
+
+def _reject_nquads(input_file: str | os.PathLike[str]) -> None:
+    if str(input_file).lower().endswith((".nq", ".nq.gz")):
+        raise ValueError(
+            "N-Quads input is not supported. Use N-Triples (.nt or .nt.gz). "
+            "For MTW 1.8.0 annual updates, use translation.nt.gz from mtw backup."
+        )
 
 
 def main():
@@ -30,7 +38,7 @@ def main():
         description=appdesc, prog=appname, usage="%(prog)s inputFile [options]"
     )
     parser.add_argument(
-        "inputFile", type=str, help="MTW dump file name (plain or gzipped)"
+        "inputFile", type=str, help="Legacy N-Triples input (.nt or .nt.gz)"
     )
     parser.add_argument(
         "--out", type=str, default="mtw-trx", help="Output file name prefix"
@@ -44,6 +52,10 @@ def main():
 
     else:
         inFile = os.path.normpath(args.inputFile)
+        try:
+            _reject_nquads(inFile)
+        except ValueError as error:
+            parser.error(str(error))
 
         if os.path.isfile(inFile):
             getSubset(inFile, args.out)
@@ -53,6 +65,7 @@ def main():
 
 def getSubset(inputFile, outputFile):
 
+    _reject_nquads(inputFile)
     t0 = timer()
     startTime = datetime.datetime.strftime(datetime.datetime.now(), "%Y-%m-%d_%H-%M-%S")
     startDate = datetime.datetime.strftime(datetime.datetime.now(), "%Y-%m-%d")
@@ -78,6 +91,7 @@ def getSubset(inputFile, outputFile):
 
 def getSubsetFrom(inputFile, outputFile):
 
+    _reject_nquads(inputFile)
     result = {}
     mesht_pred = " <" + mesht_prefix
 

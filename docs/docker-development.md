@@ -33,16 +33,24 @@ docker compose run --rm --no-deps mtw rdf restore --backup /input/rdf/mesh-backu
 
 ## Development updates
 
-Stop writers and take matching backups. Select a fresh `MTW_DATA_VOLUME` in `.env`.
-Keep the old volume for rollback. Put RDF inputs in `imports/rdf/`:
+Stop the host MTW app and worker. Stop Fuseki.
+For SQLite installations, create a portable backup before selecting a fresh volume:
 
 ```text
-docker compose run --rm --no-deps mtw rdf update --year 2027 --mesh /input/rdf/mesh2027.nt.gz --backup /input/rdf/mesh-backup.nt.gz
+docker compose run --rm --no-deps mtw backup --name before-update
 ```
 
-Use `--backup` only with N-Triples containing translation predicates in
-`http://www.medvik.cz/schema/mesh/vocab/#`. For N-Quads or additional predicates,
-use a reviewed export with `--translations /input/rdf/translation.nt.gz`.
+Keep services stopped. Select a fresh `MTW_DATA_VOLUME` in `.env`.
+Keep the old volume for rollback. Use `translation.nt.gz` from the backup set.
+Put the new English RDF in `imports/rdf/`:
+
+```text
+docker compose run --rm --no-deps mtw rdf update --year 2027 --mesh /input/rdf/mesh2027.nt.gz --translations /backups/sets/before-update/translation.nt.gz
+```
+
+For MTW 1.8.0, use the translation file from the portable backup.
+Do not run the legacy `mesh-nt2trx.py` tool for this workflow.
+See [CLI input limits](cli.md#commands) for legacy N-Triples inputs.
 
 Before enabling writes, verify translations and review `/data/missing-source.tsv`.
 Use `--source-ns` for a reviewed versioned namespace.

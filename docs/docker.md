@@ -132,7 +132,7 @@ For separate files, stop the same processes and run:
 
 ```text
 docker compose -f compose.install.yaml run --rm --no-deps mtw instance backup-sqlite --name before-update.bak
-docker compose -f compose.install.yaml run --rm --no-deps mtw rdf backup-rdf --name before-update.nq.gz
+docker compose -f compose.install.yaml run --rm --no-deps mtw rdf backup --name before-update.nq.gz
 ```
 
 Find the files in `instance/_data/backups/db/` and `instance/_data/backups/rdf/`.
@@ -191,8 +191,9 @@ docker compose -f compose.install.yaml run --rm --no-deps mtw instance update-ye
 docker compose -f compose.install.yaml up -d --wait
 ```
 
-Use `--backup /input/rdf/OLD-BACKUP.nt.gz` instead of `--translations` to extract
-translations. See the translation limits under [Development updates](docker-development.md#development-updates).
+Use `translation.nt.gz` from the portable backup set.
+Do not run the legacy `mesh-nt2trx.py` tool for MTW 1.8.0 annual updates.
+See [CLI input limits](cli.md#commands) for legacy N-Triples inputs.
 Review namespace changes separately; use `--source-ns` for a versioned source namespace.
 
 Before enabling writes, review the missing-source report:

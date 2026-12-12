@@ -1,14 +1,14 @@
 # Native RDF tasks
 
-These procedures use the Python management CLI on Windows
+These procedures use the management CLI on Windows
 or Linux. For containers, follow [complete Docker operations](docker.md) or
 [Fuseki for host development](docker-development.md).
 For dataset choices, see [Loading MeSH datasets](https://github.com/filak/MTW-MeSH/wiki/Loading-MeSH-datasets).
 
 ## Prerequisites
 
-Install Python 3.12 and the matching repository with
-`python -m pip install .`. Install Java 21 and matching Apache Jena and
+Use the [Windows executable](cli.md#use-the-windows-executable), or install
+the CLI with [pip](cli.md#install-with-pip). Install Java 21 and matching Apache Jena and
 Fuseki 5.6.0. Get distributions from [Apache Jena](https://jena.apache.org/download/).
 Keep the Jena command distribution and the Fuseki server distribution separate.
 Keep the full Jena distribution, including its `lib/` directory.
@@ -324,7 +324,9 @@ before the maintenance window.
 1. Stop writers and Fuseki. Take a matching [backup](operations.md#back-up-a-native-installation).
    Keep services stopped.
 2. Select a fresh RDF directory. Keep the current instance and management database.
-3. Load the new English RDF with reviewed translations from the backup:
+3. Use reviewed `translation.nt.gz` from the `mtw backup` set.
+   Do not run the legacy `mesh-nt2trx.py` tool for MTW 1.8.0 annual updates.
+   Load the new English RDF with this translation file:
 
    ```text
    mtw rdf update --instance-dir C:/MTW/instance --data-dir D:/MTW/rdf-2027 --year 2027 --mesh D:/MTW/imports/mesh2027.nt.gz --translations D:/MTW/backups/sets/before-update/translation.nt.gz
@@ -347,7 +349,6 @@ before the maintenance window.
    After confirming the new dataset and year, have a manager or administrator
    reset the initial statistics in the Manage dashboard.
 
-Use `--backup OLD.nt.gz` instead of `--translations` only for N-Triples containing
-the supported MTW translation predicates. N-Quads require a reviewed translation
-export. See [CLI input limits](cli.md#commands).
+For legacy N-Triples inputs, see [CLI input limits](cli.md#commands).
+A full Fuseki `.nq.gz` backup cannot replace `translation.nt.gz` in this update command.
 On failure, retain the previous storage. Follow [rollback](operations.md#rollback).

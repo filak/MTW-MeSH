@@ -5,7 +5,8 @@ For complete tasks, use [Windows deployment](windows.md),
 [Docker operations](docker.md).
 
 Use the same `mtw` command on Windows, Linux, and inside containers.
-Use Python 3.12. Install Java 21 and matching Jena/Fuseki 5.6.0 for native RDF commands.
+For a Python installation, use Python 3.12.
+Install Java 21 and matching Jena/Fuseki 5.6.0 for native RDF commands.
 Database and instance commands do not require Java. Install the database driver required
 by the selected backend. Docker includes these runtime components.
 
@@ -21,6 +22,15 @@ mtw --help
 For development, install `requirements_dev.txt`, then run `python -m pip install -e .`.
 Use `python -m mtw` if `mtw` is not on `PATH`.
 See [pip local installation](https://pip.pypa.io/en/stable/topics/local-project-installs/).
+
+## Use the Windows executable
+
+The 1.8.0 Windows distribution includes `mtw.exe`.
+It does not require a separate Python installation.
+From the package directory, run `.\mtw.exe --help` in PowerShell.
+Add the package directory to `PATH` to use the `mtw` examples in this reference.
+For installation and service setup, follow [Windows deployment](windows.md).
+Java, Jena, Fuseki, and external database drivers remain separate prerequisites.
 
 ## Select configuration
 
@@ -103,14 +113,21 @@ for service environments.
 | `mtw rdf restore --backup FILE` | Restore all RDF graphs into unused storage. |
 | `mtw rdf update --year YEAR --mesh FILE --translations FILE` | Combine new English RDF with retained translations. |
 | `mtw rdf ensure` | Retain a completed matching dataset, or prepare unused storage. |
-| `mtw rdf backup-rdf [--name NAME.nq.gz]` | Dump all graphs from a stopped RDF store. |
+| `mtw rdf backup [--name NAME.nq.gz]` | Dump all graphs from a stopped RDF store. |
 | `mtw backup [--name NAME]` | Create a matching SQLite, RDF, configuration, resource, and key bundle. |
 | `mtw rdf serve [--ui]` | Serve completed RDF storage. Use the anonymous UI only on loopback. |
 | `mtw app`, `mtw worker` | Start separate existing Flask/Waitress services. |
 | `mtw app-health`, `mtw worker-health`, `mtw fuseki-health` | Check existing service endpoints. Fuseki uses `/$/ping`. |
 
-Use `--backup FILE.nt.gz` instead of `--translations` to reuse the existing
-translation splitter. Preserve its documented N-Triples and predicate limits.
+`mtw backup` includes the full dataset as `fuseki.nq.gz` and default-graph
+translation triples as `translation.nt.gz`. For MTW 1.8.0 annual updates, pass
+that translation file to `mtw rdf update --translations`. Separate execution
+of the legacy `mesh-nt2trx.py` tool is not required.
+
+For legacy N-Triples inputs, `mtw rdf update --backup FILE.nt.gz` uses the
+translation splitter. It accepts `.nt` and `.nt.gz` files and selects only
+`http://www.medvik.cz/schema/mesh/vocab/#` predicates. It rejects N-Quads.
+`mtw rdf restore --backup FILE.nq.gz` restores a full dataset without this splitter.
 Use N-Quads backups to preserve named graphs. Use native backend backup and restore
 procedures for MSSQL and PostgreSQL. Portable bundles currently require SQLite.
 Do not treat backend selection as data conversion.
@@ -194,6 +211,9 @@ procedure. The CLI refuses to invent an empty counter for an existing database.
 Do not reset administrator keys unless the upgrade procedure explicitly requires it.
 
 Stop the MTW app, worker, legacy launchers, and external writers before offline commands.
+All backup commands refuse to run while the CLI app or worker is running.
+The CLI app and worker cannot start until the backup finishes.
+Stop Fuseki before `mtw backup` or `mtw rdf backup`.
 Use local storage. Do not use network filesystems or delete persistent OS lock files.
 If `_lockdb.lock` remains after abrupt termination, confirm that no operation or writer
 is running before removing that maintenance flag. Never remove an active lock.

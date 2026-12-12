@@ -3,7 +3,7 @@ setlocal
 echo.
 echo No need to run as Admin ...
 echo.
-set python=venv\Scripts\pyinstaller.exe
+set python=venv\Scripts\python.exe
 
 echo.
 choice /C AN /M "Activate Python VENV ?  A/N"
@@ -62,6 +62,12 @@ if errorlevel 1 exit /b 1
 if not exist %targetDir%\instance\db mkdir %targetDir%\instance\db
 
 echo. > %logFile%
+
+set fileHandle=mtw
+set extras=--paths src --add-data %resDir%/pyuca/*.txt;pyuca %migrationData% %postgresData% --add-data instance/conf/mtw-dist.ini;mtw/defaults/conf --add-data instance/conf/mesh_Jena5.ttl;mtw/defaults/conf --add-data instance/conf/structure.json;mtw/defaults/conf --add-data instance/conf/mesh_tree_top_*.json;mtw/defaults/conf --add-data instance/conf/norm_chars_table.tsv.txt;mtw/defaults/conf --add-data %resDir%/pyuca;mtw/defaults/resources/pyuca
+set subdir=
+call:buildFiles
+if errorlevel 1 exit /b 1
 
 set fileHandle=mtw-server
 set extras=--add-data %resDir%/pyuca/*.txt;pyuca %migrationData% %postgresData%
@@ -127,11 +133,13 @@ goto:eof
 
 :buildFiles
 set srcFile=%codeDir%%subdir%%fileHandle%.py
+if "%fileHandle%"=="mtw" set srcFile=%codeDir%mtw\__main__.py
 echo.
 echo Building %srcFile%
 title Building %srcFile%
 
-CALL %python% %buildClean% --log-level ERROR --onefile %extras% --distpath %targetDir%\%subdir% %srcFile% >> %logFile% 2>&1
+CALL %python% -m PyInstaller %buildClean% --log-level ERROR --onefile --name %fileHandle% %extras% --distpath %targetDir%\%subdir% %srcFile% >> %logFile% 2>&1
+if errorlevel 1 exit /b 1
 
 if %testRun%==1 call:runTestHelp
 goto:eof

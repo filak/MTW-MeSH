@@ -44,7 +44,7 @@ def parser() -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]:
     )
     commands = result.add_subparsers(dest="command", required=True)
     rdf = commands.add_parser("rdf").add_subparsers(dest="operation", required=True)
-    for operation in ("serve", "ensure", "clean", "restore", "update", "backup-rdf"):
+    for operation in ("serve", "ensure", "clean", "restore", "update", "backup"):
         p = rdf.add_parser(operation)
         if operation == "serve":
             p.add_argument(
@@ -53,7 +53,7 @@ def parser() -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]:
                 help="Anonymous local development UI; publish only on loopback",
             )
             p.add_argument("--port", type=int)
-        elif operation == "backup-rdf":
+        elif operation == "backup":
             p.add_argument("--name")
         else:
             for name in ("mesh", "backup", "translations", "management-db"):
@@ -214,8 +214,9 @@ def dispatch(settings: Settings, args: argparse.Namespace) -> None:
                     rdf.serve(
                         args.ui, args.port or int(settings.value("FUSEKI_PORT", "3030"))
                     )
-                elif args.operation == "backup-rdf":
-                    rdf.backup_rdf(args.name)
+                elif args.operation == "backup":
+                    with offline(settings):
+                        rdf.backup_rdf(args.name)
                 else:
                     rdf_arguments(settings, args)
                     args.management_name = args.management_name or (

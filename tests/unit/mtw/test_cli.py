@@ -117,6 +117,31 @@ def test_prepare_preserves_files_and_excludes_private_source_defaults(tmp_path):
     assert (settings.instance_dir / "_data/backups/sets").is_dir()
 
 
+def test_prepare_uses_bundled_distribution_config(tmp_path):
+    settings, _ = settings_for(tmp_path / "instance", "instance", "prepare")
+    defaults = tmp_path / "defaults"
+    defaults.mkdir()
+    config = write_ini(defaults)
+    config.rename(config.with_name("mtw-dist.ini"))
+    settings.defaults = defaults
+    manager = InstanceManager(settings)
+    manager.prepare()
+    selected = settings.instance_dir / "conf/mtw.ini"
+    assert selected.read_bytes() == (defaults / "conf/mtw-dist.ini").read_bytes()
+    selected.write_text("# retained", encoding="utf-8")
+    manager.prepare()
+    assert selected.read_text(encoding="utf-8") == "# retained"
+
+
+def test_frozen_cli_database_uses_selected_instance(tmp_path, monkeypatch):
+    settings, _ = settings_for(tmp_path / "instance", "instance", "prepare")
+    write_ini(settings.instance_dir)
+    manager = InstanceManager(settings)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "package/mtw.exe"))
+    assert manager.database_path() == settings.instance_dir / "db/mtw.db"
+
+
 def test_runtime_overrides_preserve_source_and_clean_temporary_file(
     tmp_path, monkeypatch
 ):
@@ -405,8 +430,71 @@ def test_portable_bundle_roundtrip_preserves_config_keys_and_rows(
         assert connection.execute("SELECT id FROM retained").fetchall() == [(73,)]
 
 
+def test_rdf_backup_dispatches_named_dump(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        RdfManager, "backup_rdf", lambda self, name: calls.append(name)
+    )
+    assert (
+        cli.main(
+            [
+                "rdf",
+                "backup",
+                "--instance-dir",
+                str(tmp_path),
+                "--name",
+                "snapshot.nq.gz",
+            ]
+        )
+        == 0
+    )
+    assert calls == ["snapshot.nq.gz"]
+
+
+@pytest.mark.parametrize("component", ["app", "worker"])
+@pytest.mark.parametrize(
+    "arguments", [("backup",), ("instance", "backup-sqlite"), ("rdf", "backup")]
+)
+def test_backups_refuse_running_services(tmp_path, monkeypatch, component, arguments):
+    def unexpected_backup(*args, **kwargs):
+        pytest.fail("Backup must not start while a service is running")
+
+    monkeypatch.setattr(InstanceManager, "backup_sqlite", unexpected_backup)
+    monkeypatch.setattr(RdfManager, "backup", unexpected_backup)
+    monkeypatch.setattr(RdfManager, "backup_rdf", unexpected_backup)
+    with exclusive(tmp_path / f".{component}.lock"):
+        assert cli.main(["--instance-dir", str(tmp_path), *arguments]) == 1
+    assert not (tmp_path / "temp/_lockdb.lock").exists()
+
+
+@pytest.mark.parametrize(
+    ("arguments", "manager", "method"),
+    [
+        (("backup",), RdfManager, "backup"),
+        (("instance", "backup-sqlite"), InstanceManager, "backup_sqlite"),
+        (("rdf", "backup"), RdfManager, "backup_rdf"),
+    ],
+)
+def test_backups_hold_service_locks(tmp_path, monkeypatch, arguments, manager, method):
+    calls = []
+
+    def check_locks(*args):
+        for component in ("app", "worker"):
+            with pytest.raises(OSError):
+                with exclusive(tmp_path / f".{component}.lock"):
+                    pytest.fail("Service must not start during backup")
+        assert (tmp_path / "temp/_lockdb.lock").is_file()
+        calls.append(True)
+
+    monkeypatch.setattr(manager, method, check_locks)
+    monkeypatch.setattr(InstanceManager, "require_sqlite", lambda self: tmp_path / "mtw.db")
+    assert cli.main(["--instance-dir", str(tmp_path), *arguments]) == 0
+    assert calls == [True]
+    assert not (tmp_path / "temp/_lockdb.lock").exists()
+
+
 def test_failed_streamed_dump_removes_partial_output(tmp_path, monkeypatch):
-    settings, _ = settings_for(tmp_path, "rdf", "backup-rdf")
+    settings, _ = settings_for(tmp_path, "rdf", "backup")
     manager = RdfManager(settings)
     monkeypatch.setattr(manager, "command", lambda arguments: arguments)
     target = tmp_path / "snapshot.nq.gz"

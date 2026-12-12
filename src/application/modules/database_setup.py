@@ -185,7 +185,7 @@ def validate_database(require_utc: bool = True) -> None:
             with db.engine.connect() as connection:
                 if current_revision(connection) != latest_revision():
                     raise UTCMigrationRequired(
-                        "Database requires UTC migration or a newer schema revision. Run mtw database migrate first."
+                        "Database requires UTC migration or a newer schema revision. Run first: mtw database migrate"
                     )
     except SQLAlchemyError as error:
         raise _validation_error(error) from None

@@ -97,7 +97,7 @@ selected INI files, private settings, site-specific resources, and service/proxy
 settings. Protect the backup directory with Windows ACLs.
 
 Install the matching new management CLI as described in
-[CLI installation](cli.md#install-with-pip). With all old writers stopped, create
+[CLI installation](cli.md#use-the-windows-executable). With all old writers stopped, create
 the SQLite backup using the old installation's actual selected INI:
 
 ```text
@@ -106,7 +106,7 @@ mtw instance backup-sqlite --instance-dir C:/Programs/MTW-old/instance --config 
 
 Use an unused backup destination. Confirm the selected INI names the old database.
 The SQLite file is written to `D:\MTW\upgrade-backup\db\management.bak`.
-Do not use `mtw backup` or `mtw rdf backup-rdf` directly on unmanaged legacy RDF
+Do not use `mtw backup` or `mtw rdf backup` directly on unmanaged legacy RDF
 storage. Keep both `management.bak` and the complete RDF dump from the same
 maintenance window. A translation-only export is not a full RDF backup.
 
@@ -122,7 +122,7 @@ overwrite the old installation. Do not copy the old live database into the packa
 
 Install the native prerequisites from [RDF prerequisites](rdf.md#prerequisites).
 Use a management CLI installation from the same release as the Windows package.
-Activate its Python environment. Run the remaining management commands from
+Add the new package directory to `PATH`. Run the remaining management commands from
 `C:\Programs\MTW-new` in the same PowerShell session.
 Do not use environment overrides that select the old instance, configuration,
 database, or storage. The commands below use the new package's `instance/`
@@ -211,7 +211,7 @@ Configure new Windows services using [Windows service setup](windows.md#install-
 Use distinct service names so that the old definitions remain available.
 Set their startup directory to the new package directory. Use
 `--config conf/mtw.ini` in both packaged app and worker arguments.
-For Fuseki, use the matching Python environment's `mtw.exe` with:
+For Fuseki, use the new package's `mtw.exe` with:
 
 ```text
 rdf serve --instance-dir C:/Programs/MTW-new/instance --config C:/Programs/MTW-new/instance/conf/mtw.ini

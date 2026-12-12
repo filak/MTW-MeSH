@@ -10,7 +10,7 @@ Use the [management CLI reference](cli.md) for options and input limits.
 Record the application version, selected INI, instance directory, database backend,
 RDF directory, Java/Jena paths, service arguments, and proxy configuration.
 Use the same settings for each command in the procedure.
-The examples use the Python management CLI with `C:/MTW/instance`.
+The examples use the management CLI with `C:/MTW/instance`.
 For Windows packages, select the package instance and add the absolute path to
 `instance/conf/mtw.ini` with `--config`. See [Windows deployment](windows.md).
 
@@ -43,7 +43,7 @@ For separate SQLite and RDF backups, with the same services stopped:
 
 ```text
 mtw instance backup-sqlite --instance-dir C:/MTW/instance --backup-dir D:/MTW/backups --name before-update.bak
-mtw rdf backup-rdf --instance-dir C:/MTW/instance --data-dir D:/MTW/rdf-2026 --backup-dir D:/MTW/backups --name before-update.nq.gz
+mtw rdf backup --instance-dir C:/MTW/instance --data-dir D:/MTW/rdf-2026 --backup-dir D:/MTW/backups --name before-update.nq.gz
 ```
 
 Keep matching instance configuration, resources, private settings,

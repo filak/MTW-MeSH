@@ -28,20 +28,22 @@ Do not initialize a management database restored from backup.
 
    ```powershell
    git clone https://github.com/filak/MTW-MeSH
-   py -3.12 -m venv venv
-   .\venv\Scripts\Activate.ps1
+   py -3.12 -m venv .venv
+   .\.venv\Scripts\Activate.ps1
    python -m pip install --upgrade pip
    python -m pip install -r requirements_dev.txt --upgrade
+   python -m pip install -e .
    ```
 
    Linux:
 
    ```bash
    git clone https://github.com/filak/MTW-MeSH
-   python3.12 -m venv venv
-   source venv/bin/activate
+   python3.12 -m venv .venv
+   source .venv/bin/activate
    python -m pip install --upgrade pip
    python -m pip install -r requirements_dev.txt --upgrade
+   python -m pip install -e .
    ```
 
    For runtime dependencies only, use `requirements_mtw.txt`.
@@ -181,9 +183,10 @@ Install the development dependencies. Run from the repository root:
 
 Use `dist/` as a build output directory. The script replaces static files and
 templates there. Do not build into a live deployment. It packages the app, worker,
-database and administrator commands, and standalone tools in `dist/tools/`.
+database and administrator commands, `dist/mtw.exe`, and standalone tools in `dist/tools/`.
 It copies shared templates, required resources, and public distribution settings.
-It does not package the standard management CLI as `mtw.exe`.
+The management CLI includes public preparation defaults and database migrations.
+Run `dist\mtw.exe --help` and test `instance prepare` with an unused instance directory.
 Verify the package before following [Windows deployment](docs/windows.md).
 
 ## Deploy the application with Docker

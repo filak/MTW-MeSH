@@ -15,11 +15,16 @@ Verify the package version before deployment.
 The examples use `C:\Programs\MTW` as the package directory. Replace this path.
 Open PowerShell in that directory.
 
-The package contains `mtw-server.exe`, `mtw-worker.exe`, `init-database.exe`,
+The 1.8.0 package contains `mtw.exe`, `mtw-server.exe`, `mtw-worker.exe`, `init-database.exe`,
 `migrate-database.exe`, `set-mtw-admin.exe`, and tools under `tools/`.
-The management CLI `mtw` requires a separate Python 3.12 environment and the matching
-repository source. Install it with [the CLI instructions](cli.md#install-with-pip).
-It is not a packaged `mtw.exe` in the current Windows build.
+Use the packaged [management CLI](cli.md#use-the-windows-executable).
+It does not require a separate Python installation.
+Check it and add the package directory to `PATH` for the current PowerShell session:
+
+```powershell
+.\mtw.exe --help
+$env:PATH = "$PWD;$env:PATH"
+```
 
 For a Python installation, follow [the native RDF guide](rdf.md) and use `mtw app`
 and `mtw worker` instead of the packaged server executables.
@@ -53,8 +58,7 @@ Do not initialize an existing database or replace its keys and counter.
    | Fuseki distribution | `C:\Programs\apache-jena-fuseki-5.6.0` |
    | New RDF storage | `D:\MTW\rdf-2026` |
 
-4. Install the matching management CLI with [CLI installation](cli.md#install-with-pip).
-   Activate that Python environment before running `mtw` commands.
+4. Check the packaged management CLI with `.\mtw.exe --help`.
 5. After selecting the main INI in the next section, set `JAVA`, `JENA_HOME`,
    `FUSEKI_JAR`, and `DATA_DIR` in its `[management]` section.
    Use the [native RDF configuration example](rdf.md#prerequisites).
@@ -190,7 +194,7 @@ in both services. If the worker port changes, update `[worker] WORKER_HOST` in
 the app's selected INI. Match app port and prefix changes in the reverse proxy.
 Keep `--debug` and `--relax` disabled in production service definitions.
 
-For Fuseki, use the matching Python environment's `Scripts\mtw.exe` as the
+For Fuseki, use `C:\Programs\MTW\mtw.exe` as the
 application path. Use `rdf serve --instance-dir C:/Programs/MTW/instance --config
 C:/Programs/MTW/instance/conf/mtw.ini --data-dir D:/MTW/rdf-2026` as its
 arguments. Replace the data directory with the completed preparation directory.

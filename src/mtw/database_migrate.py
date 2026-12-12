@@ -44,6 +44,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.vacuum and not args.upgrade:
         parser.error("--vacuum requires --upgrade")
     app = Flask(__name__, instance_path=str(Path(args.instance_dir).resolve()))
+    app.config["MTW_INSTANCE_DIR"] = app.instance_path
     with app.app_context():
         try:
             conf = configparser.ConfigParser(interpolation=None)

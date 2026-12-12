@@ -102,6 +102,13 @@ class InstanceManager:
         legacy = self.INSTANCE / "conf/mtw-docker.ini"
         if legacy.is_file() and (not (self.INSTANCE / "conf/mtw.ini").exists()):
             self.copy_new(legacy, self.INSTANCE / "conf/mtw.ini")
+        distribution_config = self.DEFAULTS / "conf/mtw-dist.ini"
+        if (
+            distribution_config.is_file()
+            and not (self.DEFAULTS / "conf/mtw.ini").is_file()
+            and not (self.INSTANCE / "conf/mtw.ini").exists()
+        ):
+            self.copy_new(distribution_config, self.INSTANCE / "conf/mtw.ini")
         patterns = (
             "conf/mtw.ini",
             "conf/mesh_Jena5.ttl",
@@ -428,7 +435,9 @@ class InstanceManager:
         from shared.database_config import database_settings
 
         config = self.settings.config if config is None else config
-        with Flask(__name__, instance_path=str(self.INSTANCE)).app_context():
+        app = Flask(__name__, instance_path=str(self.INSTANCE))
+        app.config["MTW_INSTANCE_DIR"] = app.instance_path
+        with app.app_context():
             values = database_settings(config)
         return Path(values["DATABASE"]) if values["DATABASE_TYPE"] == "sqlite" else None
 
@@ -449,6 +458,7 @@ class InstanceManager:
         from shared.database_config import database_settings, load_private_settings
 
         app = Flask(__name__, instance_path=str(self.INSTANCE))
+        app.config["MTW_INSTANCE_DIR"] = app.instance_path
         with app.app_context():
             app.config.update(database_settings(config))
             app.config.update(load_private_settings())

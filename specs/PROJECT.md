@@ -479,8 +479,12 @@ Startup rejects incomplete RDF, mismatched metadata, and a missing initialized
 SQLite file. Normal startup does not reload RDF.
 Record the prepared input checksum and year in `/data/ready.json`.
 
-The `--backup` translation input uses `src/tools/mesh-nt2trx.py` to extract
+The legacy `rdf update --backup` translation input uses `mtw.splitter` to extract
 `http://www.medvik.cz/schema/mesh/vocab/#` predicates from N-Triples.
+Reject N-Quads in the legacy splitter before creating output.
+For MTW 1.8.0 annual updates, use the default-graph `translation.nt.gz`
+created by `mtw backup`; no standalone splitter invocation is required.
+Keep `src/tools/mesh-nt2trx.py` as a compatibility entrypoint to this splitter.
 Reject inputs without translation triples. Accept reviewed translation exports
 and standalone splitter output through `--translations`.
 The `/data/missing-source.tsv` report lists translation references without
@@ -512,6 +516,16 @@ management implementation. Map the legacy `web` script operation to `app`.
 ### Windows packaging
 
 Write application executables to `dist/` and standalone tools to `dist/tools/`.
+Build `dist/mtw.exe` from `src/mtw/__main__.py`. Include the database migrations,
+PostgreSQL runtime modules, and public preparation defaults under `mtw/defaults`.
+Bundle `mtw-dist.ini` instead of the local `mtw.ini`. During instance preparation,
+use this distribution configuration only when no packaged `mtw.ini` exists.
+Preserve an existing target configuration. Bundle only the public configuration
+files listed by the build and the `resources/pyuca` data. Exclude credentials,
+databases, and runtime counters.
+CLI application contexts set `MTW_INSTANCE_DIR` in the Flask configuration so
+shared path resolution honors the selected instance in frozen executables.
+Retain executable-relative paths for legacy contexts without this setting.
 Copy resources, templates, and static files. Copy these configuration resources
 to `dist/instance/conf/`:
 

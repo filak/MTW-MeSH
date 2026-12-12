@@ -192,7 +192,7 @@ def main() -> None:
                 "run", "--rm", "app-tools", "backup-sqlite", "--name", "snapshot.bak"
             )
             compose(
-                "run", "--rm", "rdf-tools", "backup-rdf", "--name", "snapshot.nq.gz"
+                "run", "--rm", "mtw", "rdf", "backup", "--name", "snapshot.nq.gz"
             )
             assert (root / "backups/db/snapshot.bak").is_file()
             assert (root / "backups/rdf/snapshot.nq.gz").is_file()
@@ -208,8 +208,9 @@ def main() -> None:
             compose(
                 "run",
                 "--rm",
-                "rdf-tools",
-                "backup-rdf",
+                "mtw",
+                "rdf",
+                "backup",
                 "--name",
                 "snapshot.nq.gz",
                 success=False,

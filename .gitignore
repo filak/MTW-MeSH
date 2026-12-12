@@ -21,6 +21,7 @@ instance/conf/cred/*
 !instance/conf/cred/*.example.ini
 instance/_data/
 instance/models/
+instance/.*.lock
 logs/
 instance/rocksdb/
 instance/sessions/

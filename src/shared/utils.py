@@ -14,7 +14,9 @@ from flask import current_app as app
 
 
 def get_instance_dir(app, file_path):
-    if getattr(sys, "frozen", False):
+    if app.config.get("MTW_INSTANCE_DIR"):
+        datadir = os.path.normpath(app.config["MTW_INSTANCE_DIR"])
+    elif getattr(sys, "frozen", False):
         datadir = os.path.normpath(
             os.path.join(os.path.dirname(sys.executable), "instance")
         )

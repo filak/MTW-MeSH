@@ -59,6 +59,8 @@ def create_app(
         static_url_path=static_url_path,
     )
 
+    if instance_path is not None:
+        app.config["MTW_INSTANCE_DIR"] = instance_path
     register_shared_templates(app)
     app.jinja_env.trim_blocks = True
     app.jinja_env.lstrip_blocks = True

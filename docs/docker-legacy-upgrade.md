@@ -8,7 +8,7 @@ before allowing editorial changes.
 This checklist defines the required upgrade workflow from
 [MTW-MeSH-Docker](https://github.com/Inserm-IST/MTW-MeSH-Docker)
 to the new complete Docker installation.
-It uses a SQLite backup and a full Fuseki dataset backup in `*.nt.gz` format.
+It uses a SQLite backup and a full Fuseki dataset backup in `*.nq.gz` format.
 Set new administrator credentials and application keys in the new installation.
 
 ## Prerequisite
@@ -20,7 +20,7 @@ counter recovery before upgrading. This checklist does not cover that case.
 
 1. [ ] Stop changes in the old MTW 1.7.7 installation.
     Create backup of SQLite database and backup the complete mesh dataset.
-    Use the Fuseki dataset backup in `*.nt.gz` format.
+    Use the Fuseki dataset backup in `*.nq.gz` format.
 2. [ ] Stop the old Docker stack after the backups completion.
 3. [ ] Obtain the new MTW 1.8.0 Docker image and its matching Compose configuration.
     Use the new installation directory and new storage volumes.
@@ -28,7 +28,7 @@ counter recovery before upgrading. This checklist does not cover that case.
     Follow [Complete installation](docker.md#complete-installation) for preparation only.
     Keep the application stopped.
 5. [ ] Put the SQLite backup in `instance/_data/imports/db/`.
-    Put the full Fuseki `*.nt.gz` backup in `instance/_data/imports/rdf/`.
+    Put the full Fuseki `*.nq.gz` backup in `instance/_data/imports/rdf/`.
     These paths use the default `MTW_INSTANCE_DIR` and `MTW_INPUT_DIR` settings.
 6. [ ] Configure the new `instance/conf/mtw.ini` to match the imported data.
     Preserve the target year, year history, target language, namespaces, and workflow settings.
@@ -52,13 +52,13 @@ counter recovery before upgrading. This checklist does not cover that case.
     docker compose -f compose.install.yaml run --rm --no-deps mtw instance restore-sqlite --database /input/db/mtw.bak
     ```
 
-8. [ ] Import the full Fuseki `*.nt.gz` dataset into the new RDF volume.
+8. [ ] Import the full Fuseki `*.nq.gz` dataset into the new RDF volume.
     Run this command from the new Compose directory with services stopped.
     Use an empty RDF volume.
-    Replace `mesh-backup.nt.gz` with the imported backup filename.
+    Replace `mesh-backup.nq.gz` with the imported backup filename.
 
     ```text
-    docker compose -f compose.install.yaml run --rm --no-deps mtw rdf restore --backup /input/rdf/mesh-backup.nt.gz
+    docker compose -f compose.install.yaml run --rm --no-deps mtw rdf restore --backup /input/rdf/mesh-backup.nq.gz
     ```
 
 9. [ ] Create new administrator credentials.
@@ -75,7 +75,7 @@ counter recovery before upgrading. This checklist does not cover that case.
 
     ```text
     docker compose -f compose.install.yaml run --rm --no-deps mtw database migrate
-    docker compose -f compose.install.yaml run --rm --no-deps mtw database migrate --upgrade
+    docker compose -f compose.install.yaml run --rm --no-deps mtw database migrate --upgrade --vacuum
     ```
     Keep the MTW app and worker stopped until migration succeeds.
 11. [ ] Start Fuseki, the worker, and the MTW app.

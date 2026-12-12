@@ -1,7 +1,7 @@
 # MTW-MeSH
 Medical Subject Headings Translation Workflow
 
-MTW-MeSH application supports translation of English MeSH into configured target languages.
+The MTW-MeSH Flask application supports translation of English MeSH into configured target language.
 
 Please see the [Wiki](https://github.com/filak/MTW-MeSH/wiki) for all the details of this project.
 

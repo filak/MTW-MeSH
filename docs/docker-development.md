@@ -5,7 +5,7 @@ See [Docker verification](docker.md#verify-docker-changes) for checks after Dock
 
 This mode runs only Fuseki in Docker. Run the MTW app and worker on the host with SQLite,
 MSSQL, or PostgreSQL. Follow [Development](../README.md#development) for prerequisites
-and a new dataset. Run commands from `flask-app/`.
+and a new dataset.
 
 Create `.env` from `.env.example` only if absent. Keep it for preparation and serving.
 Set `MTW_DATA_VOLUME` for RDF, `MTW_MANAGEMENT_DIR` for host SQLite (default `instance/db/`),

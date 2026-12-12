@@ -19,14 +19,14 @@ Set the selected revision before running these commands:
 
 ```powershell
 $env:MTW_VERSION = "1.8.0"
-Invoke-WebRequest "https://raw.githubusercontent.com/filak/MTW-MeSH/$env:MTW_VERSION/flask-app/compose.install.yaml" -OutFile compose.install.yaml
+Invoke-WebRequest "https://raw.githubusercontent.com/filak/MTW-MeSH/$env:MTW_VERSION/compose.install.yaml" -OutFile compose.install.yaml
 ```
 
 On Linux:
 
 ```bash
 export MTW_VERSION=1.8.0
-curl -fL "https://raw.githubusercontent.com/filak/MTW-MeSH/${MTW_VERSION}/flask-app/compose.install.yaml" -o compose.install.yaml
+curl -fL "https://raw.githubusercontent.com/filak/MTW-MeSH/${MTW_VERSION}/compose.install.yaml" -o compose.install.yaml
 ```
 
 Run all commands from the Compose directory. The optional `.env` uses the shared

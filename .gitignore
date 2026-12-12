@@ -1,3 +1,6 @@
+# Local complete Docker installation data
+/mtw-data/
+
 # Environment files and secrets
 .env.*
 !.env.example
@@ -21,6 +24,8 @@ instance/models/
 logs/
 instance/rocksdb/
 instance/sessions/
+instance/.docker-*
+instance/.setup.lock
 uploads/
 tmp/
 temp/

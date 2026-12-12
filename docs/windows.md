@@ -1,6 +1,6 @@
 ## Build and deploy on Windows
 
-Install the development dependencies. Run the build from `flask-app/`:
+Install the development dependencies. Run the build:
 
 ```powershell
 .\!!build__dist_pyinstaller.bat

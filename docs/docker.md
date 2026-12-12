@@ -4,11 +4,13 @@ Use Docker Desktop with Linux containers on Windows, or Docker Engine with Compo
 The complete installation needs no host Python, Java, or Jena.
 It runs the MTW app, worker, and Fuseki separately with local HTTP access.
 For production, use a trusted HTTPS proxy and secure cookies.
+Follow [HTTPS reverse proxy](reverse-proxy.md) for production settings and checks.
+For dataset choices, see [Loading MeSH datasets](https://github.com/filak/MTW-MeSH/wiki/Loading-MeSH-datasets).
 See [Management CLI](cli.md) for command options and remote Docker operations.
 See [Docker Compose](https://docs.docker.com/compose/) for Docker usage.
 For Fuseki with the MTW app and worker on the host, see [Host development](docker-development.md).
 For the old MTW 1.7.7 Docker setup, see the
-[MTW 1.8.0 upgrade checklist](docker-legacy-upgrade.md).
+[Legacy Docker upgrade checklist](docker-legacy-upgrade.md).
 
 ## Complete installation
 
@@ -35,7 +37,7 @@ Run all commands from the Compose directory. The optional `.env` uses the shared
 [`.env.example`](../.env.example). Keep an existing `.env`.
 Use it for Docker paths, ports, volumes, runtime IDs, and build source only.
 Save an overridden `MTW_VERSION` in `.env` for subsequent commands.
-An absent or empty value uses `1.8.0`.
+An absent or empty value uses this default.
 Do not use a moving branch.
 Remove an existing `MTW_SOURCE_CONTEXT` override to use the selected revision.
 After changing the version, run the build command before starting containers.
@@ -174,6 +176,10 @@ docker compose -f compose.install.yaml run --rm --no-deps mtw database migrate -
 ```
 
 ### Update annual RDF
+
+Complete the [annual editorial preparation](https://github.com/filak/MTW-MeSH/wiki/MeSH-Annual-Updates)
+before the maintenance window. Use [post-operation validation](operations.md#validate-before-enabling-writes)
+before enabling writes after the update.
 
 Stop writers and take a full backup. Keep the stack stopped.
 Select a fresh `MTW_DATA_VOLUME`. Keep the current SQLite volume and instance.

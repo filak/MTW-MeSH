@@ -118,11 +118,6 @@ set extras=
 set subdir=tools\
 call:buildFiles
 
-set fileHandle=secrets-gen
-set extras=
-set subdir=tools\
-call:buildFiles
-
 echo.
 echo Finished !!!
 echo.

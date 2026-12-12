@@ -12,7 +12,7 @@ Use this top-down authority structure:
 2. `specs/PROJECT.md` is the source of truth for development and operations.
 3. `README.md` provides developer-facing instructions for installing, testing,
    building the project.
-4. `docs/*.md` provides specific user-facing specific instructions for Docker, Windows
+4. `docs/*.md` provides user-facing installation and operational instructions.
 
 When writing the installation documentation - do not describe what a command does internally.
 Public info shall go into the cli.md reference and the internals into the PROJECT.md
@@ -21,6 +21,43 @@ Do not reference PROJECT.md from the user-facing docs.
 A specialized specification can add detail within its ownership boundary. It
 must not override a higher-level document or a sibling specification. Report a
 conflict before making a material change.
+
+## Repository documentation and wiki boundaries
+
+- The wiki https://github.com/filak/MTW-MeSH/wiki/ owns project concepts, the public RDF translation model, data sources,
+  dataset selection, translation and approval workflows, the annual MeSH lifecycle,
+  and publication workflows such as SKOS. Explain purposes, inputs, outputs,
+  decisions, and editorial validation checkpoints there.
+- Repository documentation owns version-specific installation, configuration,
+  service management, reverse proxy setup, upgrades, backup, restore,
+  troubleshooting, and executable operational procedures.
+- `README.md` owns developer setup and checks. It also provides clear entry links
+  to the operational documentation and the conceptual wiki.
+- `docs/cli.md` owns the management CLI reference, including options, configuration
+  resolution, supported inputs, limitations, and exit codes. Task guides in
+  `docs/` own complete operational procedures.
+- `src/tools/README.md` owns the standalone tool reference, including purposes,
+  inputs, outputs, arguments, examples, and limitations. `docs/sparql/README.md`
+  explains the example queries and their relationship to production templates.
+- `specs/PROJECT.md` owns internal architecture and implementation constraints.
+  Do not make it a prerequisite for wiki readers or operators.
+
+Wiki workflows may use tools from this codebase. Explain why and when to use a
+tool in the wiki, and link to its maintained repository reference for syntax and
+execution. Keep annual-update concepts and editorial review in the wiki; keep
+environment-specific update commands and recovery procedures in repository docs.
+Link to external repositories for procedures owned by those projects.
+
+Give each procedure or reference one authoritative home. Cross-link instead of
+duplicating instructions. A short command example in the wiki is acceptable when
+it explains a workflow, but it must link to the maintained reference.
+
+When replacing an operational wiki page, preserve its URL as a short pointer to
+the relevant repository guide. Complete and review the destination for 1.8.0
+before replacing the wiki instructions. Review legacy commands before transferring
+them; do not copy old paths, ports, initialization, or storage deletion steps
+without checking the current implementation. Identify the applicable version in
+operational links and use a matching branch or tag when version-specific.
 
 ## General rules
 

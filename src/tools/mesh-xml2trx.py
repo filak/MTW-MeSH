@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# OBSOLETE - the MeSH XML containing the translation data is no longer being published.
 import os
 import argparse
 import datetime

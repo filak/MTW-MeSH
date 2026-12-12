@@ -1,5 +1,9 @@
 # MTW management CLI reference
 
+For complete tasks, use [Windows deployment](windows.md),
+[native RDF tasks](rdf.md), [maintenance and recovery](operations.md), or
+[Docker operations](docker.md).
+
 Use the same `mtw` command on Windows, Linux, and inside containers.
 Use Python 3.12. Install Java 21 and matching Jena/Fuseki 5.6.0 for native RDF commands.
 Database and instance commands do not require Java. Install the database driver required
@@ -61,6 +65,26 @@ Environment/INI names are `MTW_APP_BIND`/`APP_BIND`, `MTW_WORKER_BIND`/`WORKER_B
 `MTW_APP_PORT`/`APP_PORT`, `MTW_WORKER_PORT`/`WORKER_PORT`, and `MTW_APP_PREFIX`/`APP_PREFIX`.
 `MTW_WEB_PREFIX` is a compatibility fallback. Fuseki uses `MTW_FUSEKI_PORT`/`FUSEKI_PORT`.
 
+Default ports are `5900` for the app, `5903` for the worker, and `3030` for Fuseki.
+The app's default prefix is `/mtw/`. App and worker commands accept `--threads`
+(default `4`), `--debug`, and `--relax`. App also accepts `--fqdn`.
+Use `--relax` only for local HTTP app evaluation; it bypasses worker authentication
+when supplied to the worker. Keep the worker's `--relax` option disabled.
+For production, set `[worker] API_STATUS = private` explicitly in both selected
+main INI files. The loader falls back to `public` when the setting is absent.
+Use [the proxy guide](reverse-proxy.md) for app HTTPS settings.
+
+Public environment overrides also include `MTW_CSRF_COOKIE_SECURE`,
+`MTW_DEV_DISABLE_CSRF`, `MTW_SESSIONS` (JSON), `MTW_WORKER_HOST_URL`,
+`MTW_API_STATUS`, `MTW_SPARQL_HOST`, and `MTW_SPARQL_DATASET`.
+The native Fuseki serve command accepts a port but no bind-address option.
+Restrict its network access with host or container networking rules.
+For native Java options, set the standard `JDK_JAVA_OPTIONS` environment variable
+before starting the command. Keep `[management] JAVA` as the executable path,
+without option arguments. See [native Java memory](rdf.md#native-java-memory)
+for the heap setting and [Windows services](windows.md#install-windows-services)
+for service environments.
+
 ## Commands
 
 | Command | Purpose |
@@ -92,9 +116,14 @@ procedures for MSSQL and PostgreSQL. Portable bundles currently require SQLite.
 Do not treat backend selection as data conversion.
 
 For explicit instance restore, use `--database FILE --config FILE --admin FILE --counter FILE`.
-`--config` selects the source INI for this operation. The restored INI is written to
-the destination instance. `--password-file FILE` can supply a private administrator
-password without placing it in the command line.
+This operation uses the selected `--config` path as both the source and output INI.
+First copy the source INI to `NEW-INSTANCE/conf/restore.ini` and select that copy.
+Do not pass the original backup INI. Do not precreate `conf/mtw.ini` in the fresh
+destination: restore refuses an instance that already contains that file.
+Keep selecting `restore.ini` in subsequent commands. For bundle restore, omit
+`--config` to restore the bundled main INI into the new instance's `conf/mtw.ini`.
+`--password-file FILE` can supply a private administrator password for `set-admin`
+without placing it in the command line.
 
 ## Native workflow
 
@@ -152,7 +181,8 @@ Move applicable private settings from the legacy configuration into the new file
 Restore into unused destinations. Do not initialize a replacement database.
 Set the historical `TIMEZONE`, validate with `mtw database migrate`, then apply
 `mtw database migrate --upgrade`. Run `mtw instance init` only after migration
-to validate the restored installation. See [legacy upgrade](docker-legacy-upgrade.md).
+to validate the restored installation. Use [the native Windows upgrade guide](windows-legacy-upgrade.md)
+or [the legacy Docker upgrade guide](docker-legacy-upgrade.md) for the applicable deployment.
 
 Follow [UTC database migration](database.md#utc-database-migration) for historical data.
 For server databases, verify a backend-native backup before upgrading.

@@ -1,5 +1,9 @@
 # Fuseki for host development
 
+For dataset selection and annual editorial checks, use
+[Loading MeSH datasets](https://github.com/filak/MTW-MeSH/wiki/Loading-MeSH-datasets)
+and [MeSH Annual Updates](https://github.com/filak/MTW-MeSH/wiki/MeSH-Annual-Updates).
+
 See [storage and preparation rules](docker.md#storage-and-preparation-rules) for shared settings and safety requirements.
 See [Docker verification](docker.md#verify-docker-changes) for checks after Docker changes.
 

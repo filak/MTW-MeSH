@@ -17,7 +17,7 @@ Codacy status
 
 Use Python 3.12, Git, and Docker Compose v2. Start Docker first.
 Use Docker Desktop with Linux containers on Windows, or Docker Engine on Linux.
-This setup creates English-only RDF in Docker and runs MTW app and MTW worker on the host.
+This setup imports the English-only MeSH RDF dataset into Docker Fuseki and runs MTW app and MTW worker on the host.
 For a complete container installation, use [Complete Docker installation](docs/docker.md#complete-installation).
 For existing data, use the [Docker restore or update procedures](docs/docker-development.md).
 Do not initialize a management database restored from backup.
@@ -171,10 +171,36 @@ Do not run djLint on `.sparql` files. After changing a SPARQL template, run:
 python -m pytest tests/unit/shared/test_sparql_inputs.py tests/unit/worker/test_layout.py -q
 ```
 
+## Build Windows packages
+
+Install the development dependencies. Run from the repository root:
+
+```powershell
+.\!!build__dist_pyinstaller.bat
+```
+
+Use `dist/` as a build output directory. The script replaces static files and
+templates there. Do not build into a live deployment. It packages the app, worker,
+database and administrator commands, and standalone tools in `dist/tools/`.
+It copies shared templates, required resources, and public distribution settings.
+It does not package the standard management CLI as `mtw.exe`.
+Verify the package before following [Windows deployment](docs/windows.md).
+
 ## Deploy the application with Docker
 
-Follow [Installation with Docker](https://github.com/filak/MTW-MeSH/wiki/Installation-with-Docker)
+Follow [Docker installation and operations](docs/docker.md).
 
 ## Windows deployment
 
-Follow [Build and deploy on Windows](docs/windows.md)
+Follow [Install and run MTW on Windows](docs/windows.md).
+
+## Operator guides and workflows
+
+- [Legacy Windows upgrade and annual update handoff](docs/windows-legacy-upgrade.md)
+- [Legacy Docker upgrade](docs/docker-legacy-upgrade.md)
+- [Project concepts and editorial workflows](https://github.com/filak/MTW-MeSH/wiki)
+- [Native RDF preparation, restore, and annual update](docs/rdf.md)
+- [Maintenance, backup, upgrades, and recovery](docs/operations.md)
+- [HTTPS reverse proxy](docs/reverse-proxy.md)
+- [Standalone RDF tools](src/tools/README.md)
+- [SPARQL examples](docs/sparql/README.md)

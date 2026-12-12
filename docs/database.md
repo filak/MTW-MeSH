@@ -1,5 +1,9 @@
 # Database configuration
 
+For matching instance and RDF snapshots, use
+[maintenance and recovery](operations.md). For container commands, use
+[Docker operations](docker.md#back-up-and-restore-the-complete-installation).
+
 SQLite is the default backend. The default file is `instance/db/mtw.db`.
 Set `[appconf] SQLITE_DB` to select another filename.
 

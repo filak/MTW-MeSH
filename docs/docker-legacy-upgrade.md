@@ -1,5 +1,10 @@
 # Upgrade the old Docker installation from MTW 1.7.* to MTW 1.8.*
 
+Use matching application and Compose revisions.
+For a native Windows installation, use [the legacy Windows upgrade guide](windows-legacy-upgrade.md).
+After startup, complete [post-operation validation](operations.md#validate-before-enabling-writes)
+before allowing editorial changes.
+
 This checklist defines the required upgrade workflow from
 [MTW-MeSH-Docker](https://github.com/Inserm-IST/MTW-MeSH-Docker)
 to the new complete Docker installation.

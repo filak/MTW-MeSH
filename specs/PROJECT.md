@@ -8,14 +8,14 @@ Use [README.md](../README.md) for installation, migration, testing, and deployme
 
 MTW-MeSH supports translation of English MeSH into these configurable target languages:
 
-- Czech (`cze` → `cs`)
-- French (`fre` → `fr`)
-- German (`ger` → `de`)
-- Italian (`ita` → `it`)
-- Norwegian (`nor` → `no`)
-- Portuguese (`por` → `pt`)
-- Croatian (`scr` → `hr`)
-- Spanish (`spa` → `es`)
+- Czech (`cze` â†’ `cs`)
+- French (`fre` â†’ `fr`)
+- German (`ger` â†’ `de`)
+- Italian (`ita` â†’ `it`)
+- Norwegian (`nor` â†’ `no`)
+- Portuguese (`por` â†’ `pt`)
+- Croatian (`scr` â†’ `hr`)
+- Spanish (`spa` â†’ `es`)
 
 Set `TARGET_LANG` to the two-letter target language code for each configuration.
 Use `src/shared/templates/target_language.html` to map this code to the English
@@ -64,8 +64,8 @@ Allow anonymous UI access only in this local development mode.
 ### Complete installation
 
 Use `compose.install.yaml` for the complete local Docker installation.
-Build application and Fuseki images from the same configured remote Git context.
-Use `MTW_VERSION` to select a published tag or full commit for both images.
+Build one image for application, worker, Fuseki, and `mtw` management services from the configured remote Git context.
+Use `MTW_VERSION` to select a published tag or full commit for the image.
 Default to `1.8.0` when this value is absent or empty.
 Include this version in image tags. Do not default to a moving branch.
 Allow a local context to test unpublished Docker changes.
@@ -83,10 +83,12 @@ Require an explicit `prepare` step before a new complete installation.
 Copy missing repository defaults from the application image into the host instance.
 Preserve existing files. Always use `instance/conf/mtw.ini` in the complete installation.
 Read RDF preparation year and source namespace from this INI.
-Use its optional `[docker] MESH_FILE`, `MESH_URL`, and `MESH_SHA256` values for RDF inputs.
+Use its optional `[rdf] MESH_FILE`, `MESH_URL`, and `MESH_SHA256` values for RDF inputs.
+Accept `[docker]` aliases for existing installations. Reject conflicting values.
 Validate configuration before loading RDF. Reject mismatched prepared RDF metadata.
-Apply Docker networking, file paths, SQLite selection, and local HTTP security
-settings to a temporary container configuration at each startup.
+Supply Docker networking, file paths, SQLite selection, and local HTTP security
+settings explicitly through Compose environment values. Resolve these values into a
+private temporary configuration at each startup.
 Keep CSRF protection enabled. Do not rewrite the selected host INI during startup.
 Mount the private configuration file.
 Keep the default Fuseki server without the administration UI.
@@ -244,7 +246,7 @@ the migration commits, outside a transaction. Allow this operation on databases
 already at the UTC revision. Reject `--vacuum` without `--upgrade` and for other
 backends. If compaction fails, report that the migration remains committed.
 Preserve all other row values, including password hashes and audit snapshots.
-Record the UTC revision in `alembic_version`. Reject unmigrated databases at normal
+Record the current Alembic revision in `alembic_version`. Reject unmigrated databases at normal
 startup. Never stamp an existing local-time database as UTC without conversion.
 Do not automatically downgrade UTC timestamps. Restore the backup for rollback.
 Test the migration on a restored copy before production use.
@@ -423,3 +425,100 @@ namespace IRIs. Use these Jinja compilation and SPARQL parser tests:
 ```powershell
 python -m pytest tests/unit/shared/test_sparql_inputs.py tests/unit/worker/test_layout.py -q
 ```
+
+## Management CLI
+
+Install the repository with pip. Register `mtw` through `[project.scripts]`.
+Use Python 3.12 and setuptools packaging. Keep runtime dependencies in
+`requirements_mtw.txt`. Do not add a separate dependency manager.
+Use `app` for the Flask GUI and `worker` for its separate processing service.
+Keep existing source entry scripts as compatibility entrypoints.
+
+Use the same management services on native Windows, Linux, and in Docker.
+Keep Docker build, lifecycle, remote contexts, and transport outside `mtw`.
+Use one versioned Docker image and separate `fuseki` and `mtw` services.
+Use Fuseki `/$/ping` for readiness. Do not add a replacement health protocol.
+
+Resolve CLI settings in this order: explicit arguments, environment, selected INI,
+then defaults. Keep credentials in the existing private INI. Do not read `.env`
+in native commands. Use explicit instance paths outside the source checkout.
+Package only approved public defaults. Do not package credentials or runtime files.
+
+Run `mtw database migrate` for validation. Require `--upgrade` to apply revisions.
+Discover the supported Alembic head instead of hardcoding the UTC revision.
+Never migrate during startup, instance preparation, or RDF preparation.
+Preserve the historical UTC preflight, SQLite backup, and explicit compaction rules.
+Future revisions must include their own validation and backend constraints.
+
+Use operating-system file locks for local storage on Windows and POSIX systems.
+Hold RDF locks through loading, indexing, dumps, and the complete server lifetime.
+Acquire RDF locks before instance locks when both are needed.
+Stop all writers before offline maintenance. CLI app and worker processes hold
+instance lifetime locks. Maintenance also exposes the existing `_lockdb.lock` flag.
+Do not treat that flag as a replacement for stopping legacy or external writers.
+Retain incomplete destinations and previous storage for operator recovery.
+
+See [Management CLI](../docs/cli.md) for the command and configuration contract.
+
+## Installation implementation details
+
+Keep installation guides focused on prerequisites, commands, settings, and
+operator checks. Link to public documentation for general tool usage.
+Keep command internals in this specification.
+
+### Docker preparation and reports
+
+Use Python 3.12, Java 21, and matching Jena/Fuseki 5.6.0 in the Docker image.
+Verify Jena archives against published SHA512 checksums during the build.
+For unpublished source builds, allow `MTW_VERSION=local` with
+`MTW_SOURCE_CONTEXT=.`. An explicit source context overrides the remote revision.
+
+Instance preparation copies missing defaults and assigns runtime ownership.
+It does not initialize databases or create credentials.
+Startup rejects incomplete RDF, mismatched metadata, and a missing initialized
+SQLite file. Normal startup does not reload RDF.
+Record the prepared input checksum and year in `/data/ready.json`.
+
+The `--backup` translation input uses `src/tools/mesh-nt2trx.py` to extract
+`http://www.medvik.cz/schema/mesh/vocab/#` predicates from N-Triples.
+Reject inputs without translation triples. Accept reviewed translation exports
+and standalone splitter output through `--translations`.
+The `/data/missing-source.tsv` report lists translation references without
+English statements in the default graph. Do not delete these references.
+The explicit `update-year` operation updates the host INI and retains year history.
+
+Docker smoke tests use synthetic data and disposable storage. Cover preparation,
+search, persistence, locking, and SQLite preservation. The complete installation
+test also covers credentials, restart, backup, restore, and annual updates.
+Its default app prefix is `smoke/mesh`.
+
+### CLI configuration and lifecycle
+
+Create a private temporary INI when command overrides require it. Remove it after
+completion. Preserve the selected INI except during explicit restore or `update-year`.
+Compose supplies `MTW_WORKER_HOST_URL`, `MTW_SPARQL_HOST`, `MTW_SPARQL_DATASET`,
+`MTW_DATABASE_TYPE`, `MTW_SQLITE_DB`, `MTW_API_STATUS`, `MTW_CSRF_COOKIE_SECURE`,
+`MTW_DEV_DISABLE_CSRF`, and `MTW_SESSIONS` as explicit INI overrides.
+Also support these settings for native execution.
+
+Generate RDF assembler storage paths for the selected data directory. Invoke Java
+directly without Windows batch scripts or a shell. During normal termination,
+forward termination to Java and wait for shutdown before releasing the store lock.
+Remove partial output after interrupted streamed dumps.
+
+Keep `docker/manage.py` and `docker/install.py` as dispatch adapters without
+management implementation. Map the legacy `web` script operation to `app`.
+
+### Windows packaging
+
+Write application executables to `dist/` and standalone tools to `dist/tools/`.
+Copy resources, templates, and static files. Copy these configuration resources
+to `dist/instance/conf/`:
+
+- `instance/conf/norm_chars_table.tsv.txt`
+- `instance/conf/mtw-dist.ini`
+- All `instance/conf/mesh_tree_top_*.json` files
+
+Require at least one `mesh_tree_top_*.json` source file. Stop the build if a required
+source file is missing or a copy fails. Exclude local databases, other INI files,
+and secrets.

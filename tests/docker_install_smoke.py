@@ -55,8 +55,8 @@ def main() -> None:
             MTW_INSTANCE_DIR=(root / "instance").as_posix(),
             MTW_INPUT_DIR=(root / "input").as_posix(),
             MTW_BACKUP_DIR=(root / "backups").as_posix(),
-            MTW_WEB_PORT="0",
-            MTW_WEB_PREFIX=args.prefix,
+            MTW_APP_PORT="0",
+            MTW_APP_PREFIX=args.prefix,
             MTW_FUSEKI_PORT="0",
             MTW_DATA_VOLUME=volumes[0],
             MTW_SQLITE_VOLUME=volumes[1],
@@ -73,6 +73,24 @@ def main() -> None:
         ]
 
         def compose(*args: str, success: bool = True) -> str:
+            args = list(args)
+            if "run" in args:
+                for legacy, prefix in (
+                    ("app-tools", ["instance"]),
+                    ("rdf-tools", ["rdf"]),
+                    ("app-prepare", []),
+                ):
+                    if legacy in args:
+                        index = args.index(legacy)
+                        if legacy != "app-prepare":
+                            operation = (
+                                args[index + 1] if len(args) > index + 1 else "--help"
+                            )
+                            args[index : index + 1] = [
+                                "mtw",
+                                *([] if operation == "backup" else prefix),
+                            ]
+                        break
             result = subprocess.run(
                 [*base, *args],
                 cwd=ROOT,
@@ -124,7 +142,7 @@ def main() -> None:
             ini = configparser.ConfigParser(interpolation=None)
             ini.read(ini_path, encoding="utf-8-sig")
             ini["appconf"]["TARGET_YEAR"] = "2026"
-            ini["docker"] = {"MESH_FILE": "/input/rdf/mesh.nt"}
+            ini["rdf"] = {"MESH_FILE": "/input/rdf/mesh.nt"}
             with ini_path.open("w", encoding="utf-8") as stream:
                 ini.write(stream)
             source_ini = ini_path.read_bytes()
@@ -133,7 +151,7 @@ def main() -> None:
             compose(
                 "exec",
                 "-T",
-                "web",
+                "app",
                 "python",
                 "-c",
                 "import configparser, urllib.request, urllib.error; from itsdangerous import URLSafeTimedSerializer; c=configparser.ConfigParser(interpolation=None); c.read('/app/instance/conf/mtw-admin.tmp'); token=URLSafeTimedSerializer(c['worker']['API_KEY'], salt='mtw_api_worker').dumps('localhost'); assert urllib.request.urlopen('http://worker:5903/test?token='+token, timeout=5).status == 200\ntry:\n urllib.request.urlopen('http://worker:5903/test', timeout=5)\n raise AssertionError('Worker accepted missing token')\nexcept urllib.error.HTTPError as error:\n assert error.code == 403",
@@ -142,7 +160,7 @@ def main() -> None:
             compose(
                 "exec",
                 "-T",
-                "web",
+                "app",
                 "python",
                 "-c",
                 "from pathlib import Path; import sys; import requests; s=requests.Session(); url='http://127.0.0.1:5900'+sys.argv[1]+'/login/'; assert s.get(url, timeout=5).status_code == 200; token=next(c.value for c in s.cookies if 'csrf' in c.name); response=s.post(url, data={'username':'admin','password':Path('/app/instance/conf/cred/docker-initial-admin-password.txt').read_text().strip(),'isadmin':'yes'}, headers={'X-CSRFToken':token,'Referer':url}, allow_redirects=False, timeout=5); assert response.status_code == 302, response.status_code",
@@ -169,7 +187,7 @@ def main() -> None:
             )
             up()  # Completed init services must be safe while the existing stack is running.
             assert (root / "instance/conf/mtw-admin.tmp").read_bytes() == admin
-            compose("stop", "web", "worker", "fuseki")
+            compose("stop", "app", "worker", "fuseki")
             compose(
                 "run", "--rm", "app-tools", "backup-sqlite", "--name", "snapshot.bak"
             )

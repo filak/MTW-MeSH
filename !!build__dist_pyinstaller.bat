@@ -48,6 +48,17 @@ xcopy %srcDir%\static %targetDir%\static /I /E /Q /Y
 xcopy %srcDir%\templates %targetDir%\templates /I /E /Q /Y
 xcopy %sharedTemplates% %targetDir%\templates /I /E /Q /Y
 xcopy %resDir% %targetDir%\instance\resources /I /E /Q /Y
+if not exist "instance\conf\norm_chars_table.tsv.txt" (
+    echo ERROR: Missing instance\conf\norm_chars_table.tsv.txt >&2
+    exit /b 1
+)
+if not exist "%targetDir%\instance\conf" mkdir "%targetDir%\instance\conf"
+copy /Y "instance\conf\norm_chars_table.tsv.txt" "%targetDir%\instance\conf\norm_chars_table.tsv.txt" >nul
+if errorlevel 1 exit /b 1
+copy /Y "instance\conf\mtw-dist.ini" "%targetDir%\instance\conf\mtw-dist.ini" >nul
+if errorlevel 1 exit /b 1
+copy /Y "instance\conf\mesh_tree_top_*.json" "%targetDir%\instance\conf\" >nul
+if errorlevel 1 exit /b 1
 if not exist %targetDir%\instance\db mkdir %targetDir%\instance\db
 
 echo. > %logFile%

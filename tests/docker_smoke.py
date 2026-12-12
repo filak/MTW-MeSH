@@ -58,6 +58,11 @@ def main() -> None:
         base = ["docker", "compose", "--env-file", ".env.example", "-p", project]
 
         def compose(*args: str, success: bool = True) -> str:
+            args = list(args)
+            if "run" in args and "mtw" in args:
+                index = args.index("mtw") + 1
+                if index < len(args) and args[index] != "backup":
+                    args.insert(index, "rdf")
             result = subprocess.run(
                 [*base, *args],
                 cwd=ROOT,
@@ -94,7 +99,7 @@ def main() -> None:
                 volume = project + "-" + operation
                 volumes.append(volume)
                 env["MTW_DATA_VOLUME"] = volume
-                compose("run", "--rm", "tools", "serve", success=False)
+                compose("run", "--rm", "mtw", "serve", success=False)
                 if operation == "clean":
                     args = ["clean", "--year", "2026", "--mesh", "/input/english.nt"]
                 elif operation == "restore":
@@ -113,8 +118,8 @@ def main() -> None:
                         args += ["--backup", "/input/backup.nt"]
                     else:
                         args += ["--translations", "/input/translation.nt"]
-                compose("run", "--rm", "tools", *args)
-                compose("run", "--rm", "tools", *args, success=False)
+                compose("run", "--rm", "mtw", *args)
+                compose("run", "--rm", "mtw", *args, success=False)
                 compose("up", "-d", "--wait", "--wait-timeout", "60", "fuseki")
                 label = "Replacement" if operation.startswith("update") else "Original"
                 assert ask(f'<{MESH}T1> <{VOCAB}prefLabel> "{label}"@en')
@@ -153,7 +158,7 @@ def main() -> None:
                     "--rm",
                     "--entrypoint",
                     "flock",
-                    "tools",
+                    "mtw",
                     "--nonblock",
                     "/data/.operation.lock",
                     "true",

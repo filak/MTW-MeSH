@@ -70,7 +70,7 @@ Do not initialize a management database restored from backup.
 
    ```
    docker compose build
-   docker compose run --rm tools clean --year 2026 --mesh /input/rdf/mesh2026.nt.gz
+   docker compose run --rm --no-deps mtw rdf clean --year 2026 --mesh /input/rdf/mesh2026.nt.gz
    docker compose up -d --wait fuseki
    ```
 
@@ -126,6 +126,12 @@ Do not initialize a management database restored from backup.
 
 Stop Fuseki with `docker compose down`.
 
+## Management CLI
+
+Install the repository with `python -m pip install .`. Use `python -m pip install -e .` for development.
+Use the same `mtw` commands on Windows, Linux, and inside Docker.
+See [Management CLI](docs/cli.md) for configuration, migrations, backup, and remote Docker operations.
+
 ## Database configuration
 
 SQLite is the default backend (`instance/db/mtw.db`). MSSQL and PostgreSQL are also supported.
@@ -175,7 +181,6 @@ for configuration, startup, backup, restore, and annual updates.
 ## Docker Fuseki for development
 
 Run only Fuseki in Docker while MTW app and MTW worker run on the host.
-Use [Development](#development) for a new dataset.
 See [Docker Fuseki operations](docs/docker-development.md)
 for storage settings, restore, annual updates, backups, and Docker smoke tests.
 

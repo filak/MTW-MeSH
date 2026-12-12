@@ -13,7 +13,7 @@ x-fuseki: &fuseki
 services:
   fuseki:
     <<: *fuseki
-    command: [serve, --ui]
+    command: [rdf, serve, --ui]
     ports:
       - "127.0.0.1:${MTW_FUSEKI_PORT:-3030}:3030"
     healthcheck:
@@ -22,9 +22,10 @@ services:
       timeout: 5s
       retries: 5
       start_period: 30s
+    init: true
     stop_grace_period: 60s
 
-  tools:
+  mtw:
     <<: *fuseki
     profiles: [tools]
     volumes:
@@ -35,9 +36,9 @@ services:
         read_only: true
       - type: bind
         source: ${MTW_MANAGEMENT_DIR:-./instance/db}
-        target: /management
+        target: /app/instance/db
       - ${MTW_BACKUP_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data/backups}:/backups
-      - ${MTW_INSTANCE_DIR:-./instance}:/instance:ro
+      - ${MTW_INSTANCE_DIR:-./instance}:/app/instance
     command: [--help]
 
 volumes:

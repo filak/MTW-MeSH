@@ -19,6 +19,7 @@ def create_app(
     config_path: str = "conf/mtw.ini",
     server_name: str | None = None,
     relax: bool = False,
+    instance_path: str | None = None,
 ) -> Flask | None:
     resource_dir = (
         Path(sys.executable).resolve().parent
@@ -28,7 +29,8 @@ def create_app(
     app = Flask(
         __name__,
         instance_relative_config=True,
-        instance_path=str(Path(__file__).resolve().parents[2] / "instance"),
+        instance_path=instance_path
+        or str(Path(__file__).resolve().parents[2] / "instance"),
         template_folder=None,
         static_folder=str(resource_dir / "static"),
     )

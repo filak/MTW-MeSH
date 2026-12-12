@@ -46,6 +46,7 @@ instance/_data/
 instance/cache/
 instance/logs/
 instance/temp/
+.tmp-*/
 
 # Environment / Secrets
 .env

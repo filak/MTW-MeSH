@@ -1,14 +1,25 @@
 name: mtw-mesh-install
 
 x-app: &app
-  image: mtw-mesh:app-${MTW_VERSION:-1.8.0}
+  image: mtw-mesh:${MTW_VERSION:-1.8.0}
   build:
     context: ${MTW_SOURCE_CONTEXT:-https://github.com/filak/MTW-MeSH.git#${MTW_VERSION:-1.8.0}}
-    dockerfile: docker/App.Dockerfile
+    dockerfile: docker/Dockerfile
   environment: &settings
     MTW_SQLITE_BACKUP_DIR: /backups/db
     MTW_ADMIN_LOGIN: ${MTW_ADMIN_LOGIN:-admin}
-    MTW_WEB_PREFIX: ${MTW_WEB_PREFIX:-mtw}
+    MTW_APP_PREFIX: ${MTW_APP_PREFIX:-${MTW_WEB_PREFIX:-mtw}}
+    MTW_APP_BIND: 0.0.0.0
+    MTW_WORKER_BIND: 0.0.0.0
+    MTW_DATABASE_TYPE: sqlite
+    MTW_SQLITE_DB: mtw
+    MTW_CSRF_COOKIE_SECURE: "False"
+    MTW_DEV_DISABLE_CSRF: "False"
+    MTW_SESSIONS: '{"SESSION_COOKIE_NAME":"mtw_docker","SESSION_COOKIE_SECURE":false}'
+    MTW_WORKER_HOST_URL: http://worker:5903/
+    MTW_API_STATUS: private
+    MTW_SPARQL_HOST: http://fuseki:3030/
+    MTW_SPARQL_DATASET: mesh
     MTW_UID: ${MTW_UID:-1000}
     MTW_GID: ${MTW_GID:-1000}
   volumes: &app-volumes
@@ -18,13 +29,13 @@ x-app: &app
     - ${MTW_BACKUP_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data/backups}:/backups
 
 x-rdf: &rdf
-  image: mtw-mesh:fuseki-${MTW_VERSION:-1.8.0}
+  image: mtw-mesh:${MTW_VERSION:-1.8.0}
   build:
     context: ${MTW_SOURCE_CONTEXT:-https://github.com/filak/MTW-MeSH.git#${MTW_VERSION:-1.8.0}}
     dockerfile: docker/Dockerfile
   environment:
     JAVA_TOOL_OPTIONS: --add-modules=jdk.incubator.vector ${MTW_JAVA_OPTIONS:--Xms256m -Xmx2g}
-    MTW_INSTALL_CONFIG: /instance/conf/mtw.ini
+    MTW_CONFIG: /app/instance/conf/mtw.ini
     MTW_UID: ${MTW_UID:-1000}
     MTW_GID: ${MTW_GID:-1000}
 
@@ -32,42 +43,42 @@ services:
   app-prepare:
     <<: *app
     profiles: [tools]
-    command: [prepare]
+    command: [instance, prepare]
     volumes:
       - ${MTW_INSTANCE_DIR:-./instance}:/app/instance
 
   app-validate:
     <<: *app
-    command: [validate]
+    command: [instance, validate]
 
   app-init:
     <<: *app
-    command: [init]
+    command: [instance, init]
     depends_on:
       rdf-init:
         condition: service_completed_successfully
     volumes:
       - ${MTW_INSTANCE_DIR:-./instance}:/app/instance
       - management-data:/app/instance/db
-      - fuseki-data:/rdf:ro
+      - fuseki-data:/data:ro
       - ${MTW_INPUT_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data/imports}:/input:ro
       - ${MTW_BACKUP_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data/backups}:/backups
 
   rdf-init:
     <<: *rdf
-    command: [ensure]
+    command: [rdf, ensure]
     depends_on:
       app-validate:
         condition: service_completed_successfully
     volumes:
       - fuseki-data:/data
       - ${MTW_INPUT_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data/imports}:/input:ro
-      - ${MTW_INSTANCE_DIR:-./instance}:/instance:ro
+      - ${MTW_INSTANCE_DIR:-./instance}:/app/instance:ro
 
   fuseki:
     <<: *rdf
     user: ${MTW_UID:-1000}:${MTW_GID:-1000}
-    command: [serve]
+    command: [rdf, serve]
     depends_on:
       rdf-init:
         condition: service_completed_successfully
@@ -81,10 +92,13 @@ services:
       timeout: 5s
       retries: 12
       start_period: 30s
+    init: true
     stop_grace_period: 60s
 
   worker:
     <<: *app
+    init: true
+    stop_grace_period: 60s
     user: ${MTW_UID:-1000}:${MTW_GID:-1000}
     command: [worker]
     volumes:
@@ -96,22 +110,24 @@ services:
       fuseki:
         condition: service_healthy
     healthcheck:
-      test: [CMD, python, /opt/mtw/install.py, worker-health]
+      test: [CMD, mtw, worker-health, --host, 127.0.0.1]
       interval: 5s
       timeout: 5s
       retries: 12
 
-  web:
+  app:
     <<: *app
+    init: true
+    stop_grace_period: 60s
     user: ${MTW_UID:-1000}:${MTW_GID:-1000}
-    command: [web]
+    command: [app, --relax]
     depends_on:
       worker:
         condition: service_healthy
     ports:
-      - "127.0.0.1:${MTW_WEB_PORT:-5900}:5900"
+      - "127.0.0.1:${MTW_APP_PORT:-${MTW_WEB_PORT:-5900}}:5900"
     healthcheck:
-      test: [CMD, python, /opt/mtw/install.py, web-health]
+      test: [CMD, mtw, app-health, --host, 127.0.0.1]
       interval: 5s
       timeout: 5s
       retries: 12
@@ -126,15 +142,18 @@ services:
       - ${MTW_BACKUP_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data/backups}:/backups
     command: [--help]
 
-  rdf-tools:
+  mtw:
     <<: *rdf
+    environment:
+      <<: *settings
+      JAVA_TOOL_OPTIONS: --add-modules=jdk.incubator.vector ${MTW_JAVA_OPTIONS:--Xms256m -Xmx2g}
     profiles: [tools]
     volumes:
       - fuseki-data:/data
-      - management-data:/management:ro
+      - management-data:/app/instance/db
       - ${MTW_INPUT_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data/imports}:/input:ro
       - ${MTW_BACKUP_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data/backups}:/backups
-      - ${MTW_INSTANCE_DIR:-./instance}:/instance:ro
+      - ${MTW_INSTANCE_DIR:-./instance}:/app/instance
     command: [--help]
 
 volumes:

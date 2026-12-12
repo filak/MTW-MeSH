@@ -10,7 +10,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from application.modules.extensions import db
 from application.modules.models import Audit, User
 from application.modules.database_migrations import (
-    UTC_REVISION,
+    latest_revision,
     current_revision,
     stamp_new_database,
 )
@@ -87,9 +87,9 @@ def configure_database(
         SQLALCHEMY_ENGINE_OPTIONS={"hide_parameters": True, "pool_pre_ping": True},
     )
     db.init_app(app)
-    if not initialize:
+    if not initialize and not migration:
         with app.app_context():
-            validate_database(require_utc=not migration)
+            validate_database()
 
 
 def _validation_error(error: SQLAlchemyError) -> DatabaseValidationError:
@@ -183,9 +183,9 @@ def validate_database(require_utc: bool = True) -> None:
                 )
         if require_utc:
             with db.engine.connect() as connection:
-                if current_revision(connection) != UTC_REVISION:
+                if current_revision(connection) != latest_revision():
                     raise UTCMigrationRequired(
-                        "Database requires UTC migration. Run migrate-database first."
+                        "Database requires UTC migration or a newer schema revision. Run mtw database migrate first."
                     )
     except SQLAlchemyError as error:
         raise _validation_error(error) from None

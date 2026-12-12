@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from alembic import command
 from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
+from alembic.script import ScriptDirectory
 from dateutil import tz
 from sqlalchemy import String, inspect, text
 
@@ -177,15 +178,32 @@ def backup_sqlite_database(connection) -> Path:
 
 def upgrade_database(engine, timezone_name: str = "", check: bool = False) -> dict:
     """Preflight or transactionally upgrade an existing database explicitly."""
-    zone = source_timezone(timezone_name)
     with engine.connect() as connection:
         try:
             if connection.dialect.name == "sqlite" and not check:
                 # Begin real SQLite DDL transaction before Alembic creates its marker.
                 connection.exec_driver_sql("BEGIN IMMEDIATE")
-            converted = preflight(connection, zone)
-            counts = {table: len(rows) for table, rows in converted.items()}
-            if not check and converted:
+            scripts = ScriptDirectory.from_config(alembic_config(connection))
+            head = scripts.get_current_head()
+            revision = current_revision(connection)
+            if revision == head:
+                connection.rollback()
+                return {}
+            if revision is not None:
+                try:
+                    pending = list(scripts.iterate_revisions(head, revision))
+                except Exception:
+                    raise ValueError("Unsupported database revision") from None
+                if not pending:
+                    raise ValueError(
+                        "Database revision is not an ancestor of the current revision"
+                    )
+                converted = {}
+                counts = {"revisions": len(pending)}
+            else:
+                converted = preflight(connection, source_timezone(timezone_name))
+                counts = {table: len(rows) for table, rows in converted.items()}
+            if not check:
                 if connection.dialect.name == "sqlite":
                     backup_sqlite_database(connection)
                 command.upgrade(alembic_config(connection, converted=converted), "head")
@@ -203,8 +221,8 @@ def vacuum_sqlite_database(engine) -> None:
     if engine.dialect.name != "sqlite":
         raise ValueError("VACUUM is supported only for SQLite")
     with engine.connect() as connection:
-        if current_revision(connection) != UTC_REVISION:
-            raise ValueError("VACUUM requires the UTC database revision")
+        if current_revision(connection) != latest_revision():
+            raise ValueError("VACUUM requires the current database revision")
         connection.rollback()
         logger.info("Starting SQLite VACUUM")
         connection.execution_options(isolation_level="AUTOCOMMIT").exec_driver_sql(
@@ -215,7 +233,19 @@ def vacuum_sqlite_database(engine) -> None:
 
 def stamp_new_database(connection) -> None:
     """Mark a newly initialized UTC schema without converting its data."""
-    command.stamp(alembic_config(connection), UTC_REVISION)
+    command.stamp(alembic_config(connection), "head")
+
+
+def latest_revision() -> str:
+    """Discover the single supported Alembic head for startup validation."""
+    config = Config()
+    config.set_main_option(
+        "script_location", str(Path(__file__).resolve().parents[1] / "migrations")
+    )
+    head = ScriptDirectory.from_config(config).get_current_head()
+    if head is None:
+        raise ValueError("No database migration head is available")
+    return head
 
 
 UTC_SERVER_DEFAULT = text("TODATETIMEOFFSET(SYSUTCDATETIME(), '+00:00')")

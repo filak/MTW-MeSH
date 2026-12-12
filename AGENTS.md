@@ -12,6 +12,10 @@ Use this top-down authority structure:
 2. `specs/PROJECT.md` is the source of truth for development and operations.
 3. `README.md` provides developer-facing instructions for installing, testing,
    building the project.
+4. `docs/*.md` provides specific user-facing specific instructions for Docker, Windows
+
+When writing the installation documentation - do not describe what a command does internally.
+Public info shall go into the cli.md reference and the internals into the PROJECT.md
 
 A specialized specification can add detail within its ownership boundary. It
 must not override a higher-level document or a sibling specification. Report a
@@ -77,7 +81,7 @@ This section limits token usage and tool execution.
 - Support Microsoft Windows for development.
 - Support Microsoft Windows Server for native production deployment.
 - Support Docker deployment with Docker Desktop and Linus Docker.
-- Preserve the separate web and worker processes in both deployment environments.
+- Preserve the separate app and worker processes in both deployment environments.
 
 ## Logging context
 

@@ -1,0 +1,424 @@
+"""Installed CLI behavior and offline integrity without external services."""
+
+from contextlib import closing
+import json
+import os
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+
+import pytest
+
+from mtw import cli
+from mtw.config import rdf_arguments, resolve
+from mtw.instance import InstanceManager
+from mtw.locking import exclusive, maintenance
+from mtw.process import child, java_command
+from mtw.rdf import RdfManager
+
+
+def settings_for(tmp_path, *arguments):
+    common, parser = cli.parser()
+    options, rest = common.parse_known_args(
+        ["--instance-dir", str(tmp_path), *arguments]
+    )
+    args = parser.parse_args(rest, namespace=options)
+    return resolve(args), args
+
+
+def write_ini(root, text=""):
+    path = root / "conf/mtw.ini"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        text
+        or "[appconf]\nTARGET_YEAR=2027\nPREV_YEAR_DEF=2026\nPREV_YEARS=2026\nCREATED_AFTER=2027-01-01\nREVISED_AFTER=2027-01-01\n[sparqlconf]\nSOURCE_NS=http://id.nlm.nih.gov/mesh/\nTARGET_LANG=cs\nTARGET_NS=http://example.test/\n[flowconf]\nROLES=viewer\nDESC_NOTES=annotation\nTRX_NOTES=annotation\n",
+        encoding="utf-8",
+    )
+    return path
+
+
+def database(path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(path)) as connection, connection:
+        connection.execute("CREATE TABLE retained (id INTEGER, value TEXT)")
+        connection.execute(
+            "INSERT INTO retained VALUES (73, 'original hash and snapshot')"
+        )
+
+
+def test_precedence_and_literal_values(tmp_path, monkeypatch):
+    write_ini(tmp_path, "[management]\nDATA_DIR=../stored\n[appconf]\nCUSTOM=100%\n")
+    settings, _ = settings_for(tmp_path, "instance", "validate")
+    assert settings.data_dir == tmp_path / "stored"
+    assert settings.config["appconf"]["CUSTOM"] == "100%"
+    monkeypatch.setenv("MTW_DATA_DIR", str(tmp_path / "environment"))
+    settings, _ = settings_for(
+        tmp_path, "instance", "validate", "--data-dir", str(tmp_path / "argument")
+    )
+    assert settings.data_dir == tmp_path / "argument"
+    monkeypatch.setenv("MTW_DATABASE_TYPE", "sqlite")
+    settings, _ = settings_for(
+        tmp_path, "instance", "validate", "--set", "appconf.DATABASE_TYPE=postgres"
+    )
+    assert settings.config["appconf"]["DATABASE_TYPE"] == "postgres"
+
+
+def test_legacy_rdf_settings_and_argument_precedence(tmp_path, monkeypatch):
+    write_ini(
+        tmp_path,
+        "[appconf]\nTARGET_YEAR=2027\n[docker]\nMESH_FILE=inputs/mesh.nt\nMESH_SHA256=abc\n",
+    )
+    monkeypatch.setenv("MTW_YEAR", "2026")
+    settings, args = settings_for(tmp_path, "rdf", "clean", "--year", "2028")
+    rdf_arguments(settings, args)
+    assert args.year == 2028
+    assert args.mesh == tmp_path / "conf/inputs/mesh.nt"
+    assert args.url is None
+    assert args.mesh_sha256 == "abc"
+    settings.config["rdf"] = {"MESH_FILE": "different"}
+    with pytest.raises(ValueError, match="Conflicting"):
+        rdf_arguments(settings, args)
+
+
+def test_explicit_url_overrides_ini_file(tmp_path):
+    write_ini(tmp_path, "[docker]\nMESH_FILE=local.nt\n")
+    settings, args = settings_for(
+        tmp_path, "rdf", "clean", "--url", "https://example.test/mesh.nt"
+    )
+    rdf_arguments(settings, args)
+    assert args.mesh is None
+    assert args.url == "https://example.test/mesh.nt"
+
+
+def test_backup_input_is_not_consumed_as_backup_directory(tmp_path):
+    settings, args = settings_for(
+        tmp_path, "rdf", "restore", "--backup", "snapshot.nq.gz"
+    )
+    assert args.backup == Path("snapshot.nq.gz")
+    assert settings.backup_dir == tmp_path / "_data/backups"
+
+
+def test_prepare_preserves_files_and_excludes_private_source_defaults(tmp_path):
+    settings, _ = settings_for(tmp_path / "instance", "instance", "prepare")
+    defaults = tmp_path / "defaults"
+    write_ini(defaults)
+    (defaults / "conf/cred").mkdir()
+    (defaults / "conf/cred/mtw.secrets.ini").write_text("private", encoding="utf-8")
+    settings.defaults = defaults
+    manager = InstanceManager(settings)
+    manager.prepare()
+    path = settings.instance_dir / "conf/mtw.ini"
+    path.write_text("# retained", encoding="utf-8")
+    manager.prepare()
+    assert path.read_text(encoding="utf-8") == "# retained"
+    assert not (settings.instance_dir / "conf/cred/mtw.secrets.ini").exists()
+    assert not (settings.instance_dir / "db/mtw.db").exists()
+    assert (settings.instance_dir / "_data/backups/sets").is_dir()
+
+
+def test_runtime_overrides_preserve_source_and_clean_temporary_file(
+    tmp_path, monkeypatch
+):
+    path = write_ini(tmp_path)
+    original = path.read_bytes()
+    monkeypatch.setenv("MTW_WORKER_HOST_URL", "http://worker:5903/")
+    monkeypatch.setenv("MTW_API_STATUS", "private")
+    monkeypatch.setenv("MTW_DEV_DISABLE_CSRF", "False")
+    settings, _ = settings_for(tmp_path, "instance", "validate")
+    manager = InstanceManager(settings)
+    temporary = manager.runtime_config()
+    copied = manager.load_config(temporary)
+    assert copied["worker"]["WORKER_HOST"] == "http://worker:5903/"
+    assert copied["worker"]["API_STATUS"] == "private"
+    assert not copied.getboolean("appconf", "DEV_DISABLE_CSRF")
+    assert path.read_bytes() == original
+    manager.close()
+    assert not temporary.exists()
+
+
+@pytest.mark.parametrize("kind", ["missing", "corrupt"])
+def test_failed_sqlite_restore_creates_no_replacement(tmp_path, kind):
+    settings, _ = settings_for(
+        tmp_path, "instance", "restore-sqlite", "--database", "unused"
+    )
+    source = tmp_path / "source.bak"
+    if kind == "corrupt":
+        source.write_bytes(b"not SQLite")
+    with pytest.raises(sqlite3.Error):
+        InstanceManager(settings).restore_sqlite(source)
+    assert not (tmp_path / "db/mtw.db").exists()
+
+
+def test_sqlite_backup_and_restore_preserve_data_and_refuse_overwrite(tmp_path):
+    settings, _ = settings_for(tmp_path, "instance", "backup-sqlite")
+    source = tmp_path / "db/mtw.db"
+    database(source)
+    manager = InstanceManager(settings)
+    manager.backup_sqlite("snapshot.bak")
+    backup = settings.backup_dir / "db/snapshot.bak"
+    before = backup.read_bytes()
+    with pytest.raises(FileExistsError):
+        manager.backup_sqlite("snapshot.bak")
+    assert backup.read_bytes() == before
+    settings.instance_dir = tmp_path / "restored"
+    restored = InstanceManager(settings)
+    restored.restore_sqlite(backup)
+    with closing(sqlite3.connect(settings.instance_dir / "db/mtw.db")) as connection:
+        assert connection.execute("SELECT * FROM retained").fetchall() == [
+            (73, "original hash and snapshot")
+        ]
+    with pytest.raises(FileExistsError):
+        restored.restore_sqlite(backup)
+
+
+def test_existing_instance_missing_database_cannot_initialize(tmp_path):
+    write_ini(tmp_path)
+    (tmp_path / ".docker-database-initialized").touch()
+    settings, _ = settings_for(tmp_path, "instance", "init")
+    with pytest.raises(ValueError, match="initialization refused"):
+        InstanceManager(settings).initialize()
+    assert not (tmp_path / "db/mtw.db").exists()
+
+
+def test_tampered_bundle_is_rejected_before_destination_changes(tmp_path):
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    (bundle / "management.db").write_bytes(b"tampered")
+    (bundle / "manifest.json").write_text(
+        json.dumps({"format": 1, "files": {"management.db": "0" * 64}}),
+        encoding="utf-8",
+    )
+    settings, args = settings_for(
+        tmp_path / "destination", "instance", "restore", "--bundle", str(bundle)
+    )
+    with pytest.raises(ValueError, match="checksum"):
+        InstanceManager(settings).restore(args)
+    assert not settings.instance_dir.exists()
+
+
+def test_year_update_retains_history_and_keys(tmp_path):
+    write_ini(tmp_path)
+    keys = tmp_path / "conf/mtw-admin.tmp"
+    keys.write_bytes(b"retain keys")
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    (cache / "derived").touch()
+    settings, _ = settings_for(tmp_path, "instance", "update-year", "--year", "2028")
+    manager = InstanceManager(settings)
+    manager.update_year(2028)
+    manager.update_year(2028)
+    config = manager.load_config(settings.config_path)
+    assert config["appconf"]["PREV_YEARS"] == "2026,2027"
+    assert config["appconf"]["PREV_YEAR_DEF"] == "2027"
+    assert keys.read_bytes() == b"retain keys"
+    assert not list(cache.iterdir())
+
+
+def test_maintenance_flag_released_on_exception_and_stale_flag_retained(tmp_path):
+    flag = tmp_path / "temp/_lockdb.lock"
+    with pytest.raises(RuntimeError):
+        with maintenance(tmp_path):
+            assert flag.exists()
+            raise RuntimeError
+    assert not flag.exists()
+    flag.touch()
+    with pytest.raises(FileExistsError):
+        with maintenance(tmp_path):
+            pytest.fail("stale flag must block maintenance")
+    assert flag.exists()
+
+
+def test_lock_contends_across_processes_and_releases(tmp_path):
+    path = tmp_path / "store.lock"
+    script = "from mtw.locking import exclusive; from pathlib import Path; import sys\ntry:\n with exclusive(Path(sys.argv[1])): pass\nexcept OSError: sys.exit(7)"
+    env = dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parents[3] / "src"))
+    with exclusive(path):
+        assert (
+            subprocess.run(
+                [sys.executable, "-c", script, str(path)], env=env
+            ).returncode
+            == 7
+        )
+    assert (
+        subprocess.run([sys.executable, "-c", script, str(path)], env=env).returncode
+        == 0
+    )
+    assert path.exists()
+
+
+def test_child_is_reaped_on_exception():
+    with pytest.raises(RuntimeError):
+        with child([sys.executable, "-c", "import time; time.sleep(120)"]) as process:
+            raise RuntimeError
+    assert process.poll() is not None
+
+
+def test_offline_command_refuses_running_app(tmp_path):
+    with exclusive(tmp_path / ".app.lock"):
+        assert cli.main(["--instance-dir", str(tmp_path), "instance", "prepare"]) == 1
+    assert not (tmp_path / "conf/mtw.ini").exists()
+
+
+def test_java_tools_use_argument_lists_without_batch_files(tmp_path):
+    (tmp_path / "lib").mkdir()
+    command = java_command("tdb2.tdbdump", "java", tmp_path, tmp_path / "fuseki.jar")
+    assert command == ["java", "-cp", str(tmp_path / "lib/*"), "tdb2.tdbdump"]
+
+
+def test_fuseki_health_reuses_ping(tmp_path, monkeypatch):
+    requested = []
+
+    class Response:
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+    monkeypatch.setattr(
+        cli,
+        "urlopen",
+        lambda url, timeout: requested.append((url, timeout)) or Response(),
+    )
+    assert cli.main(["--instance-dir", str(tmp_path), "fuseki-health"]) == 0
+    assert requested == [("http://127.0.0.1:3030/$/ping", 3)]
+
+
+def test_ensure_checks_metadata_without_taking_serving_lock(tmp_path):
+    settings, args = settings_for(tmp_path, "rdf", "ensure", "--year", "2027")
+    settings.data_dir.mkdir()
+    (settings.data_dir / "ready.json").write_text(
+        json.dumps({"year": 2026, "source_ns": "http://id.nlm.nih.gov/mesh/"}),
+        encoding="utf-8",
+    )
+    rdf_arguments(settings, args)
+    with pytest.raises(ValueError, match="does not match"):
+        RdfManager(settings).ensure(args)
+
+
+def test_serve_retains_exclusive_lock_until_child_finishes(tmp_path, monkeypatch):
+    settings, args = settings_for(tmp_path, "rdf", "serve")
+    settings.data_dir.mkdir()
+    (settings.data_dir / "ready.json").write_text("{}", encoding="utf-8")
+    calls = []
+
+    def run(self, *command):
+        with pytest.raises(OSError):
+            with exclusive(settings.data_dir / ".operation.lock"):
+                pass
+        calls.append(command)
+
+    monkeypatch.setattr(RdfManager, "run", run)
+    cli.dispatch(settings, args)
+    assert "--ping" in calls[0]
+    assert "FusekiMainCmd" in " ".join(calls[0])
+
+
+def test_database_migration_is_explicit_and_receives_resolved_config(
+    tmp_path, monkeypatch
+):
+    from mtw import database_migrate
+
+    write_ini(tmp_path)
+    calls = []
+    monkeypatch.setattr(database_migrate, "main", lambda argv: calls.append(argv))
+    assert cli.main(["--instance-dir", str(tmp_path), "database", "migrate"]) == 0
+    assert "--upgrade" not in calls[0]
+    assert not Path(calls[0][calls[0].index("--config") + 1]).exists()
+    assert (
+        cli.main(["database", "migrate", "--instance-dir", str(tmp_path), "--upgrade"])
+        == 0
+    )
+    assert "--upgrade" in calls[1]
+
+
+def test_new_instance_initialization_and_restart_preserve_identity(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("MTW_DATABASE_TYPE", "sqlite")
+    monkeypatch.setenv("MTW_SQLITE_DB", "mtw")
+    arguments = ["--instance-dir", str(tmp_path), "instance"]
+    assert cli.main([*arguments, "prepare"]) == 0
+    assert cli.main([*arguments, "init"]) == 0
+    keys = tmp_path / "conf/mtw-admin.tmp"
+    counter = tmp_path / "conf/pid_counter.json"
+    original = keys.read_bytes(), counter.read_bytes()
+    assert cli.main([*arguments, "init"]) == 0
+    assert (keys.read_bytes(), counter.read_bytes()) == original
+    with closing(sqlite3.connect(tmp_path / "db/mtw.db")) as connection:
+        assert connection.execute(
+            "SELECT version_num FROM alembic_version"
+        ).fetchone() == ("0001_utc",)
+    counter.unlink()
+    assert cli.main([*arguments, "init"]) == 1
+    assert not counter.exists()
+
+
+def test_portable_bundle_roundtrip_preserves_config_keys_and_rows(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("MTW_DATABASE_TYPE", "sqlite")
+    monkeypatch.setenv("MTW_SQLITE_DB", "mtw")
+    source = tmp_path / "source"
+    config = write_ini(source)
+    config.write_text(
+        config.read_text(encoding="utf-8").replace(
+            "[appconf]\n", "[appconf]\nDATABASE_TYPE=mssql\n"
+        ),
+        encoding="utf-8",
+    )
+    (source / "conf/mtw-admin.tmp").write_text(
+        "[adminconf]\nADMINNAME=admin\nADMINPASS=original_hash\nSECRET_KEY=original_secret\n[worker]\nAPI_KEY=original_key\n",
+        encoding="utf-8",
+    )
+    (source / "conf/pid_counter.json").write_text(
+        '{"cpid_count":73,"issued":[],"issued_for":[]}', encoding="utf-8"
+    )
+    database(source / "db/mtw.db")
+    settings, _ = settings_for(source, "backup")
+    settings.data_dir.mkdir()
+    (settings.data_dir / "ready.json").write_text("{}", encoding="utf-8")
+
+    def dump(self, command, target):
+        target.write_bytes(b"synthetic RDF dump")
+
+    monkeypatch.setattr(RdfManager, "dump_gzip", dump)
+    RdfManager(settings).backup("snapshot")
+    bundle = settings.backup_dir / "sets/snapshot"
+    destination = tmp_path / "restored"
+    restored_settings, args = settings_for(
+        destination, "instance", "restore", "--bundle", str(bundle)
+    )
+    InstanceManager(restored_settings).restore(args)
+    for name in ("mtw-admin.tmp", "pid_counter.json"):
+        assert (destination / "conf" / name).read_bytes() == (
+            source / "conf" / name
+        ).read_bytes()
+    manager = InstanceManager(restored_settings)
+    assert manager.load_config(destination / "conf/mtw.ini") == manager.load_config(
+        source / "conf/mtw.ini"
+    )
+    with closing(sqlite3.connect(destination / "db/mtw.db")) as connection:
+        assert connection.execute("SELECT id FROM retained").fetchall() == [(73,)]
+
+
+def test_failed_streamed_dump_removes_partial_output(tmp_path, monkeypatch):
+    settings, _ = settings_for(tmp_path, "rdf", "backup-rdf")
+    manager = RdfManager(settings)
+    monkeypatch.setattr(manager, "command", lambda arguments: arguments)
+    target = tmp_path / "snapshot.nq.gz"
+    command = [
+        sys.executable,
+        "-c",
+        "import sys; sys.stdout.write('partial'); sys.exit(1)",
+    ]
+    with pytest.raises(subprocess.CalledProcessError):
+        manager.dump_gzip(command, target)
+    assert not target.exists()
+    target.write_bytes(b"original")
+    with pytest.raises(FileExistsError):
+        manager.dump_gzip(command, target)
+    assert target.read_bytes() == b"original"

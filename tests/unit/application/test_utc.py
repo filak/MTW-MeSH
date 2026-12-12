@@ -233,7 +233,7 @@ def test_vacuum_reclaims_pages_and_preserves_utc_database(historical_database):
 def test_vacuum_refuses_legacy_database(historical_database):
     path, engine = historical_database
     before = path.read_bytes()
-    with pytest.raises(ValueError, match="requires the UTC"):
+    with pytest.raises(ValueError, match="requires the current"):
         vacuum_sqlite_database(engine)
     assert path.read_bytes() == before
     with pytest.raises(ValueError, match="only for SQLite"):
@@ -447,15 +447,11 @@ def test_date_without_time_is_not_silently_converted_to_midnight():
 def test_migration_cli_checks_by_default_then_upgrades_explicitly(
     historical_database, monkeypatch, capsys
 ):
-    import importlib.util
     import sys
 
+    from mtw import database_migrate as cli
+
     path, engine = historical_database
-    spec = importlib.util.spec_from_file_location(
-        "migration_cli", Path(__file__).resolve().parents[3] / "src/migrate-database.py"
-    )
-    cli = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(cli)
     root = path.parent.parent
     config = root / "migration.ini"
     config.write_text(
@@ -484,7 +480,7 @@ def test_migration_cli_checks_by_default_then_upgrades_explicitly(
     with engine.connect() as connection:
         assert current_revision(connection) == UTC_REVISION
     cli.main()
-    assert "already at the UTC revision" in capsys.readouterr().out
+    assert "already at the current revision" in capsys.readouterr().out
     monkeypatch.setattr(
         sys,
         "argv",

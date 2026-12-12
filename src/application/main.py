@@ -41,6 +41,7 @@ def create_app(
     url_prefix="",
     static_url_path="/assets-mtw",
     relax=False,
+    instance_path: str | None = None,
 ):
 
     url_prefix = url_prefix.strip().strip("/")
@@ -53,7 +54,8 @@ def create_app(
     app = Flask(
         __name__,
         instance_relative_config=True,
-        instance_path=str(Path(__file__).resolve().parents[2] / "instance"),
+        instance_path=instance_path
+        or str(Path(__file__).resolve().parents[2] / "instance"),
         static_url_path=static_url_path,
     )
 

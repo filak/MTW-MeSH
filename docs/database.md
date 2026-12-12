@@ -4,7 +4,6 @@ SQLite is the default backend. The default file is `instance/db/mtw.db`.
 Set `[appconf] SQLITE_DB` to select another filename.
 
 Before production upgrades, stop writers, back up, and test on a restored copy.
-Startup validates the schema without creating or altering tables.
 Changing `DATABASE_TYPE` selects a database; it does not transfer data.
 Initialize each new database once with `src/init-database.py`.
 
@@ -24,13 +23,6 @@ If `TIMEZONE` is absent or empty, the migration uses the local machine timezone.
 
 1. Stop all database writers, including the MTW app and administration tools.
 2. Take a consistent backup and verify that it restores.
-   SQLite `--upgrade` also creates and integrity-checks
-   `<database filename>.pre-utc-<UTC timestamp>-<unique suffix>.bak` beside the database.
-   In the complete Docker installation, `MTW_SQLITE_BACKUP_DIR=/backups/db`
-   sends this file directly to the host `instance/_data/backups/db/` directory.
-   It logs the path and stops if backup creation or validation fails.
-   Retain this backup for rollback. Validation-only runs and databases already at
-   the UTC revision create no backup. Other backends require a manually verified backup.
 3. Rehearse on a restored copy.
 4. Validate the selected database without changing it:
 
@@ -46,6 +38,9 @@ If `TIMEZONE` is absent or empty, the migration uses the local machine timezone.
 
 6. Restart the application after the migration and any requested compaction succeed.
 
+Use `--vacuum` only for SQLite. Omit it for MSSQL.
+Retain the SQLite `.pre-utc-*.bak` file reported by the migration.
+In Docker, find it in `instance/_data/backups/db/`.
 The Windows build provides `migrate-database.exe` with the same arguments.
 If rollback is required, restore the backup and the matching application version.
 The migration does not provide an automatic downgrade.
@@ -80,12 +75,11 @@ MSSQL_PWD = replace-with-database-password
 ```
 
 Keep `MSSQL_DB` in each main INI (default `mtw`) and all other `MSSQL_*` values
-in the shared private `[mssql]` section. Move misplaced settings; the loader ignores them.
+in the shared private `[mssql]` section.
 For connection failures, follow the console checklist. Do not initialize an existing database.
 
 ## PostgreSQL configuration
 
-Runtime dependencies include `psycopg[binary]`.
 Create an empty database with the required locale. Give the application user access
 and permission to create tables in an empty schema (default `public`). Set each main INI:
 
@@ -106,13 +100,18 @@ POSTGRES_USR = replace-with-database-user
 POSTGRES_PWD = replace-with-database-password
 ```
 
-Use `POSTGRES_SSLMODE = verify-full` with a trusted server certificate for
-connections that require certificate and hostname verification.
-The `prefer` default permits connections without TLS.
-Private values are literal, including percent signs in passwords.
-Keep `POSTGRES_DB` in the main INI (default `mtw`); private values are ignored.
-Usernames use case-sensitive comparison. Timestamps and report months use UTC.
-
-Initialization creates tables, indexes, and the UTC revision in one transaction.
+For verified TLS, set `POSTGRES_SSLMODE = verify-full` and configure a trusted
+server certificate. See [PostgreSQL SSL settings](https://www.postgresql.org/docs/current/libpq-ssl.html).
+Keep `POSTGRES_DB` in the main INI (default `mtw`).
 The historical local-time migration supports SQLite and MSSQL only.
 Do not use it to import or convert a PostgreSQL database.
+
+## Standard management CLI
+
+Use `mtw database init` for an empty configured database.
+Use `mtw database migrate` to validate an existing database.
+Use `mtw database migrate --upgrade` to apply the supported Alembic revisions.
+Use `--vacuum` only with SQLite and `--upgrade`.
+The existing `src/init-database.py` and `src/migrate-database.py` scripts remain available.
+See [Management CLI](cli.md) for instance paths and Docker execution.
+See [Relational database](../specs/PROJECT.md#relational-database) for implementation constraints.

@@ -11,7 +11,7 @@ ENV JAVA_HOME=/opt/java/openjdk \
     PYTHONUNBUFFERED=1
 COPY --from=java /opt/java/openjdk /opt/java/openjdk
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends bash ca-certificates curl util-linux \
+    && apt-get install -y --no-install-recommends bash ca-certificates curl libodbc2 \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /opt/jena /opt/fuseki /opt/mtw /data /input /management \
     && for package in apache-jena apache-jena-fuseki; do \
@@ -24,12 +24,14 @@ RUN apt-get update \
          tar -xzf "/tmp/${archive}" --strip-components=1 -C "$destination" || exit 1; \
          rm "/tmp/${archive}" /tmp/checksum; \
        done
-COPY instance/conf/mesh_Jena5.ttl /opt/mtw/mesh.ttl
-RUN sed -i 's|d:/Data/jena5/databases/mesh|/data/database|; s|d:/Data/jena5/indexes/mesh|/data/index|' /opt/mtw/mesh.ttl
-COPY src/tools/mesh-nt2trx.py /opt/mtw/mesh-nt2trx.py
-COPY docker/manage.py /opt/mtw/manage.py
-WORKDIR /data
-EXPOSE 3030
-# One lock covers loading, indexing, and the complete server lifetime.
-ENTRYPOINT ["python", "/opt/mtw/manage.py"]
-CMD ["serve"]
+WORKDIR /app
+COPY pyproject.toml setup.py MANIFEST.in requirements_mtw.txt ./
+COPY src ./src
+COPY instance/conf/mtw.ini instance/conf/mesh_Jena5.ttl instance/conf/structure.json instance/conf/mesh_tree_top_cs.json instance/conf/mesh_tree_top_fr.json instance/conf/norm_chars_table.tsv.txt ./instance/conf/
+COPY instance/resources ./instance/resources
+RUN pip install --no-cache-dir . && rm -rf /app/instance /app/src && mkdir -p /app/instance
+COPY docker/manage.py docker/install.py /opt/mtw/
+ENV MTW_INSTANCE_DIR=/app/instance MTW_DATA_DIR=/data MTW_BACKUP_DIR=/backups MTW_JENA_HOME=/opt/jena MTW_FUSEKI_JAR=/opt/fuseki/fuseki-server.jar
+EXPOSE 3030 5900
+ENTRYPOINT ["mtw"]
+CMD ["rdf", "serve"]

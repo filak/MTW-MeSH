@@ -15,9 +15,6 @@ and `MTW_JAVA_OPTIONS` for heap limits. Allow additional Docker memory for loadi
 docker compose build
 ```
 
-The image uses Python 3.12, Java 21, and matching Jena/Fuseki 5.6.0.
-Builds verify Jena archives against published SHA512 checksums.
-
 ## Restore
 
 Stop writers and take matching RDF and management database backups.
@@ -27,7 +24,7 @@ Put backups in `imports/rdf/` and `imports/db/`.
 Select a fresh RDF volume and an unused SQLite filename:
 
 ```text
-docker compose run --rm tools restore --backup /input/rdf/mesh-backup.nq.gz --management-db /input/db/mtw-backup.bak --management-name mtw.db
+docker compose run --rm --no-deps mtw rdf restore --backup /input/rdf/mesh-backup.nq.gz --management-db /input/db/mtw-backup.bak --management-name mtw.db
 ```
 
 ## Development updates
@@ -36,18 +33,15 @@ Stop writers and take matching backups. Select a fresh `MTW_DATA_VOLUME` in `.en
 Keep the old volume for rollback. Put RDF inputs in `imports/rdf/`:
 
 ```text
-docker compose run --rm tools update --year 2027 --mesh /input/rdf/mesh2027.nt.gz --backup /input/rdf/mesh-backup.nt.gz
+docker compose run --rm --no-deps mtw rdf update --year 2027 --mesh /input/rdf/mesh2027.nt.gz --backup /input/rdf/mesh-backup.nt.gz
 ```
 
-`--backup` extracts `http://www.medvik.cz/schema/mesh/vocab/#` predicates from
-N-Triples with `src/tools/mesh-nt2trx.py`. It fails if no translation triples exist.
-For N-Quads or additional predicates, use a reviewed complete export with
-`--translations /input/rdf/translation.nt.gz`. Standalone splitter output is also supported.
+Use `--backup` only with N-Triples containing translation predicates in
+`http://www.medvik.cz/schema/mesh/vocab/#`. For N-Quads or additional predicates,
+use a reviewed export with `--translations /input/rdf/translation.nt.gz`.
 
-The update rebuilds the index and leaves the management database unchanged.
-Review translation preservation and `/data/missing-source.tsv` before enabling writes.
-The report lists translation references without English statements in the default graph;
-it does not delete them. Use `--source-ns` for a reviewed versioned namespace.
+Before enabling writes, verify translations and review `/data/missing-source.tsv`.
+Use `--source-ns` for a reviewed versioned namespace.
 
 ## Start and validate
 
@@ -92,10 +86,10 @@ Stop the host MTW app and worker, then run:
 
 ```text
 docker compose stop fuseki
-docker compose run --rm tools backup --name development-snapshot
+docker compose run --rm --no-deps mtw backup --name development-snapshot
 docker compose up -d --wait fuseki
 ```
 
-The set goes to `instance/_data/backups/sets/`. The tool uses the host instance and
-SQLite directory from `.env`. Add `--management-name FILENAME.db` if different from `mtw.db`.
+Find the set in `instance/_data/backups/sets/`.
+Add `--management-name FILENAME.db` if different from `mtw.db`.
 Restart the host MTW app and worker after completion.

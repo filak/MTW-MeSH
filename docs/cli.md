@@ -1,0 +1,180 @@
+# MTW management CLI reference
+
+Use the same `mtw` command on Windows, Linux, and inside containers.
+Use Python 3.12. Install Java 21 and matching Jena/Fuseki 5.6.0 for native RDF commands.
+Database and instance commands do not require Java. Install the database driver required
+by the selected backend. Docker includes these runtime components.
+
+## Install with pip
+
+Create and activate a Python 3.12 virtual environment. From the repository, run:
+
+```text
+python -m pip install .
+mtw --help
+```
+
+For development, install `requirements_dev.txt`, then run `python -m pip install -e .`.
+Use `python -m mtw` if `mtw` is not on `PATH`.
+See [pip local installation](https://pip.pypa.io/en/stable/topics/local-project-installs/).
+
+## Select configuration
+
+Use `--instance-dir PATH` or `MTW_INSTANCE_DIR`. The default is `instance` in the
+current directory. Use an absolute path for scheduled tasks and production services.
+Use `--config PATH` or `MTW_CONFIG` to select the main INI. The default is
+`INSTANCE/conf/mtw.ini`. `MTW_INSTALL_CONFIG` remains a compatibility alias.
+Explicit CLI paths are relative to the current directory. Paths from INI settings
+are relative to the selected INI directory. Common options can follow a subcommand.
+
+Resolve values in this order: CLI argument, environment variable, INI value, default.
+Use `--set SECTION.OPTION=VALUE` to override a public INI setting for one command.
+For example, `--set sparqlconf.SPARQL_HOST=http://127.0.0.1:3030/` selects a local endpoint.
+Never put credentials in `--set`, shell arguments, or the main INI.
+Keep private settings in `INSTANCE/conf/cred/mtw.secrets.ini`.
+For native commands, use the INI or environment variables instead of `.env`.
+
+| CLI option | Environment | INI `[management]` | Default |
+| --- | --- | --- | --- |
+| `--data-dir` | `MTW_DATA_DIR` | `DATA_DIR` | `INSTANCE/rdf` |
+| `--backup-dir` | `MTW_BACKUP_DIR` | `BACKUP_DIR` | `INSTANCE/_data/backups` |
+| `--management-dir` | `MTW_MANAGEMENT_DIR` | `MANAGEMENT_DIR` | `INSTANCE/db` |
+| `--jena-home` | `MTW_JENA_HOME` | `JENA_HOME` | `./jena` |
+| `--fuseki-jar` | `MTW_FUSEKI_JAR` | `FUSEKI_JAR` | `FUSEKI_HOME/fuseki-server.jar`, or `./fuseki/fuseki-server.jar` |
+| `--assembler` | `MTW_ASSEMBLER` | `ASSEMBLER` | Packaged Jena 5 assembler |
+| `--java` | `MTW_JAVA` | `JAVA` | `java` on `PATH` |
+
+Use `MANAGEMENT_DIR` only when RDF tools need a separate SQLite mount.
+Instance and database commands use the configured SQLite filename in `INSTANCE/db`.
+
+Set RDF input values in `[rdf]`: `MESH_FILE`, `MESH_URL`, and `MESH_SHA256`.
+Existing `[docker]` aliases remain valid. Conflicting aliases fail validation.
+Use `--mesh`, `--url`, and `--mesh-sha256`, or their `MTW_MESH_*` environment values,
+to override these settings. A selected file suppresses the configured download URL.
+The explicit `--url` option overrides a configured file.
+The year comes from `--year`, `MTW_YEAR`, or `[appconf] TARGET_YEAR`.
+The source namespace comes from `--source-ns`, `MTW_SOURCE_NS`, or `[sparqlconf] SOURCE_NS`.
+
+Use `--host`, `--port`, and app `--prefix` for serving and health commands.
+Their defaults are loopback, the existing service ports, and app prefix `mtw`.
+Environment/INI names are `MTW_APP_BIND`/`APP_BIND`, `MTW_WORKER_BIND`/`WORKER_BIND`,
+`MTW_APP_PORT`/`APP_PORT`, `MTW_WORKER_PORT`/`WORKER_PORT`, and `MTW_APP_PREFIX`/`APP_PREFIX`.
+`MTW_WEB_PREFIX` is a compatibility fallback. Fuseki uses `MTW_FUSEKI_PORT`/`FUSEKI_PORT`.
+
+## Commands
+
+| Command | Purpose |
+| --- | --- |
+| `mtw instance prepare` | Copy missing public defaults. Create input and backup directories. |
+| `mtw instance validate` | Validate installation configuration without migrating data. |
+| `mtw instance init` | Initialize a new SQLite installation or validate an existing installation. Preserve keys and counter. |
+| `mtw database init` | Initialize an empty selected SQLite, MSSQL, or PostgreSQL database. |
+| `mtw database migrate [--upgrade] [--vacuum]` | Validate or explicitly apply Alembic revisions. |
+| `mtw instance set-admin --login NAME` | Explicitly replace administrator credentials and application keys. Prompt for the password. |
+| `mtw instance backup-sqlite [--name NAME.bak]` | Create an integrity-checked SQLite backup. |
+| `mtw instance restore-sqlite --database FILE` | Restore SQLite into an unused configured filename. |
+| `mtw instance restore --bundle DIRECTORY` | Verify and restore a matching portable SQLite/instance set. Restore RDF separately. |
+| `mtw instance update-year --year YEAR` | Explicitly update year history and clear derived caches. |
+| `mtw rdf clean --year YEAR --mesh FILE` | Load English RDF into unused storage and build the index. |
+| `mtw rdf restore --backup FILE` | Restore all RDF graphs into unused storage. |
+| `mtw rdf update --year YEAR --mesh FILE --translations FILE` | Combine new English RDF with retained translations. |
+| `mtw rdf ensure` | Retain a completed matching dataset, or prepare unused storage. |
+| `mtw rdf backup-rdf [--name NAME.nq.gz]` | Dump all graphs from a stopped RDF store. |
+| `mtw backup [--name NAME]` | Create a matching SQLite, RDF, configuration, resource, and key bundle. |
+| `mtw rdf serve [--ui]` | Serve completed RDF storage. Use the anonymous UI only on loopback. |
+| `mtw app`, `mtw worker` | Start separate existing Flask/Waitress services. |
+| `mtw app-health`, `mtw worker-health`, `mtw fuseki-health` | Check existing service endpoints. Fuseki uses `/$/ping`. |
+
+Use `--backup FILE.nt.gz` instead of `--translations` to reuse the existing
+translation splitter. Preserve its documented N-Triples and predicate limits.
+Use N-Quads backups to preserve named graphs. Use native backend backup and restore
+procedures for MSSQL and PostgreSQL. Portable bundles currently require SQLite.
+Do not treat backend selection as data conversion.
+
+For explicit instance restore, use `--database FILE --config FILE --admin FILE --counter FILE`.
+`--config` selects the source INI for this operation. The restored INI is written to
+the destination instance. `--password-file FILE` can supply a private administrator
+password without placing it in the command line.
+
+## Native workflow
+
+Use the same commands in PowerShell and a Linux shell. Replace example absolute paths.
+
+```text
+mtw instance prepare --instance-dir INSTANCE
+mtw instance validate --instance-dir INSTANCE
+mtw rdf clean --instance-dir INSTANCE --year 2027 --mesh INPUT.nt.gz --jena-home JENA --fuseki-jar FUSEKI/fuseki-server.jar
+mtw instance init --instance-dir INSTANCE
+```
+
+Review `INSTANCE/conf/mtw.ini` after preparation and before validation.
+Read the generated initial password from the private file reported by initialization.
+An existing installation retains the legacy filename `docker-initial-admin-password.txt`.
+Start `mtw rdf serve`, `mtw worker`, and `mtw app` in separate processes.
+Use a service manager for native production. For local HTTP evaluation only, use
+`mtw app --relax`. Keep worker authentication enabled. Use a trusted HTTPS proxy
+and secure cookies for production.
+
+## Docker and remote workflow
+
+Use the `mtw` service for management commands. It runs the same subcommands as native `mtw`:
+
+```text
+docker compose -f compose.install.yaml stop app worker fuseki
+docker compose -f compose.install.yaml run --rm --no-deps mtw backup --name before-upgrade
+docker compose -f compose.install.yaml run --rm --no-deps mtw database migrate
+docker compose -f compose.install.yaml run --rm --no-deps mtw database migrate --upgrade
+docker compose -f compose.install.yaml up -d --wait
+```
+
+Validation must succeed before applying a migration. Check the retained backup.
+For read-only checks in running containers, use `docker compose exec -T SERVICE mtw COMMAND`.
+Do not run offline storage operations with `exec` against the active Fuseki process.
+The development Compose file runs only Fuseki. Stop the host app and worker separately.
+
+For remote Docker, configure a standard authenticated Docker context. Use the same
+Compose project and absolute daemon-host storage paths for every command:
+
+```text
+docker --context production compose -f compose.install.yaml run --rm --no-deps mtw database migrate
+```
+
+Put inputs and bind-mount directories on the remote Docker host.
+See [Docker contexts](https://docs.docker.com/engine/manage-resources/contexts/)
+and [bind mounts](https://docs.docker.com/engine/storage/bind-mounts/).
+
+## Database upgrades and recovery
+
+For legacy MTW data, stop all writers and retain matching management/RDF backups,
+configuration, private settings, administrator keys, and `pid_counter.json`.
+Create `conf/cred/mtw.secrets.ini` from the new `conf/cred/mtw.secrets.example.ini` template.
+Move applicable private settings from the legacy configuration into the new file.
+Restore into unused destinations. Do not initialize a replacement database.
+Set the historical `TIMEZONE`, validate with `mtw database migrate`, then apply
+`mtw database migrate --upgrade`. Run `mtw instance init` only after migration
+to validate the restored installation. See [legacy upgrade](docker-legacy-upgrade.md).
+
+Follow [UTC database migration](database.md#utc-database-migration) for historical data.
+For server databases, verify a backend-native backup before upgrading.
+Use `--vacuum` only with SQLite and `--upgrade`.
+If compaction fails, the migration remains applied. Restore matching backups for rollback.
+
+An old installation without its counter needs a separately reviewed counter-recovery
+procedure. The CLI refuses to invent an empty counter for an existing database.
+Do not reset administrator keys unless the upgrade procedure explicitly requires it.
+
+Stop the MTW app, worker, legacy launchers, and external writers before offline commands.
+Use local storage. Do not use network filesystems or delete persistent OS lock files.
+If `_lockdb.lock` remains after abrupt termination, confirm that no operation or writer
+is running before removing that maintenance flag. Never remove an active lock.
+
+Failed RDF preparations remain incomplete. Select fresh storage before retrying.
+Restore and backup refuse existing destinations. Protect backups because they include
+private configuration and keys. On Windows, restrict instance and backup ACLs to
+the service account and administrators; POSIX permission bits do not configure ACLs.
+Keep previous storage for rollback.
+
+Exit codes are `0` for success, `1` for an operation failure, `2` for invalid syntax,
+and `130` for interruption. Logs use standard output/error and do not print passwords.
+
+For implementation details, see [Management CLI constraints](../specs/PROJECT.md#management-cli).

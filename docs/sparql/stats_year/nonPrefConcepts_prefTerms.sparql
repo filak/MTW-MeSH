@@ -1,3 +1,5 @@
+# Diagnostic summary of stats/meshv_pref, meshv_nonPref, mesht_pref, mesht_nonPref.
+# Counts all records; no date filter. Select the dataset year through PREFIX mesh.
 PREFIX rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 PREFIX xsd:  <http://www.w3.org/2001/XMLSchema#>
@@ -17,7 +19,6 @@ WHERE {
   BIND(meshv:preferredTerm as ?p)
   ?c ?p ?t .
   ?d meshv:concept ?c .
-  ?d meshv:active true .
   ?d rdf:type ?type
   FILTER(?type IN(meshv:TopicalDescriptor,meshv:GeographicalDescriptor,meshv:PublicationType,meshv:CheckTag,meshv:Qualifier))
 } GROUP BY ?p ?type
@@ -27,7 +28,6 @@ WHERE {
   BIND(mesht:preferredTerm as ?p)
   ?c ?p ?t .
   ?d meshv:concept ?c .
-  ?d meshv:active true .
   ?d rdf:type ?type
   FILTER(?type IN(meshv:TopicalDescriptor,meshv:GeographicalDescriptor,meshv:PublicationType,meshv:CheckTag,meshv:Qualifier))
 } GROUP BY ?p ?type

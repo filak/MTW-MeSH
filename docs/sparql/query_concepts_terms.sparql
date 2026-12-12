@@ -1,3 +1,8 @@
+# Template: src/shared/templates/sparql/concepts_terms.sparql
+# Example configuration: Czech (cs), current MeSH namespace.
+
+## Descriptor query v1.0 - concept terms
+
 PREFIX rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 PREFIX xsd:  <http://www.w3.org/2001/XMLSchema#>
@@ -5,10 +10,8 @@ PREFIX owl:  <http://www.w3.org/2002/07/owl#>
 PREFIX meshv:  <http://id.nlm.nih.gov/mesh/vocab#>
 PREFIX mesh:   <http://id.nlm.nih.gov/mesh/>
 PREFIX text:   <http://jena.apache.org/text#>
+PREFIX meshx:  <http://mesh.medvik.cz/link/>
 PREFIX mesht:  <http://www.medvik.cz/schema/mesh/vocab/#>
-PREFIX meshx: <http://mesh.medvik.cz/link/>
-
-## D009369  D042361  D005123 D000998
 
 SELECT * {
 {SELECT ?c ?ctype ?label ?t ?ttype ?tlabel ?rel
@@ -17,7 +20,7 @@ SELECT * {
 {
 {SELECT *
 WHERE {
-  mesh:D000935  meshv:preferredConcept ?c .
+  mesh:D009369 meshv:preferredConcept ?c .
   ?c rdfs:label ?label .
   BIND('A' as ?ctype) .
   ?c meshv:preferredTerm ?t .
@@ -28,7 +31,7 @@ WHERE {
   } UNION {
 SELECT *
 WHERE {
-  mesh:D000935  meshv:preferredConcept ?c .
+  mesh:D009369 meshv:preferredConcept ?c .
   ?c rdfs:label ?label .
   BIND('A' as ?ctype) .
   ?c mesht:preferredTerm ?t .
@@ -50,7 +53,7 @@ WHERE {
   } UNION {
 SELECT *
 WHERE {
-  mesh:D000935  meshv:preferredConcept ?c .
+  mesh:D009369 meshv:preferredConcept ?c .
   ?c rdfs:label ?label .
   BIND('A' as ?ctype) .
   ?c meshv:term ?t .
@@ -60,7 +63,7 @@ WHERE {
   } UNION {
 SELECT *
 WHERE {
-  mesh:D000935  meshv:preferredConcept ?c .
+  mesh:D009369 meshv:preferredConcept ?c .
   ?c rdfs:label ?label .
   BIND('A' as ?ctype) .
   ?c mesht:term ?t .
@@ -70,7 +73,7 @@ WHERE {
   } UNION {
 SELECT *
 WHERE {
-  mesh:D000935  meshv:concept ?c .
+  mesh:D009369 meshv:concept ?c .
   ?c rdfs:label ?label .
   BIND('N' as ?ctype) .
   ?c meshv:preferredTerm ?t .
@@ -92,7 +95,7 @@ WHERE {
   } UNION {
 SELECT *
 WHERE {
-  mesh:D000935  meshv:concept ?c .
+  mesh:D009369 meshv:concept ?c .
   ?c rdfs:label ?label .
   BIND('N' as ?ctype) .
   ?c meshv:term ?t .
@@ -102,7 +105,7 @@ WHERE {
   } UNION {
 SELECT *
 WHERE {
-  mesh:D000935  meshv:concept ?c .
+  mesh:D009369  meshv:concept ?c .
   ?c rdfs:label ?label .
   BIND('N' as ?ctype) .
   ?c mesht:preferredTerm ?t .
@@ -112,7 +115,7 @@ WHERE {
   } UNION {
 SELECT *
 WHERE {
-  mesh:D000935  meshv:concept ?c .
+  mesh:D009369  meshv:concept ?c .
   ?c rdfs:label ?label .
   BIND('N' as ?ctype) .
   ?c mesht:term ?t .
@@ -122,7 +125,7 @@ WHERE {
   } UNION {
 SELECT *
 WHERE {
-  mesh:D000935  mesht:concept ?c .
+  mesh:D009369 mesht:concept ?c .
   BIND('N' as ?ctype) .
   ?c mesht:preferredTerm ?t .
   BIND('B' as ?ttype) .
@@ -144,7 +147,7 @@ WHERE {
   } UNION {
 SELECT *
 WHERE {
-  mesh:D000935  mesht:concept ?c .
+  mesh:D009369 mesht:concept ?c .
   BIND('N' as ?ctype) .
   ?c mesht:term ?t .
   BIND('N' as ?ttype) .
@@ -161,36 +164,37 @@ GROUP BY ?c ?ctype ?label ?t ?ttype ?tlabel ?rel
 ORDER BY ?ctype ?ttype ?tlabel
 }
 
-  #{% if concept %}
-    #FILTER (?c in ({{ concept }}))
-    FILTER (?c in (mesh:M0001347))
-  #{% endif %}
-
   OPTIONAL {?c meshv:identifier ?cpid }
   OPTIONAL {?t meshv:identifier ?tpid }
 
-  #OPTIONAL {?c meshv:scopeNote ?scn}
+  OPTIONAL {
+    ?c mesht:sourceNote ?sourceNote
+    FILTER (LANG(?sourceNote) = "cs")
+  }
+  OPTIONAL {?c meshv:scopeNote ?scn}
   OPTIONAL {
     ?c mesht:scopeNote ?scnt
-    ##FILTER (LANG(?scnt) = '{{ config.TARGET_LANG }}')
-    FILTER (LANG(?scnt) = 'csX')
+    FILTER (LANG(?scnt) = "cs")
     }
   OPTIONAL {
     ?c mesht:scopeNote ?scne
-    FILTER (LANG(?scne) = 'enX')
+    FILTER (LANG(?scne) = 'en')
     }
   OPTIONAL {?c meshv:active ?cactive }
   OPTIONAL {?c mesht:active ?cactive }
   OPTIONAL {?t meshv:active ?tactive }
+  OPTIONAL {?t mesht:active ?tactive }
   OPTIONAL {?t meshv:lexicalTag ?ltag }
   OPTIONAL {?t mesht:lexicalTag ?ltag }
   OPTIONAL {?c mesht:identifier ?cpid }
   OPTIONAL {?t mesht:identifier ?tpid }
-  OPTIONAL {?c mesht:notTranslatable ?ntx}
+  OPTIONAL {?c mesht:notTranslatable ?ntx }
   OPTIONAL {?c mesht:translatorsNote ?cnote }
   OPTIONAL {?t mesht:translatorsNote ?tnote }
   OPTIONAL {?t meshv:dateCreated ?dateCreated }
   OPTIONAL {?t mesht:dateCreated ?dateCreated }
+  OPTIONAL {?t mesht:dateUpdated ?dateUpdated }
+  OPTIONAL {?c mesht:dateDeleted ?dateDeleted }
   OPTIONAL {
     ?c mesht:preferredTerm ?tx .
     BIND('OK' as ?status)
@@ -200,4 +204,3 @@ ORDER BY ?ctype ?ttype ?tlabel
     BIND('TRX' as ?status)
   }
 }
-

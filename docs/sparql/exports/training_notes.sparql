@@ -1,3 +1,8 @@
+# Template: src/shared/templates/sparql/exports/training_notes.sparql
+# Example configuration: Czech (cs), current MeSH namespace.
+
+## MeSH training export - notes query v1.1
+
 PREFIX rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 PREFIX xsd:  <http://www.w3.org/2001/XMLSchema#>
@@ -8,21 +13,18 @@ PREFIX text:   <http://jena.apache.org/text#>
 PREFIX meshx:  <http://mesh.medvik.cz/link/>
 PREFIX mesht:  <http://www.medvik.cz/schema/mesh/vocab/#>
 
-## MeSH training export - notes query v1.0
-
 SELECT ?status ?tstatus ?tt ?dui ?cui ?label ?note
        (GROUP_CONCAT(DISTINCT ?trn ; separator='~') AS ?trns)
 WHERE {
   {
     ?c meshv:note ?note .
     ?c rdf:type ?otype .
-    FILTER(?otype IN(meshv:SCR_Anatomy, meshv:SCR_Disease, meshv:SCR_Chemical, meshv:SCR_Population, meshv:SCR_Protocol))
+    FILTER(?otype IN(meshv:SCR_Anatomy, meshv:SCR_Disease, meshv:SCR_Chemical, meshv:SCR_Organism, meshv:SCR_Population, meshv:SCR_Protocol))
     # Assume absence of meshv:active as true
-    BIND(IF(EXISTS { ?c meshv:active false }, false, true) AS ?status)
+    BIND(NOT EXISTS { ?c meshv:active false } AS ?status)
     ?c meshv:identifier ?cui .
     ?c rdfs:label ?label .
-    FILTER (?cui IN ("C011536")) .
-	?c meshv:preferredMappedTo ?d .
+	  ?c meshv:preferredMappedTo ?d .
     ?d meshv:identifier ?dui .
     OPTIONAL { ?d meshv:active ?tstatus }
     OPTIONAL {
@@ -36,10 +38,9 @@ WHERE {
     ?c meshv:scopeNote ?note .
     ?c meshv:identifier ?cui .
     ?c rdfs:label ?label .
-    FILTER (?cui IN ("M000761585")) .
     # Assume absence of meshv:active as true
-    BIND(IF(EXISTS { ?c meshv:active false }, false, true) AS ?status)
-	?d meshv:preferredConcept ?c .
+    BIND(NOT EXISTS { ?c meshv:active false } AS ?status)
+	  ?d meshv:preferredConcept ?c .
     ?d meshv:identifier ?dui .
     OPTIONAL { ?d meshv:active ?tstatus }
     OPTIONAL {
@@ -51,13 +52,12 @@ WHERE {
   UNION
   {
     ?c mesht:scopeNote ?note .
+    # Assume absence of meshv:active as true
+    BIND(NOT EXISTS { ?c meshv:active false } AS ?status)
     ?c meshv:identifier ?cui .
     ?c mesht:preferredTerm ?tp .
     ?tp mesht:prefLabel ?label .
-    FILTER (?cui IN ("M0013309")) .
-    # Assume absence of meshv:active as true
-    BIND(IF(EXISTS { ?c meshv:active false }, false, true) AS ?status)
-	?d meshv:preferredConcept ?c .
+	  ?d meshv:preferredConcept ?c .
     ?d meshv:identifier ?dui .
     OPTIONAL { ?d meshv:active ?tstatus }
     OPTIONAL {
@@ -68,4 +68,4 @@ WHERE {
   }
 }
 GROUP BY ?status ?tstatus ?tt ?dui ?cui ?label ?note
-LIMIT 100
+#LIMIT 100

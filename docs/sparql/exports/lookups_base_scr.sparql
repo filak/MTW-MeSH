@@ -1,3 +1,8 @@
+# Template: src/shared/templates/sparql/exports/lookups_scr.sparql
+# Example configuration: Czech (cs), current MeSH namespace.
+
+## Base SCR export query v1.1
+
 PREFIX rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 PREFIX xsd:  <http://www.w3.org/2001/XMLSchema#>
@@ -8,16 +13,15 @@ PREFIX text:   <http://jena.apache.org/text#>
 PREFIX meshx:  <http://mesh.medvik.cz/link/>
 PREFIX mesht:  <http://www.medvik.cz/schema/mesh/vocab/#>
 
-SELECT ?dui ?cui ?src ?den
+SELECT ?dui ?cui ?src ?dtype ?den
        (GROUP_CONCAT(DISTINCT ?pterm ; separator='~') AS ?terms)
 WHERE {
-    VALUES ?src { "C011536" "C567045" "C564258" }
-    ?sc meshv:identifier ?src .
     ?sc rdf:type ?dtype .
-    FILTER(?dtype IN(meshv:SCR_Anatomy, meshv:SCR_Disease, meshv:SCR_Chemical, meshv:SCR_Organism, meshv:SCR_Population, meshv:SCR_Protocol))
+    FILTER(?dtype IN(meshv:SCR_Anatomy, meshv:SCR_Disease, meshv:SCR_Chemical, meshv:SCR_Organism, meshv:SCR_Population, meshv:SCR_Protocol)) .
+    ?sc meshv:identifier ?src .
     # Assume absence of meshv:active as true
-    BIND(IF(EXISTS { ?sc meshv:active false }, false, true) AS ?status) .
-	FILTER(?status = true) .
+    BIND(NOT EXISTS { ?sc meshv:active false } AS ?status)
+    FILTER(?status = true) .
     ?sc meshv:preferredConcept ?c .
     ?c meshv:identifier ?cui .
     ?c meshv:preferredTerm ?t .
@@ -29,6 +33,5 @@ WHERE {
       ?pt meshv:prefLabel ?pterm
     }
 }
-GROUP BY ?dui ?cui ?src ?den
-ORDER BY ?dui
-LIMIT 100
+GROUP BY ?dui ?cui ?src ?dtype ?den
+#LIMIT 100

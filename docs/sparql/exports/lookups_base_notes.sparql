@@ -1,3 +1,8 @@
+# Template: src/shared/templates/sparql/exports/lookups_notes.sparql
+# Example configuration: Czech (cs), current MeSH namespace.
+
+## Base notes export query v1.0
+
 PREFIX rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 PREFIX xsd:  <http://www.w3.org/2001/XMLSchema#>
@@ -11,10 +16,9 @@ PREFIX mesht:  <http://www.medvik.cz/schema/mesh/vocab/#>
 SELECT ?dui ?cui ?scn ?scnt ?an ?tan ?cx ?tcx ?hn ?thn ?ol ?pm
        (GROUP_CONCAT(DISTINCT ?prev ; separator='~') AS ?pi)
 WHERE {
-  VALUES ?dui { "D001794" "D007676" "D009203" "D005585" "D008099" "Q000032" "D013827" "D000098346" }
-  ?d meshv:identifier ?dui .
   ?d rdf:type ?dtype .
   FILTER(?dtype IN(meshv:TopicalDescriptor,meshv:GeographicalDescriptor,meshv:PublicationType,meshv:CheckTag,meshv:Qualifier))
+  ?d meshv:identifier ?dui .
   ?d meshv:preferredConcept ?c .
   ?c meshv:identifier ?cui .
   OPTIONAL { ?c meshv:scopeNote ?scn }
@@ -32,4 +36,4 @@ WHERE {
   OPTIONAL { ?d meshv:previousIndexing ?prev }
 }
 GROUP BY ?dui ?cui ?scn ?scnt ?an ?tan ?cx ?tcx ?hn ?thn ?ol ?pm
-LIMIT 10
+#LIMIT 100

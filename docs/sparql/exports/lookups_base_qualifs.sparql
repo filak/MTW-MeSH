@@ -1,3 +1,8 @@
+# Template: src/shared/templates/sparql/exports/lookups_qualifs.sparql
+# Example configuration: Czech (cs), current MeSH namespace.
+
+## Base allowed qualifs export query v1.1
+
 PREFIX rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 PREFIX xsd:  <http://www.w3.org/2001/XMLSchema#>
@@ -11,23 +16,20 @@ PREFIX mesht:  <http://www.medvik.cz/schema/mesh/vocab/#>
 SELECT ?dui
       (GROUP_CONCAT(DISTINCT ?qui ; separator='~') AS ?qa)
 WHERE {
-  BIND(mesh:D005123 as ?d)
   ?d rdf:type ?dtype .
   FILTER(?dtype IN(meshv:TopicalDescriptor,meshv:GeographicalDescriptor,meshv:PublicationType,meshv:CheckTag))
 
   # Assume absence of meshv:active as true
-  BIND(IF(EXISTS { ?d meshv:active false }, false, true) AS ?actived) .
+  BIND(NOT EXISTS { ?d meshv:active false } AS ?active)
+  FILTER(?active)
 
-  FILTER(?actived)
   ?d meshv:identifier ?dui .
   ?d meshv:allowableQualifier ?q .
 
-  # Assume absence of meshv:active as true
-  ##BIND(IF(EXISTS { ?q meshv:active false }, false, true) AS ?activeq) .
+  ##BIND(NOT EXISTS { ?q meshv:active false } AS ?activeq)
   ##FILTER(?activeq)
-  
+
   ?q meshv:identifier ?qui
 }
 GROUP BY ?dui
-### LIMIT 100
-
+#LIMIT 100

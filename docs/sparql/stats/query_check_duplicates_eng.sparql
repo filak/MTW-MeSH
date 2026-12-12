@@ -1,3 +1,8 @@
+# Template: src/shared/templates/sparql/reports/todo_duplicates_eng.sparql
+# Example configuration: Czech (cs), current MeSH namespace.
+
+### Search for duplicates in official dataset v1.1
+
 PREFIX rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 PREFIX xsd:  <http://www.w3.org/2001/XMLSchema#>
@@ -8,16 +13,14 @@ PREFIX text:   <http://jena.apache.org/text#>
 PREFIX meshx:  <http://mesh.medvik.cz/link/>
 PREFIX mesht:  <http://www.medvik.cz/schema/mesh/vocab/#>
 
-### Search for duplicates in official dataset v1.0
-
 SELECT ?trx ?ttype ?cnt ?ids {
 {
 SELECT ?trx ?ttype (count(*) as ?cnt)
     (GROUP_CONCAT(DISTINCT ?dui ; separator='~') AS ?ids)
 WHERE {
   ?d rdf:type ?type .
-  ?d meshv:active true .
   FILTER(?type IN(meshv:TopicalDescriptor,meshv:GeographicalDescriptor,meshv:PublicationType,meshv:CheckTag))
+  FILTER NOT EXISTS { ?d meshv:active false }
   ?d meshv:identifier ?dui .
   ?d meshv:preferredConcept|meshv:concept ?c .
   ?c meshv:preferredTerm|meshv:term ?t .
@@ -33,8 +36,8 @@ SELECT ?trx ?ttype (count(*) as ?cnt)
    (GROUP_CONCAT(DISTINCT ?dui ; separator='~') AS ?ids)
 WHERE {
   ?d rdf:type ?type .
-  ?d meshv:active true .
   FILTER(?type IN(meshv:Qualifier))
+  FILTER NOT EXISTS { ?d meshv:active false }
   ?d meshv:identifier ?dui .
   ?d meshv:preferredConcept|meshv:concept ?c .
   ?c meshv:preferredTerm|meshv:term ?t .

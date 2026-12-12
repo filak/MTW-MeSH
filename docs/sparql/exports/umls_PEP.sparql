@@ -1,3 +1,8 @@
+# Template: src/shared/templates/sparql/exports/umls.sparql (PEP branch).
+# Example UMLS language: CZE.
+## UMLS export query v1.1
+
+
 PREFIX rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 PREFIX xsd:  <http://www.w3.org/2001/XMLSchema#>
@@ -8,16 +13,19 @@ PREFIX text:   <http://jena.apache.org/text#>
 PREFIX meshx:  <http://mesh.medvik.cz/link/>
 PREFIX mesht:  <http://www.medvik.cz/schema/mesh/vocab/#>
 
-SELECT distinct ?tstatus ?dui ?cui ?lang ?tty ?str ?tui ?scn
+SELECT distinct ?status ?tstatus ?dui ?cui ?lang ?tty ?str ?tui
+(group_concat(?scnt;separator="|") as ?scn)
 WHERE {
   BIND('PEP' as ?tty)
-  BIND('CZE' as ?lang)
-  ##BIND(mesh:D000998 as ?d)
+  BIND("CZE" as ?lang)
   ?d rdf:type ?type
   FILTER(?type IN(meshv:TopicalDescriptor,meshv:GeographicalDescriptor,meshv:PublicationType,meshv:CheckTag,meshv:Qualifier))
   ?d meshv:identifier ?dui .
+
+  BIND(NOT EXISTS { ?d meshv:active false } AS ?status)
+
   ?d meshv:concept|mesht:concept ?c .
-  ?c meshv:identifier|mesht:identifier ?cui .
+  OPTIONAL { ?c meshv:identifier|mesht:identifier ?cui }
   ?c mesht:preferredTerm ?t .
   ?t mesht:prefLabel ?val .
   BIND(STR(?val) AS ?str)
@@ -25,7 +33,8 @@ WHERE {
   OPTIONAL { ?t mesht:active ?tstatus }
   OPTIONAL {
       ?c mesht:scopeNote ?scnval
-      BIND(STR(?scnval) AS ?scn)
+      BIND(STR(?scnval) AS ?scnt)
       }
 }
-LIMIT 100
+GROUP BY ?status ?tstatus ?dui ?cui ?lang ?tty ?str ?tui
+#LIMIT 10

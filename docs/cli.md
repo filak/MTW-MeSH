@@ -53,10 +53,55 @@ For native commands, use the INI or environment variables instead of `.env`.
 | `--data-dir` | `MTW_DATA_DIR` | `DATA_DIR` | `INSTANCE/rdf` |
 | `--backup-dir` | `MTW_BACKUP_DIR` | `BACKUP_DIR` | `INSTANCE/_data/backups` |
 | `--management-dir` | `MTW_MANAGEMENT_DIR` | `MANAGEMENT_DIR` | `INSTANCE/db` |
-| `--jena-home` | `MTW_JENA_HOME` | `JENA_HOME` | `./jena` |
-| `--fuseki-jar` | `MTW_FUSEKI_JAR` | `FUSEKI_JAR` | `FUSEKI_HOME/fuseki-server.jar`, or `./fuseki/fuseki-server.jar` |
+| `--jena-home` | `JENA_HOME` | `JENA_HOME` | `./jena` |
+| `--fuseki-home` | `FUSEKI_HOME` | `FUSEKI_HOME` | `./fuseki` |
+| `--fuseki-base` | `FUSEKI_BASE` | `FUSEKI_BASE` | Fuseki default runtime directory |
 | `--assembler` | `MTW_ASSEMBLER` | `ASSEMBLER` | Packaged Jena 5 assembler |
 | `--java` | `MTW_JAVA` | `JAVA` | `java` on `PATH` |
+
+`JENA_HOME` selects the Jena distribution that contains `lib/`.
+`FUSEKI_HOME` selects the Fuseki distribution that contains `fuseki-server.jar`.
+`FUSEKI_BASE` selects the Fuseki runtime directory.
+The CLI passes the selected runtime directory to the server process.
+For `rdf serve --ui`, it uses a separate `mtw-dev/` directory under the selected
+base. Without an explicit base, the development UI uses `DATA_DIR/fuseki-dev`.
+The service's `shiro.ini` remains unchanged.
+The CLI does not use `MTW_JENA_HOME` or `JENAROOT`.
+Select RDF database and index paths through the assembler as described below.
+
+For standalone Fuseki, select the service's assembler in the main INI:
+
+```ini
+[management]
+
+### Uncomment these if running Fuseki as standalone service (Windows)
+ASSEMBLER = mesh.ttl
+ASSEMBLER_PATHS = true
+```
+
+`ASSEMBLER` is relative to the selected INI directory. Database and index paths
+inside the assembler are relative to the command's working directory.
+Prefer absolute storage paths for services.
+`ASSEMBLER_PATHS` also accepts `MTW_ASSEMBLER_PATHS`, `--assembler-paths`, and
+`--no-assembler-paths`, with the standard configuration precedence.
+`--set management.ASSEMBLER_PATHS=true` overrides the environment for one command.
+The setting applies to `mtw rdf` commands and `mtw backup`.
+Other commands do not require access to the assembler.
+Standalone mode overrides `DATA_DIR` and `MTW_DATA_DIR`. Do not combine it with
+`--data-dir`. Without this mode, `--assembler` selects a template and
+`--data-dir` selects the storage root.
+
+`mtw rdf serve`, `mtw rdf backup`, and `mtw backup` accept an existing standalone
+TDB2 store without `ready.json`. The CLI does not add preparation metadata to
+that store. Bundle metadata records an unknown year and source namespace when
+preparation metadata is unavailable. Jena validates the database when it opens it.
+Serving also requires an existing Lucene index at `text:directory`.
+A `preparing` marker blocks these commands until the incomplete preparation is
+resolved. `mtw rdf ensure` requires recorded year and source-namespace metadata
+to retain an existing store. It does not reload an unmarked standalone store.
+New preparation still requires unused database and index directories.
+The CLI preserves the source assembler and existing data.
+Use PowerShell or the service manager to stop and start standalone services.
 
 Use `MANAGEMENT_DIR` only when RDF tools need a separate SQLite mount.
 Instance and database commands use the configured SQLite filename in `INSTANCE/db`.
@@ -111,22 +156,24 @@ for service environments.
 | `mtw instance update-year --year YEAR` | Explicitly update year history and clear derived caches. |
 | `mtw rdf clean --year YEAR --mesh FILE` | Load English RDF into unused storage and build the index. |
 | `mtw rdf restore --backup FILE` | Restore all RDF graphs into unused storage. |
-| `mtw rdf update --year YEAR --mesh FILE --translations FILE` | Combine new English RDF with retained translations. |
-| `mtw rdf ensure` | Retain a completed matching dataset, or prepare unused storage. |
+| `mtw rdf ensure` | Keep a matching prepared dataset; otherwise initialize unused RDF storage. |
 | `mtw rdf backup [--name NAME.nq.gz]` | Dump all graphs from a stopped RDF store. |
-| `mtw backup [--name NAME]` | Create a matching SQLite, RDF, configuration, resource, and key bundle. |
+| `mtw rdf update --year YEAR --mesh FILE --translations FILE` | Combine new English RDF with retained translations. |
 | `mtw rdf serve [--ui]` | Serve completed RDF storage. Use the anonymous UI only on loopback. |
 | `mtw app`, `mtw worker` | Start separate existing Flask/Waitress services. |
 | `mtw app-health`, `mtw worker-health`, `mtw fuseki-health` | Check existing service endpoints. Fuseki uses `/$/ping`. |
+| `mtw backup [--name NAME]` | Create a matching SQLite, RDF, configuration, resource, and key bundle. |
 
 `mtw backup` includes the full dataset as `fuseki.nq.gz` and default-graph
 translation triples as `translation.nt.gz`. For MTW 1.8.0 annual updates, pass
 that translation file to `mtw rdf update --translations`. Separate execution
 of the legacy `mesh-nt2trx.py` tool is not required.
 
-For legacy N-Triples inputs, `mtw rdf update --backup FILE.nt.gz` uses the
-translation splitter. It accepts `.nt` and `.nt.gz` files and selects only
-`http://www.medvik.cz/schema/mesh/vocab/#` predicates. It rejects N-Quads.
+`mtw rdf update --backup FILE` extracts translations from a full Fuseki backup.
+It accepts `.nq`, `.nq.gz`, `.nt`, and `.nt.gz` files and selects only
+`http://www.medvik.cz/schema/mesh/vocab/#` predicates. For N-Quads, it selects
+only the default graph. Named graphs and old English triples are not imported.
+Use exactly one of `--backup` and `--translations`.
 `mtw rdf restore --backup FILE.nq.gz` restores a full dataset without this splitter.
 Use N-Quads backups to preserve named graphs. Use native backend backup and restore
 procedures for MSSQL and PostgreSQL. Portable bundles currently require SQLite.
@@ -149,7 +196,7 @@ Use the same commands in PowerShell and a Linux shell. Replace example absolute 
 ```text
 mtw instance prepare --instance-dir INSTANCE
 mtw instance validate --instance-dir INSTANCE
-mtw rdf clean --instance-dir INSTANCE --year 2027 --mesh INPUT.nt.gz --jena-home JENA --fuseki-jar FUSEKI/fuseki-server.jar
+mtw rdf clean --instance-dir INSTANCE --year 2027 --mesh INPUT.nt.gz --jena-home JENA --fuseki-home FUSEKI
 mtw instance init --instance-dir INSTANCE
 ```
 

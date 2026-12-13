@@ -2,24 +2,13 @@
 
 This specification defines development and operations constraints.
 Follow [AGENTS.md](../AGENTS.md) for change policy and quality checks.
-Use [README.md](../README.md) for installation, migration, testing, and deployment.
+Use [README.md](../README.md) for developer setup and links to operator guides.
 
 ## Purpose and translation languages
 
-MTW-MeSH supports translation of English MeSH into these configurable target languages:
-
-- Czech (`cze` -> `cs`)
-- French (`fre` -> `fr`)
-- German (`ger` -> `de`)
-- Italian (`ita` -> `it`)
-- Norwegian (`nor` -> `no`)
-- Portuguese (`por` -> `pt`)
-- Croatian (`scr` -> `hr`)
-- Spanish (`spa` -> `es`)
-
-Set `TARGET_LANG` to the two-letter target language code for each configuration.
-Use `src/shared/templates/target_language.html` to map this code to the English
-language name in `src/shared/templates/prompt_trx.html`.
+MTW-MeSH supports translation of English MeSH into a configured target language.
+Use the two-letter `TARGET_LANG` code and the language-name mapping in
+`src/shared/templates/target_language.html` for `prompt_trx.html`.
 Use `SOURCE_NS` for source MeSH resources and `TARGET_NS` for target resources.
 Keep translation processing, validation, views, and exports independent of a
 specific target language. Use the configured target language for RDF language tags.
@@ -29,7 +18,6 @@ not as requirements for other translations.
 
 ## Runtime and source layout
 
-Follow the runtime and deployment requirements in [AGENTS.md](../AGENTS.md#runtime-and-deployment-context).
 During initial development, run the MTW app and worker on the Windows host.
 Use the existing Flask application factories and Waitress production servers.
 
@@ -39,9 +27,8 @@ Use the existing Flask application factories and Waitress production servers.
   export processing, and worker version.
 - `src/shared/` contains configuration loading, common file and text helpers,
   API authentication, logging setup, and SPARQL query execution.
-- `src/` contains the existing development and production entry scripts.
-- `src/tools/` contains the standalone tools. The Windows build places their
-  executables in `dist/tools/`.
+- `src/` contains development and production entry scripts.
+- `src/tools/` contains standalone tools.
 
 The worker and shared Python modules must not import `application`.
 Shared Python modules must not import `worker`.
@@ -64,11 +51,9 @@ Allow anonymous UI access only in this local development mode.
 ### Complete installation
 
 Use `compose.install.yaml` for the complete local Docker installation.
-Build one image for application, worker, Fuseki, and `mtw` management services from the configured remote Git context.
-Use `MTW_VERSION` to select a published tag or full commit for the image.
-Default to `1.8.0` when this value is absent or empty.
-Include this version in image tags. Do not default to a moving branch.
-Allow a local context to test unpublished Docker changes.
+Build one versioned image for application, worker, Fuseki, and management services.
+Use a remote Git tag or full commit. Default an absent or empty `MTW_VERSION` to
+`1.8.0`. Allow an explicit local source context for unpublished changes.
 Use separate MTW app, worker, and Fuseki services.
 Use SQLite in a named volume.
 Do not add a separate SQL server service. Use configurable numeric runtime user
@@ -76,21 +61,17 @@ and group IDs. Use host bind mounts for instance files, read-only RDF inputs,
 and portable backups. Overlay the live SQLite volume at `instance/db`.
 Keep exports and temporary locks shared between the MTW app and worker containers.
 
-Allow development and complete Docker installation to use the same optional `.env`.
-Maintain one shared environment template at the repository root: `.env.example`.
+Use one optional `.env` and root `.env.example` for both Compose installations.
 Keep only Docker build, storage, ports, and runtime identity settings in `.env`.
-Require an explicit `prepare` step before a new complete installation.
-Copy missing repository defaults from the application image into the host instance.
-Preserve existing files. Always use `instance/conf/mtw.ini` in the complete installation.
+Require explicit instance preparation before a new complete installation.
+Always use the host `instance/conf/mtw.ini` in the complete installation.
 Read RDF preparation year and source namespace from this INI.
 Use its optional `[rdf] MESH_FILE`, `MESH_URL`, and `MESH_SHA256` values for RDF inputs.
 Accept `[docker]` aliases for existing installations. Reject conflicting values.
 Validate configuration before loading RDF. Reject mismatched prepared RDF metadata.
-Supply Docker networking, file paths, SQLite selection, and local HTTP security
-settings explicitly through Compose environment values. Resolve these values into a
-private temporary configuration at each startup.
-Keep CSRF protection enabled. Do not rewrite the selected host INI during startup.
-Mount the private configuration file.
+Supply Docker overrides through Compose as defined in
+[CLI configuration and lifecycle](#cli-configuration-and-lifecycle).
+Keep CSRF protection enabled. Mount the private configuration file.
 Keep the default Fuseki server without the administration UI.
 
 ### Storage and startup
@@ -100,7 +81,7 @@ Mount their parent at `/input` read-only in container tools.
 Write standalone SQLite `.bak` files to `instance/_data/backups/db`.
 Write full RDF dumps to `instance/_data/backups/rdf`.
 Write matching portable backup sets to `instance/_data/backups/sets`.
-Use these defaults in both Compose installations. Create these directories during preparation.
+Use these defaults in both Compose installations. Create the directories during preparation.
 Mount the backup parent at `/backups`. Refuse existing backup destinations.
 
 Run initialization as Compose dependencies before application startup.
@@ -111,8 +92,6 @@ Create an empty custom concept counter only for a new database when no counter e
 Generate a private initial administrator password file. Do not print its value.
 Wait for dependency readiness before starting application services.
 Use loopback HTTP with MTW app `--relax` only for local evaluation.
-Enforce worker token authentication as defined in
-[Private configuration and worker authentication](#private-configuration-and-worker-authentication).
 Refuse replacement database initialization when an existing instance loses its SQLite file.
 
 ### Backup and RDF preparation
@@ -123,6 +102,8 @@ resources, administrator keys, the counter, version metadata, and checksums.
 Exclude sessions, caches, stale locks, and generated exports.
 Publish completed backups into the host backup directory without overwriting existing sets.
 Restore into unused storage. Verify checksums before restoring data.
+Restore SQLite through the backup API and check integrity.
+Use native backend procedures for MSSQL and PostgreSQL restores.
 Keep matching snapshots for rollback.
 Invalidate derived application caches when the RDF generation changes.
 Apply annual configuration changes only through an explicit operation.
@@ -137,8 +118,6 @@ For annual updates, combine a new official English RDF dataset with the existing
 translation triples. Retain the previous volume for rollback.
 Keep the management database unchanged. Report missing source references without
 deleting translation data. Review namespace changes separately.
-Restore SQLite through the backup API into an unused filename and check integrity.
-Use native backend procedures for MSSQL and PostgreSQL restores.
 Do not initialize, migrate, or convert an existing database during RDF preparation.
 
 ## Processing boundary
@@ -253,7 +232,6 @@ Test the migration on a restored copy before production use.
 
 ### Initialization
 
-Use `python src/init-database.py --config conf/mtw.ini` to initialize a new database.
 Refuse existing SQLite files and databases that contain tables.
 The SQL Server or PostgreSQL database must already exist and be empty.
 New database initialization creates the UTC schema and records its revision.
@@ -288,7 +266,7 @@ Use the custom `FileSystemCacheMsgspec` backend for Flask-Caching in the MTW app
 Store MessagePack cache files in `instance/cache/` with `msgspec`.
 Use `mmh3` for cache filenames. Compression is disabled by default.
 Keep the Flask-Session cachelib backend and session directory separate.
-Do not reuse cache entries from the previous backend. Regenerate values on cache misses.
+Regenerate values on cache misses.
 
 Keep MTW app templates in `src/application/templates/`.
 Keep SPARQL templates in `src/shared/templates/sparql/`.
@@ -296,7 +274,6 @@ Both application factories register the shared template loader.
 Preserve template names such as `sparql/stats/descriptor.sparql`.
 For frozen executables, load templates from `templates/` beside the executable.
 The Windows build copies both source template directories to this directory.
-Keep static resources in their existing locations.
 
 The descriptor view modal includes the structured `adview` as YAML text.
 Use `sparql/descriptor_view_ag.sparql` to retrieve its concept and term rows.
@@ -366,7 +343,6 @@ Revalidate each database account before each protected request.
 Invalidate the session if the account is removed, disabled, or locked.
 Invalidate the session if the username, password hash, or role changes.
 Revalidate the configured administrator credentials in the same way.
-Sessions created before this validation was introduced require a new login.
 
 Allow descriptor lock changes for contributors, editors, managers, and administrators.
 Allow managers and administrators to override another user's descriptor lock.
@@ -390,7 +366,6 @@ Keep the lock until statistics processing and export conversion finish.
 For both allocation and worker processing, release the lock on exceptions.
 After abrupt process termination, check for a stale lock before starting another operation.
 
-Follow the logging requirements in [AGENTS.md](../AGENTS.md#logging-context).
 In debug mode, also write a separate debug log file.
 Do not log request headers or request environments.
 
@@ -410,7 +385,6 @@ Preserve Lucene search syntax inside the serialized SPARQL search literal.
 
 ## Verification
 
-Follow the verification sequence in [AGENTS.md](../AGENTS.md#verification).
 Use `tests/unit/worker/` to verify the source boundary, worker factory,
 authentication, endpoint dispatch, resource paths, and outputs.
 Block external service calls in unit tests.
@@ -428,15 +402,12 @@ python -m pytest tests/unit/shared/test_sparql_inputs.py tests/unit/worker/test_
 
 ## Management CLI
 
-Install the repository with pip. Register `mtw` through `[project.scripts]`.
-Use Python 3.12 and setuptools packaging. Keep runtime dependencies in
-`requirements_mtw.txt`. Do not add a separate dependency manager.
+Register `mtw` through `[project.scripts]` with setuptools packaging.
 Use `app` for the Flask GUI and `worker` for its separate processing service.
 Keep existing source entry scripts as compatibility entrypoints.
 
 Use the same management services on native Windows, Linux, and in Docker.
 Keep Docker build, lifecycle, remote contexts, and transport outside `mtw`.
-Use one versioned Docker image and separate `fuseki` and `mtw` services.
 Use Fuseki `/$/ping` for readiness. Do not add a replacement health protocol.
 
 Resolve CLI settings in this order: explicit arguments, environment, selected INI,
@@ -444,20 +415,16 @@ then defaults. Keep credentials in the existing private INI. Do not read `.env`
 in native commands. Use explicit instance paths outside the source checkout.
 Package only approved public defaults. Do not package credentials or runtime files.
 
-Use the standard `JENA_HOME` environment variable for the Jena distribution.
-Use `FUSEKI_BASE` for the Fuseki runtime directory, with `--fuseki-base` and
-`[management] FUSEKI_BASE` overrides. Pass it through the server child's
-environment without mutating the parent environment. Resolve the server JAR as
-`FUSEKI_HOME/fuseki-server.jar`. Support `--fuseki-home`, the standard `FUSEKI_HOME`
-environment variable, and `[management] FUSEKI_HOME`. Default to `./fuseki`.
-Do not resolve the JAR through `FUSEKI_BASE`. Do not use `MTW_JENA_HOME` or `JENAROOT`.
+Resolve the server JAR as `FUSEKI_HOME/fuseki-server.jar`.
+Pass `FUSEKI_BASE` through the server child's environment without mutating the
+parent environment. Keep the distribution and runtime directories separate.
 For anonymous development UI mode, use a separate `mtw-dev` directory under the
 configured base, or the existing `DATA_DIR/fuseki-dev` fallback. Preserve service
-security files. Keep CLI, environment, `--set`, and INI precedence consistent.
+security files.
 
 Run `mtw database migrate` for validation. Require `--upgrade` to apply revisions.
 Discover the supported Alembic head instead of hardcoding the UTC revision.
-Never migrate during startup, instance preparation, or RDF preparation.
+Never migrate during startup or preparation.
 Preserve the historical UTC preflight, SQLite backup, and explicit compaction rules.
 Future revisions must include their own validation and backend constraints.
 
@@ -469,25 +436,19 @@ instance lifetime locks. Maintenance also exposes the existing `_lockdb.lock` fl
 Do not treat that flag as a replacement for stopping legacy or external writers.
 Retain incomplete destinations and previous storage for operator recovery.
 
-See [Management CLI](../docs/cli.md) for the command and configuration contract.
+Use [Management CLI](../docs/cli.md) as the authoritative command, option,
+environment-variable, and configuration reference.
 
 ## Installation implementation details
-
-Keep installation guides focused on prerequisites, commands, settings, and
-operator checks. Link to public documentation for general tool usage.
-Keep command internals in this specification.
 
 ### Docker preparation and reports
 
 Use Python 3.12, Java 21, and matching Jena/Fuseki 5.6.0 in the Docker image.
 Verify Jena archives against published SHA512 checksums during the build.
-For unpublished source builds, allow `MTW_VERSION=local` with
-`MTW_SOURCE_CONTEXT=.`. An explicit source context overrides the remote revision.
 
 Instance preparation copies missing defaults and assigns runtime ownership.
 It does not initialize databases or create credentials.
-Startup rejects incomplete RDF, mismatched metadata, and a missing initialized
-SQLite file. Normal startup does not reload RDF.
+Normal startup does not reload RDF.
 Record the prepared input checksum and year in `/data/ready.json`.
 
 The legacy `rdf update --backup` translation input uses `mtw.splitter` to extract
@@ -498,8 +459,6 @@ The management CLI also accepts full Fuseki `.nq` and `.nq.gz` backups through
 to extract only default-graph translation predicates. Do not retain the complete
 dataset in memory or import old English triples or named graphs into the update.
 Reject malformed inputs and backups without default-graph translations.
-For MTW 1.8.0 annual updates, use the default-graph `translation.nt.gz`
-created by `mtw backup`; no standalone splitter invocation is required.
 Keep `src/tools/mesh-nt2trx.py` as a compatibility entrypoint to this splitter.
 Reject inputs without translation triples. Accept reviewed translation exports
 and standalone splitter output through `--translations`.
@@ -510,7 +469,6 @@ The explicit `update-year` operation updates the host INI and retains year histo
 Docker smoke tests use synthetic data and disposable storage. Cover preparation,
 search, persistence, locking, and SQLite preservation. The complete installation
 test also covers credentials, restart, backup, restore, and annual updates.
-Its default app prefix is `smoke/mesh`.
 
 ### CLI configuration and lifecycle
 
@@ -535,9 +493,6 @@ before preparation. Keep the operation lock, preparation markers, and
 loading, indexing, serving, and backups. Without this option, retain the existing
 data-root layout and Docker behavior.
 
-Persist standalone mode with `[management] ASSEMBLER_PATHS` or
-`MTW_ASSEMBLER_PATHS`. Support explicit `--assembler-paths` and
-`--no-assembler-paths` with normal configuration precedence, including `--set`.
 Resolve assembler storage only for RDF commands and full backups. Instance,
 application, worker, and health commands must not require a local assembler.
 In standalone mode, serve and backup accept existing `Data-NNNN` TDB2 generations

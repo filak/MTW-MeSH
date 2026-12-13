@@ -157,7 +157,7 @@ Add the native tool and storage paths to the new main INI:
 ```ini
 [management]
 JENA_HOME = C:/Programs/apache-jena-5.6.0
-FUSEKI_JAR = C:/Programs/apache-jena-fuseki-5.6.0/fuseki-server.jar
+FUSEKI_HOME = C:/Programs/apache-jena-fuseki-5.6.0
 JAVA = C:/Programs/Java/jdk-21/bin/java.exe
 DATA_DIR = D:/MTW/rdf-upgraded
 BACKUP_DIR = D:/MTW/backups

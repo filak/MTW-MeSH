@@ -21,7 +21,8 @@ unless absolute:
 ```ini
 [management]
 JENA_HOME = C:/Programs/apache-jena-5.6.0
-FUSEKI_JAR = C:/Programs/apache-jena-fuseki-5.6.0/fuseki-server.jar
+FUSEKI_HOME = C:/Programs/apache-jena-fuseki-5.6.0
+FUSEKI_BASE = D:/MTW/fuseki-runtime
 JAVA = C:/Programs/Java/jdk-21/bin/java.exe
 DATA_DIR = D:/MTW/rdf-2026
 BACKUP_DIR = D:/MTW/backups
@@ -350,5 +351,28 @@ before the maintenance window.
    reset the initial statistics in the Manage dashboard.
 
 For legacy N-Triples inputs, see [CLI input limits](cli.md#commands).
-A full Fuseki `.nq.gz` backup cannot replace `translation.nt.gz` in this update command.
+A full Fuseki `.nq.gz` backup can supply translations with `--backup FILE` instead
+of `--translations FILE`. See the standalone procedure below.
 On failure, retain the previous storage. Follow [rollback](operations.md#rollback).
+
+## Standalone Fuseki update from a full backup
+
+1. Stop the MTW app, worker, and Fuseki. Keep the full Fuseki backup and the new
+   English MeSH dataset available.
+2. Copy the service's assembler to `mesh2027.ttl`. Set `tdb2:location` and
+   `text:directory` to separate unused directories. Use absolute paths.
+   Preserve the dataset name, MTW search fields, and analyzers.
+3. Run the update with the full backup:
+
+   ```text
+   mtw rdf update --year 2027 --mesh D:/MTW/imports/mesh2027.nt.gz --backup D:/MTW/backups/mesh-full.nq.gz --assembler D:/MTW/conf/mesh2027.ttl --assembler-paths
+   ```
+
+4. Review `missing-source.tsv` in the selected database directory with the
+   editorial team. Complete the year change and validation steps in the annual
+   update procedure above.
+5. Configure the standalone Fuseki service to use `mesh2027.ttl`. Start Fuseki,
+   the worker, and the MTW app. Validate before enabling writes.
+
+For accepted inputs and path selection, see [CLI input limits](cli.md#commands)
+and [CLI configuration](cli.md#select-configuration).

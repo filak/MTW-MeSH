@@ -60,7 +60,7 @@ Do not initialize an existing database or replace its keys and counter.
 
 4. Check the packaged management CLI with `.\mtw.exe --help`.
 5. After selecting the main INI in the next section, set `JAVA`, `JENA_HOME`,
-   `FUSEKI_JAR`, and `DATA_DIR` in its `[management]` section.
+   `FUSEKI_HOME`, and `DATA_DIR` in its `[management]` section.
    Use the [native RDF configuration example](rdf.md#prerequisites).
    Select unused local RDF storage for a new load.
 
@@ -222,6 +222,22 @@ After a server restart, verify service readiness and browser login.
 Stop the app, then the worker, then Fuseki before offline maintenance.
 
 ## Service checks and maintenance
+
+If Fuseki already runs as a standalone service, keep its existing launcher.
+Configure the CLI with the same assembler. See
+[standalone storage selection](cli.md#select-configuration).
+Before offline RDF commands, stop the app, worker, and Fuseki in PowerShell:
+
+```powershell
+Stop-Service -Name MTW-App
+Stop-Service -Name MTW-Worker
+Stop-Service -Name MTW-Fuseki
+```
+
+Use the actual service names. Run service commands with administrator rights.
+After maintenance, start Fuseki, then the worker, then the app.
+`mtw rdf serve` runs Fuseki in the foreground. It does not control an existing
+Windows service.
 
 With the matching management CLI installed, check the default endpoints:
 

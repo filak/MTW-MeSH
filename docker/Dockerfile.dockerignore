@@ -17,7 +17,5 @@
 !instance/resources/**
 !docker/
 !docker/Dockerfile
-!docker/manage.py
-!docker/install.py
 **/__pycache__/
 **/*.py[cod]

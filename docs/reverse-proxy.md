@@ -12,7 +12,6 @@ In the selected main INI, set:
 ```ini
 [appconf]
 SERVER_NAME = mtw.example.org
-DEV_DISABLE_CSRF = False
 CSRF_COOKIE_SECURE = True
 SESSIONS = {"SESSION_COOKIE_NAME": "__Host-mtws", "SESSION_COOKIE_SECURE": true}
 ```
@@ -24,8 +23,8 @@ Do not proxy the worker or Fuseki to public clients.
 For complete Docker installation, set `MTW_APP_PREFIX=mtw`. The supplied Compose
 file is for local HTTP evaluation. Use a separate production override to remove
 the app's `--relax` argument, set `MTW_CSRF_COOKIE_SECURE=true`, and set
-`MTW_SESSIONS` to the secure session JSON above. Keep
-`MTW_DEV_DISABLE_CSRF=false`. Preserve the existing app command's other arguments,
+`MTW_SESSIONS` to the secure session JSON above.
+Preserve the existing app command's other arguments,
 networking, volumes, health checks, and private configuration. Review the resolved
 Compose configuration before deployment. See [CLI configuration](cli.md#select-configuration).
 
@@ -106,29 +105,9 @@ The Apache example has been reviewed against the app's proxy and prefix settings
 Validate Apache syntax, certificates, and request handling on the deployment host
 before enabling production access.
 
-## Legacy Caddy v1 reference
+## Migrate a legacy Caddy configuration
 
-The former wiki page included this Caddy v1 testing example. Retain it as a
-reference for identifying an existing legacy configuration during an upgrade.
-Its backend port, static directory layout, and self-signed TLS setting describe
-the old setup. Use the Apache procedure above for the current documented setup.
-
-```caddyfile
-mtw.example.com:443 {
-    root home/htdocs
-    log logs/mtw-access.txt
-    errors logs/mtw-error.txt
-    tls self_signed
-
-    proxy /mtw localhost:55930 {
-        transparent
-        keepalive 0
-    }
-}
-```
-
-The example originally targeted [Caddy v1.0.4](https://github.com/caddyserver/caddy/releases/tag/v1.0.4).
-For migration to Caddy 2, use the project's
+For migration from Caddy v1 to Caddy 2, use the project's
 [upgrade guide](https://caddyserver.com/docs/v2-upgrade). Validate the replacement
 configuration with the selected app host, prefix, HTTPS, and forwarded-header
 requirements before switching an existing deployment.

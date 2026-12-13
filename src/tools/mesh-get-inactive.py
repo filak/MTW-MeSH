@@ -81,14 +81,17 @@ def retrieve_all_rdf(
     total_fetched = 0
     temporary_path = None
     try:
-        with NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            dir=output_file.parent,
-            prefix=f".{output_file.name}.",
-            suffix=".part",
-            delete=False,
-        ) as f, tqdm(total=total_triples, unit="triple", dynamic_ncols=True) as pbar:
+        with (
+            NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=output_file.parent,
+                prefix=f".{output_file.name}.",
+                suffix=".part",
+                delete=False,
+            ) as f,
+            tqdm(total=total_triples, unit="triple", dynamic_ncols=True) as pbar,
+        ):
             temporary_path = Path(f.name)
             while True:
                 graph = fetch_rdf_page(endpoint, query, limit=limit, offset=offset)

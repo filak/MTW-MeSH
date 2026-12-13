@@ -26,7 +26,7 @@ not as requirements for other translations.
 
 ## Runtime and source layout
 
-During initial development, run the MTW app and worker on the Windows host.
+For native development, run the MTW app and worker on the Windows host.
 Use the existing Flask application factories and Waitress production servers.
 
 - `src/application/` contains the MTW app factory, routes, login, database access,
@@ -35,8 +35,6 @@ Use the existing Flask application factories and Waitress production servers.
   export processing, and worker version.
 - `src/shared/` contains configuration loading, common file and text helpers,
   API authentication, logging setup, and SPARQL query execution.
-- `src/` contains development and production entry scripts.
-- `src/tools/` contains standalone tools.
 
 The worker and shared Python modules must not import `application`.
 Shared Python modules must not import `worker`.
@@ -74,11 +72,10 @@ Keep only Docker build, storage, ports, and runtime identity settings in `.env`.
 Require explicit instance preparation before a new complete installation.
 Always use the host `instance/conf/mtw.ini` in the complete installation.
 Read RDF preparation year and source namespace from this INI.
-Use its optional `[rdf] MESH_FILE`, `MESH_URL`, and `MESH_SHA256` values for RDF inputs.
+Use its optional `[rdf] MESH_FILE` value for the local RDF input file.
 Accept `[docker]` aliases for existing installations. Reject conflicting values.
 Validate configuration before loading RDF. Reject mismatched prepared RDF metadata.
-Supply Docker overrides through Compose as defined in
-[CLI configuration and lifecycle](#cli-configuration-and-lifecycle).
+Supply Docker overrides through the shared CLI configuration resolver.
 Keep CSRF protection enabled. Mount the private configuration file.
 Keep the default Fuseki server without the administration UI.
 
@@ -93,8 +90,8 @@ Use these defaults in both Compose installations. Create the directories during 
 Mount the backup parent at `/backups`. Refuse existing backup destinations.
 
 Run initialization as Compose dependencies before application startup.
-Seed missing instance resources. Initialize only a new database. Validate existing
-databases without migration. Retain configuration, administrator credentials,
+Apply the shared instance and database initialization rules below.
+Retain configuration, administrator credentials,
 session keys, worker keys, and the custom concept counter on restart.
 Create an empty custom concept counter only for a new database when no counter exists.
 Generate a private initial administrator password file. Do not print its value.
@@ -110,23 +107,15 @@ resources, administrator keys, the counter, version metadata, and checksums.
 Exclude sessions, caches, stale locks, and generated exports.
 Publish completed backups into the host backup directory without overwriting existing sets.
 Restore into unused storage. Verify checksums before restoring data.
-Restore SQLite through the backup API and check integrity.
+Apply the SQLite restore validation rules below.
 Use native backend procedures for MSSQL and PostgreSQL restores.
 Keep matching snapshots for rollback.
 Invalidate derived application caches when the RDF generation changes.
 Apply annual configuration changes only through an explicit operation.
 
-Use explicit `clean`, `restore`, and `update` preparation operations.
-Require a fresh named volume for each operation. Serialize preparation and serving
-with an exclusive volume lock. Serve only completed preparations.
-Reuse the Jena 5 MTW assembler with container-specific storage paths.
-Build the text index after loading RDF. Preserve the existing search fields and analyzers.
-
-For annual updates, combine a new official English RDF dataset with the existing
-translation triples. Retain the previous volume for rollback.
-Keep the management database unchanged. Report missing source references without
-deleting translation data. Review namespace changes separately.
-Do not initialize, migrate, or convert an existing database during RDF preparation.
+Use the shared RDF preparation and storage rules below.
+For Docker preparation, select a fresh named volume and retain the previous volume
+for rollback.
 
 ## Processing boundary
 
@@ -193,12 +182,11 @@ Use timezone-aware UTC datetime values for `User.created`, `User.updated`,
 Use a SQLAlchemy UTC datetime type. Reject naive datetime inputs.
 Normalize aware inputs to UTC. Store UTC without an offset in SQLite and restore
 the UTC timezone when reading. Use `DATETIMEOFFSET` in MSSQL.
-Use `TIMESTAMP WITH TIME ZONE` in PostgreSQL. Use `statement_timestamp()` for
-database insert defaults. Convert timestamps to UTC before report month grouping,
-independent of the PostgreSQL session timezone.
+Use `TIMESTAMP WITH TIME ZONE` and `statement_timestamp()` insert defaults in PostgreSQL.
 Use UTC database defaults. Replace SQLite local-time update triggers with UTC
 triggers that preserve explicit timestamp updates.
-Display database timestamps with a UTC label. Group reports by UTC calendar month.
+Display database timestamps with a UTC label. Group reports by UTC calendar month,
+independent of the database session timezone.
 Keep `targetyear` independent of the timestamp calendar year.
 
 Keep audit snapshots and other large text values as text.
@@ -211,6 +199,7 @@ Preserve missing-user groups and historical audit records.
 ### Historical UTC migration
 
 Use Alembic for the explicit historical local-time to UTC migration.
+Never migrate during startup or instance or RDF preparation.
 Read the historical source timezone from `[appconf] TIMEZONE` in each main INI.
 Use an IANA name such as `Europe/Prague`. If absent or empty, use the local machine
 timezone. On Windows, use `dateutil.tz.tzwinlocal()` and the local registry rules.
@@ -218,12 +207,15 @@ Use an explicit IANA timezone when historical rules differ from the local rules.
 This setting does not change UTC storage or display.
 Reject invalid names, NULL or malformed historical timestamps,
 ambiguous local times, and nonexistent local times before changing the database.
+Use Alembic through the shared management CLI. Validation is the default;
+require `--upgrade` to apply revisions. Discover the supported Alembic head.
+Future revisions must include their own validation and backend constraints.
 Stop writers and verify a database backup before applying the migration.
 For SQLite, the migration creates a unique `.pre-utc-*.bak` file beside the
 database after preflight and before any changes. In Docker, use
 `MTW_SQLITE_BACKUP_DIR=/backups/db` to write it directly to the host backup directory.
-Use the SQLite backup API while
-holding the write lock. Check the backup with `PRAGMA integrity_check`.
+Use the SQLite backup API while holding the write lock.
+Check the backup with `PRAGMA integrity_check`.
 If backup creation or validation fails, stop without applying the migration.
 Keep the backup if migration fails. Do not create backups during validation-only
 runs or when the database already has the UTC revision.
@@ -251,6 +243,17 @@ migration supports only SQLite and MSSQL. Data transfer to PostgreSQL requires
 a separate reviewed procedure that preserves identifiers and resets ID sequences.
 Do not migrate an existing database during initialization.
 Changing the backend selects a different database. It does not transfer data.
+
+### SQLite restore validation
+
+Restore through the SQLite backup API and check integrity.
+Require exactly the supported Alembic head in `alembic_version.version_num`.
+Reject missing, empty, older, unknown, or multiple revisions before creating the
+destination database. For RDF restore with management data, validate the revision
+before loading RDF or creating the preparation marker.
+Do not infer compatibility from filenames or bundle metadata.
+Keep legacy SQLite backup operations available. Migrate a separate legacy transfer
+copy before CLI restore.
 
 ## Private configuration and worker authentication
 
@@ -391,23 +394,6 @@ Keep text normalization separate from RDF serialization. Encode each value once.
 Do not insert request values into SPARQL comments.
 Preserve Lucene search syntax inside the serialized SPARQL search literal.
 
-## Verification
-
-Use `tests/unit/worker/` to verify the source boundary, worker factory,
-authentication, endpoint dispatch, resource paths, and outputs.
-Block external service calls in unit tests.
-Verify Windows packages separately before production deployment.
-
-### Templates
-
-Apply the HTML Jinja checks to `src/application/templates`.
-Keep `.sparql` files excluded from djLint because HTML formatting can change
-namespace IRIs. Use these Jinja compilation and SPARQL parser tests:
-
-```powershell
-python -m pytest tests/unit/shared/test_sparql_inputs.py tests/unit/worker/test_layout.py -q
-```
-
 ## Management CLI
 
 Register `mtw` through `[project.scripts]` with setuptools packaging.
@@ -418,10 +404,11 @@ Use the same management services on native Windows, Linux, and in Docker.
 Keep Docker build, lifecycle, remote contexts, and transport outside `mtw`.
 Use Fuseki `/$/ping` for readiness. Do not add a replacement health protocol.
 
-Resolve CLI settings in this order: explicit arguments, environment, selected INI,
-then defaults. Keep credentials in the existing private INI. Do not read `.env`
-in native commands. Use explicit instance paths outside the source checkout.
-Package only approved public defaults. Do not package credentials or runtime files.
+Use [Management CLI](../docs/cli.md) as the authoritative command, option,
+environment-variable, and configuration reference.
+Use explicit instance paths outside the source checkout.
+
+### RDF storage and lifecycle
 
 Resolve the server JAR as `FUSEKI_HOME/fuseki-server.jar`.
 Use the selected instance's `conf/mesh.ttl` as the default assembler in every
@@ -454,12 +441,6 @@ resolved base. Preserve service security files.
 Generate a separate UI assembler with absolute resolved storage paths so that the
 isolated UI runtime directory does not change the selected triplestore or text index.
 
-Run `mtw database migrate` for validation. Require `--upgrade` to apply revisions.
-Discover the supported Alembic head instead of hardcoding the UTC revision.
-Never migrate during startup or preparation.
-Preserve the historical UTC preflight, SQLite backup, and explicit compaction rules.
-Future revisions must include their own validation and backend constraints.
-
 Use operating-system file locks for local storage on Windows and POSIX systems.
 Hold RDF locks through loading, indexing, dumps, and the complete server lifetime.
 Acquire RDF locks before instance locks when both are needed.
@@ -468,22 +449,20 @@ instance lifetime locks. Maintenance also exposes the existing `_lockdb.lock` fl
 Do not treat that flag as a replacement for stopping legacy or external writers.
 Retain incomplete destinations and previous storage for operator recovery.
 
-Use [Management CLI](../docs/cli.md) as the authoritative command, option,
-environment-variable, and configuration reference.
-
-## Installation implementation details
-
-### Docker preparation and reports
-
-Use Python 3.12, Java 21, and matching Jena/Fuseki 5.6.0 in the Docker image.
-Verify Jena archives against published SHA512 checksums during the build.
-
-Instance preparation copies missing defaults and assigns runtime ownership.
-It does not initialize databases or create credentials.
-Normal startup does not reload RDF.
+Use explicit `clean`, `restore`, and `update` preparation operations.
+Require unused triplestore and text index destinations. Do not clear storage automatically.
+Before moving or clearing storage, require stopped services and a verified backup.
+Native annual updates retain the dataset paths and runtime base.
+Build the text index after loading RDF. Preserve the existing search fields and analyzers.
+Normal startup does not reload RDF. Reject mismatched prepared RDF metadata.
 Record the prepared input checksum and year in the selected triplestore's `ready.json`.
+For `rdf update`, detect four-digit versioned MeSH URI prefixes in the English
+N-Triples input. Normalize them to `http://id.nlm.nih.gov/mesh/` in a temporary
+gzip copy before loading. Share the streaming replacement implementation with
+`src/tools/update-ns.py`. Preserve the original input and record its checksum.
+Require a local MeSH input file and validate the normalized RDF.
 
-The legacy `rdf update --backup` translation input uses `mtw.splitter` to extract
+For N-Triples `rdf update --backup` input, use `mtw.splitter` to extract
 `http://www.medvik.cz/schema/mesh/vocab/#` predicates from N-Triples.
 Reject N-Quads in the legacy splitter before creating output.
 The management CLI also accepts full Fuseki `.nq` and `.nq.gz` backups through
@@ -495,15 +474,15 @@ Keep `src/tools/mesh-nt2trx.py` as a compatibility entrypoint to this splitter.
 Reject inputs without translation triples. Accept reviewed translation exports
 and standalone splitter output through `--translations`.
 The triplestore's `missing-source.tsv` report lists translation references without
-English statements in the default graph. Do not delete these references.
+English statements in the default graph. Do not delete these references or change
+the management database during annual RDF updates. Review namespace changes separately.
 The explicit `update-year` operation updates the host INI and retains year history.
-
-Docker smoke tests use synthetic data and disposable storage. Cover preparation,
-search, persistence, locking, and SQLite preservation. The complete installation
-test also covers credentials, restart, backup, restore, and annual updates.
 
 ### CLI configuration and lifecycle
 
+Resolve CLI settings in this order: explicit arguments, environment, selected INI,
+then defaults. Keep credentials in the existing private INI.
+Do not read `.env` in native commands.
 Use `INSTANCE/conf/mtw.ini` as the default active configuration for management,
 app, and worker commands, including packaged compatibility launchers.
 Compatibility launchers retain instance-relative explicit `--config` paths.
@@ -511,13 +490,14 @@ When `--config` is omitted, use the shared resolver and its environment preceden
 Treat `mtw-dist.ini` as an installation template only. Do not select it implicitly
 at startup. Reject a missing selected INI before starting the app or worker.
 Report its path and an `mtw instance prepare` instruction.
-Preparation creates missing configuration files and preserves existing ones.
+Instance preparation copies missing defaults, preserves existing files, and assigns
+runtime ownership. It does not initialize databases or create credentials.
 
 Create a private temporary INI when command overrides require it. Remove it after
 completion. Preserve the selected INI except during explicit restore or `update-year`.
 Compose supplies `MTW_WORKER_HOST_URL`, `MTW_SPARQL_HOST`, `MTW_SPARQL_DATASET`,
 `MTW_DATABASE_TYPE`, `MTW_SQLITE_DB`, `MTW_API_STATUS`, `MTW_CSRF_COOKIE_SECURE`,
-`MTW_DEV_DISABLE_CSRF`, and `MTW_SESSIONS` as explicit INI overrides.
+and `MTW_SESSIONS` as explicit INI overrides.
 Also support these settings for native execution.
 
 Use the maintained RDF assembler for normal operations. Invoke Java
@@ -531,18 +511,13 @@ During normal termination,
 forward termination to Java and wait for shutdown before releasing the triplestore lock.
 Remove partial output after interrupted streamed dumps.
 
-For every deployment, derive the required triplestore and text index locations
-from `SPARQL_DATASET` and validate the selected assembler. Resolve locations from
-`FUSEKI_BASE`. Preserve the assembler and existing triplestores.
-Require separate, non-nested triplestore and text index paths. Refuse nonempty destinations
-before preparation. Operators must retain a verified backup and stop all services
-before moving or clearing existing storage. Do not clear storage automatically.
-Annual native updates reuse the same dataset paths and runtime base after this
-explicit operator step. Keep the operation lock, preparation markers, and
-`missing-source.tsv` in the selected triplestore directory. Use these paths for
-loading, indexing, serving, and backups. Remove the separate assembler-path mode
-and generated data-root layout. Select one assembler file explicitly;
-do not expand wildcard paths.
+### Existing RDF storage
+
+Require separate, non-nested triplestore and text index paths.
+Keep the operation lock, preparation markers, and `missing-source.tsv` in the
+selected triplestore directory. Use the same resolved storage for loading,
+indexing, serving, and backups. Select one assembler file; do not expand wildcard paths.
+Reject obsolete `ASSEMBLER_PATHS` and `DATA_DIR` settings.
 Reject incomplete legacy preparation at the runtime base. If legacy preparation
 metadata and storage exist there, refuse to initialize a different triplestore
 beside them. Retain the old storage for recovery. Restore a full backup into the
@@ -562,10 +537,14 @@ namespace when no preparation metadata exists. `ensure` must refuse to assert a
 year or source-namespace match for an unmarked triplestore. Keep standalone service
 control in PowerShell or the operating system service manager.
 
-Keep `docker/manage.py` and `docker/install.py` as dispatch adapters without
-management implementation. Map the legacy `web` script operation to `app`.
+Use the `mtw` CLI directly for Docker management and service commands.
 
-### Windows packaging
+## Packaging
+
+Use Python 3.12, Java 21, and matching Jena/Fuseki 5.6.0 in the Docker image.
+Verify Jena archives against published SHA512 checksums during the build.
+
+### Windows
 
 Write application executables to `dist/` and standalone tools to `dist/tools/`.
 Build `dist/mtw.exe` from `src/mtw/__main__.py`. Include the database migrations,
@@ -586,5 +565,15 @@ to `dist/instance/conf/`:
 - All `instance/conf/mesh_tree_top_*.json` files
 
 Require at least one `mesh_tree_top_*.json` source file. Stop the build if a required
-source file is missing or a copy fails. Exclude local databases, other INI files,
-and secrets.
+source file is missing or a copy fails.
+
+## Verification
+
+Follow the quality checks in `AGENTS.md` and the commands in `README.md`.
+Block external service calls in unit tests.
+Verify the app/worker import boundary, authentication, dispatch, paths, and outputs.
+Verify Windows packages separately before production deployment.
+Use synthetic data and disposable storage for Docker smoke tests.
+Cover preparation, search, persistence, locking, and SQLite preservation.
+For complete installations, also cover credentials, restart, backup, restore,
+and annual updates.

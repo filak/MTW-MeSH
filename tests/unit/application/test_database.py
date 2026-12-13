@@ -303,8 +303,9 @@ def test_missing_and_incomplete_database_fail_without_creating_file(tmp_path):
 
 
 def test_initialization_refuses_existing_tables(legacy_app):
-    with legacy_app.app_context(), pytest.raises(
-        ValueError, match="already contains tables"
+    with (
+        legacy_app.app_context(),
+        pytest.raises(ValueError, match="already contains tables"),
     ):
         initialize_database()
 

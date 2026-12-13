@@ -51,9 +51,10 @@ def retrieve_all_rdf(
     offset = 0
     total_fetched = 0
 
-    with open(output_file, "w", encoding="utf-8") as f, tqdm(
-        total=total_triples or 1, unit="triple", dynamic_ncols=True
-    ) as pbar:
+    with (
+        open(output_file, "w", encoding="utf-8") as f,
+        tqdm(total=total_triples or 1, unit="triple", dynamic_ncols=True) as pbar,
+    ):
 
         while True:
             rdf_chunk = fetch_construct_graph(
@@ -124,4 +125,3 @@ if __name__ == "__main__":
         )
 
         print(f"Output: {output_file_path}")
-        

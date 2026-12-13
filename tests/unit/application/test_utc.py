@@ -418,8 +418,9 @@ def test_startup_rejects_legacy_schema_without_modifying_it(historical_database)
 def test_downgrade_is_refused(historical_database):
     path, engine = historical_database
     upgrade_database(engine, "Europe/Prague")
-    with engine.begin() as connection, pytest.raises(
-        RuntimeError, match="irreversible"
+    with (
+        engine.begin() as connection,
+        pytest.raises(RuntimeError, match="irreversible"),
     ):
         command.downgrade(alembic_config(connection), "base")
 

@@ -16,6 +16,7 @@ from mtw.instance import InstanceManager
 from mtw.locking import exclusive, maintenance
 from mtw.process import child, java_command
 from mtw.rdf import RdfManager
+from application.modules.database_migrations import latest_revision
 
 
 def copy_assembler(instance):
@@ -159,6 +160,10 @@ def database(path):
         connection.execute(
             "INSERT INTO retained VALUES (73, 'original hash and snapshot')"
         )
+        connection.execute("CREATE TABLE alembic_version (version_num TEXT)")
+        connection.execute(
+            "INSERT INTO alembic_version VALUES (?)", (latest_revision(),)
+        )
 
 
 def test_precedence_and_literal_values(tmp_path, monkeypatch):
@@ -182,28 +187,44 @@ def test_precedence_and_literal_values(tmp_path, monkeypatch):
 def test_legacy_rdf_settings_and_argument_precedence(tmp_path, monkeypatch, filename):
     write_ini(
         tmp_path,
-        f"[appconf]\nTARGET_YEAR=2027\n[docker]\nMESH_FILE={filename}\nMESH_SHA256=abc\n",
+        f"[appconf]\nTARGET_YEAR=2027\n[docker]\nMESH_FILE={filename}\n",
     )
     monkeypatch.setenv("MTW_YEAR", "2026")
     settings, args = settings_for(tmp_path, "rdf", "clean", "--year", "2028")
     rdf_arguments(settings, args)
     assert args.year == 2028
     assert args.mesh == tmp_path / "conf" / filename
-    assert args.url is None
-    assert args.mesh_sha256 == "abc"
     settings.config["rdf"] = {"MESH_FILE": "different"}
     with pytest.raises(ValueError, match="Conflicting"):
         rdf_arguments(settings, args)
 
 
-def test_explicit_url_overrides_ini_file(tmp_path):
-    write_ini(tmp_path, "[docker]\nMESH_FILE=local.nt\n")
-    settings, args = settings_for(
-        tmp_path, "rdf", "clean", "--url", "https://example.test/mesh.nt"
+@pytest.mark.parametrize("operation", ["clean", "ensure", "restore", "update"])
+@pytest.mark.parametrize(
+    "option,value",
+    [("--url", "https://example.test/mesh.nt"), ("--mesh-sha256", "0" * 64)],
+)
+def test_removed_rdf_options_are_rejected(operation, option, value):
+    _, parser = cli.parser()
+    with pytest.raises(SystemExit) as error:
+        parser.parse_args(["rdf", operation, option, value])
+    assert error.value.code == 2
+
+
+def test_removed_settings_do_not_supply_mesh_input(tmp_path, monkeypatch):
+    write_ini(
+        tmp_path, "[rdf]\nMESH_URL=https://example.test/mesh.nt\nMESH_SHA256=abc\n"
     )
+    monkeypatch.setenv("MTW_MESH_URL", "https://example.test/override.nt")
+    monkeypatch.setenv("MTW_MESH_SHA256", "def")
+    settings, args = settings_for(tmp_path, "rdf", "clean")
     rdf_arguments(settings, args)
     assert args.mesh is None
-    assert args.url == "https://example.test/mesh.nt"
+    assert not hasattr(args, "url")
+    assert not hasattr(args, "mesh_sha256")
+    settings.data_dir.mkdir(parents=True)
+    with pytest.raises(ValueError, match="local MeSH file"):
+        RdfManager(settings).prepare(args)
 
 
 def test_backup_input_is_not_consumed_as_backup_directory(tmp_path):
@@ -266,14 +287,11 @@ def test_unsafe_dataset_names_are_rejected(tmp_path, dataset):
 
 @pytest.mark.parametrize("component", ["app", "worker"])
 @pytest.mark.parametrize("entrypoint", ["cli", "legacy"])
-@pytest.mark.parametrize(
-    "selection", ["default", "MTW_CONFIG", "MTW_INSTALL_CONFIG", "explicit"]
-)
+@pytest.mark.parametrize("selection", ["default", "MTW_CONFIG", "explicit"])
 def test_server_configuration_selection(
     tmp_path, monkeypatch, component, entrypoint, selection
 ):
-    for variable in ("MTW_CONFIG", "MTW_INSTALL_CONFIG"):
-        monkeypatch.delenv(variable, raising=False)
+    monkeypatch.delenv("MTW_CONFIG", raising=False)
     monkeypatch.setenv("MTW_INSTANCE_DIR", str(tmp_path))
     active = write_ini(tmp_path, "[appconf]\nSERVER_NAME=active.example\n")
     (active.parent / "mtw-dist.ini").write_text(
@@ -293,8 +311,6 @@ def test_server_configuration_selection(
         ]
     elif selection != "default":
         monkeypatch.setenv(selection, str(alternative))
-        if selection == "MTW_CONFIG":
-            monkeypatch.setenv("MTW_INSTALL_CONFIG", str(active))
     original = selected.read_bytes()
     runtime_paths = []
 
@@ -324,8 +340,7 @@ def test_server_configuration_selection(
 def test_server_missing_configuration_reports_preparation(
     tmp_path, monkeypatch, caplog, component, entrypoint, selection
 ):
-    for variable in ("MTW_CONFIG", "MTW_INSTALL_CONFIG"):
-        monkeypatch.delenv(variable, raising=False)
+    monkeypatch.delenv("MTW_CONFIG", raising=False)
     monkeypatch.setenv("MTW_INSTANCE_DIR", str(tmp_path))
     template = tmp_path / "conf/mtw-dist.ini"
     template.write_text("[appconf]\nSERVER_NAME=template.example\n", encoding="utf-8")
@@ -408,14 +423,12 @@ def test_runtime_overrides_preserve_source_and_clean_temporary_file(
     original = path.read_bytes()
     monkeypatch.setenv("MTW_WORKER_HOST_URL", "http://worker:5903/")
     monkeypatch.setenv("MTW_API_STATUS", "private")
-    monkeypatch.setenv("MTW_DEV_DISABLE_CSRF", "False")
     settings, _ = settings_for(tmp_path, "instance", "validate")
     manager = InstanceManager(settings)
     temporary = manager.runtime_config()
     copied = manager.load_config(temporary)
     assert copied["worker"]["WORKER_HOST"] == "http://worker:5903/"
     assert copied["worker"]["API_STATUS"] == "private"
-    assert not copied.getboolean("appconf", "DEV_DISABLE_CSRF")
     assert path.read_bytes() == original
     manager.close()
     assert not temporary.exists()
@@ -454,6 +467,31 @@ def test_sqlite_backup_and_restore_preserve_data_and_refuse_overwrite(tmp_path):
         ]
     with pytest.raises(FileExistsError):
         restored.restore_sqlite(backup)
+
+
+@pytest.mark.parametrize("revisions", [None, [], ["older"], ["future"], ["a", "b"]])
+def test_restore_rejects_unsupported_version_but_legacy_backup_remains_available(
+    tmp_path, revisions
+):
+    settings, _ = settings_for(tmp_path, "instance", "backup-sqlite")
+    source = tmp_path / "db/mtw.db"
+    database(source)
+    with closing(sqlite3.connect(source)) as connection, connection:
+        connection.execute("DROP TABLE alembic_version")
+        if revisions is not None:
+            connection.execute("CREATE TABLE alembic_version (version_num TEXT)")
+            connection.executemany(
+                "INSERT INTO alembic_version VALUES (?)", [(r,) for r in revisions]
+            )
+    manager = InstanceManager(settings)
+    manager.backup_sqlite("legacy.bak")
+    backup = settings.backup_dir / "db/legacy.bak"
+    before = backup.read_bytes()
+    settings.instance_dir = tmp_path / "restored"
+    with pytest.raises(ValueError, match="Unsupported database version for restore"):
+        InstanceManager(settings).restore_sqlite(backup)
+    assert not settings.instance_dir.exists()
+    assert backup.read_bytes() == before
 
 
 def test_existing_instance_missing_database_cannot_initialize(tmp_path):
@@ -668,8 +706,9 @@ def test_new_instance_initialization_and_restart_preserve_identity(
     assert not counter.exists()
 
 
+@pytest.mark.parametrize("legacy", [False, True])
 def test_portable_bundle_roundtrip_preserves_config_keys_and_rows(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, legacy
 ):
     monkeypatch.setenv("MTW_DATABASE_TYPE", "sqlite")
     monkeypatch.setenv("MTW_SQLITE_DB", "mtw")
@@ -701,9 +740,30 @@ def test_portable_bundle_roundtrip_preserves_config_keys_and_rows(
     RdfManager(settings).backup("snapshot")
     bundle = settings.backup_dir / "sets/snapshot"
     destination = tmp_path / "restored"
+    if legacy:
+        import hashlib
+
+        with (
+            closing(sqlite3.connect(bundle / "management.db")) as connection,
+            connection,
+        ):
+            connection.execute("DROP TABLE alembic_version")
+        manifest_path = bundle / "manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["files"]["management.db"] = hashlib.sha256(
+            (bundle / "management.db").read_bytes()
+        ).hexdigest()
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
     restored_settings, args = settings_for(
         destination, "instance", "restore", "--bundle", str(bundle)
     )
+    if legacy:
+        with pytest.raises(
+            ValueError, match="Unsupported database version for restore"
+        ):
+            InstanceManager(restored_settings).restore(args)
+        assert not destination.exists()
+        return
     InstanceManager(restored_settings).restore(args)
     for name in ("mtw-admin.tmp", "pid_counter.json"):
         assert (destination / "conf" / name).read_bytes() == (

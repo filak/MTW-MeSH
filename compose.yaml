@@ -5,7 +5,7 @@ x-fuseki: &fuseki
   build:
     context: .
     dockerfile: docker/Dockerfile
-  environment:
+  environment: &rdf-environment
     JAVA_TOOL_OPTIONS: --add-modules=jdk.incubator.vector ${MTW_JAVA_OPTIONS:--Xms256m -Xmx2g}
   volumes:
     - fuseki-data:/data
@@ -29,6 +29,10 @@ services:
   mtw:
     <<: *fuseki
     profiles: [tools]
+    environment:
+      <<: *rdf-environment
+      MTW_UID: ${MTW_UID:-1000}
+      MTW_GID: ${MTW_GID:-1000}
     volumes:
       - fuseki-data:/data
       - type: bind

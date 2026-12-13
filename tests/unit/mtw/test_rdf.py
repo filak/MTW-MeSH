@@ -15,6 +15,7 @@ from mtw.cli import parser
 from mtw.config import rdf_arguments, resolve
 from mtw.rdf import RdfManager
 from mtw import rdf
+from application.modules.database_migrations import latest_revision
 import subprocess
 
 
@@ -83,12 +84,10 @@ def arguments(tmp_path, monkeypatch):
     return argparse.Namespace(
         operation="clean",
         mesh=tmp_path / "mesh.nt",
-        url=None,
         year=2026,
         source_ns="http://id.nlm.nih.gov/mesh/",
         backup=None,
         translations=None,
-        mesh_sha256=None,
         management_db=None,
         management_name="mtw.db",
     )
@@ -110,10 +109,26 @@ def test_update_requires_operator_to_clear_storage(arguments, storage):
     root.mkdir(parents=True, exist_ok=True)
     marker = root / "existing"
     marker.write_bytes(b"retained")
-    with pytest.raises(ValueError, match="Keep SPARQL_DATASET.*unchanged"):
+    with pytest.raises(ValueError, match="Keep SPARQL_DATASET.*unchanged") as error:
         manage.prepare(arguments)
+    assert "set MTW_DATA_VOLUME to an unused volume name and retry" in str(error.value)
+    assert "Retain the previous volume for recovery" in str(error.value)
+    assert "For native installations" in str(error.value)
     assert marker.read_bytes() == b"retained"
     assert not (manage.DATA / "preparing").exists()
+
+
+def test_missing_input_retry_requires_fresh_volume(arguments, monkeypatch):
+    lock = manage.DATA / ".operation.lock"
+    lock.touch()
+    monkeypatch.setattr(manage, "run", lambda *args: pytest.fail("Jena must not run"))
+    with pytest.raises(ValueError, match="RDF input is missing or empty"):
+        manage.prepare(arguments)
+    preparing = manage.DATA / "preparing"
+    assert preparing.exists()
+    with pytest.raises(ValueError, match="MTW_DATA_VOLUME.*unused volume name"):
+        manage.prepare(arguments)
+    assert set(manage.DATA.iterdir()) == {lock, preparing}
 
 
 def test_clean_rejects_translation_inputs(arguments):
@@ -132,14 +147,12 @@ def test_update_requires_one_translation_source(arguments, backup, translations)
         manage.prepare(arguments)
 
 
-def test_checksum_failure_prevents_loading(arguments, monkeypatch):
-    arguments.mesh.write_text('<urn:s> <urn:p> "test" .\n', encoding="utf-8")
-    arguments.mesh_sha256 = "0" * 64
+def test_missing_local_mesh_prevents_loading(arguments, monkeypatch):
+    arguments.mesh = None
     monkeypatch.setattr(manage, "run", lambda *args: pytest.fail("Jena must not run"))
-    with pytest.raises(ValueError, match="SHA256"):
+    with pytest.raises(ValueError, match="local MeSH file"):
         manage.prepare(arguments)
-    assert not (manage.DATA / "ready.json").exists()
-    assert (manage.DATA / "preparing").exists()
+    assert not (manage.DATA / "preparing").exists()
 
 
 def test_indexing_failure_does_not_publish_store(arguments, monkeypatch):
@@ -162,6 +175,10 @@ def test_sqlite_restore_preserves_rows_and_refuses_overwrite(tmp_path, monkeypat
     with closing(sqlite3.connect(source)) as connection, connection:
         connection.execute("CREATE TABLE audit (id INTEGER, snapshot TEXT)")
         connection.execute("INSERT INTO audit VALUES (42, 'preserved')")
+        connection.execute("CREATE TABLE alembic_version (version_num TEXT)")
+        connection.execute(
+            "INSERT INTO alembic_version VALUES (?)", (latest_revision(),)
+        )
     manage.settings.management_dir = destination
     manage.restore_management(source, "restored.db")
     restored = destination / "restored.db"
@@ -180,6 +197,54 @@ def test_sqlite_restore_preserves_rows_and_refuses_overwrite(tmp_path, monkeypat
 def test_sqlite_restore_rejects_unsafe_destination(name):
     with pytest.raises(ValueError, match="basename"):
         manage.restore_management(Path("unused.db"), name)
+
+
+def test_legacy_management_restore_fails_before_rdf_preparation(arguments, monkeypatch):
+    source = arguments.mesh.parent / "legacy.bak"
+    with closing(sqlite3.connect(source)) as connection, connection:
+        connection.execute("CREATE TABLE audit (id INTEGER)")
+    arguments.operation = "restore"
+    arguments.mesh = None
+    arguments.backup = source.parent / "mesh.nq.gz"
+    arguments.management_db = source
+    monkeypatch.setattr(manage, "run", lambda *args: pytest.fail("Jena must not run"))
+    before = source.read_bytes()
+    with pytest.raises(ValueError, match="Unsupported database version for restore"):
+        manage.prepare(arguments)
+    assert list(manage.DATA.iterdir()) == []
+    assert source.read_bytes() == before
+
+
+@pytest.mark.parametrize("euid", [0, 1234])
+@pytest.mark.parametrize("configured", [False, True])
+def test_sqlite_restore_ownership(tmp_path, monkeypatch, euid, configured):
+    source = tmp_path / "backup.db"
+    with closing(sqlite3.connect(source)) as connection, connection:
+        connection.execute("CREATE TABLE audit (id INTEGER)")
+        connection.execute("CREATE TABLE alembic_version (version_num TEXT)")
+        connection.execute(
+            "INSERT INTO alembic_version VALUES (?)", (latest_revision(),)
+        )
+    destination = tmp_path / "management"
+    destination.mkdir()
+    manage.settings.management_dir = destination
+    for name, value in (("MTW_UID", "1234"), ("MTW_GID", "2345")):
+        if configured:
+            monkeypatch.setenv(name, value)
+        else:
+            monkeypatch.delenv(name, raising=False)
+    calls = []
+    monkeypatch.setattr(os, "geteuid", lambda: euid, raising=False)
+    monkeypatch.setattr(os, "chown", lambda *args: calls.append(args), raising=False)
+    manage.restore_management(source, "restored.db")
+    restored = destination / "restored.db"
+    assert restored.is_file()
+    if euid == 0:
+        assert calls == [
+            (restored, 1234, 2345) if configured else (restored, 1000, 1000)
+        ]
+    else:
+        assert calls == []
 
 
 @pytest.mark.parametrize("suffix", [".nq", ".nq.gz"])
@@ -360,8 +425,6 @@ def test_preparation_input_paths(tmp_path, monkeypatch, location):
         operation="update",
         **paths,
         management_db=Path("management.bak"),
-        url=None,
-        mesh_sha256=None,
     )
     rdf_arguments(settings, args)
     assert args.mesh == expected / "mesh.nt"
@@ -424,8 +487,9 @@ def test_standalone_ui_keeps_selected_triplestore_and_private_security(
     assert (base / "mtw-dev/shiro.ini").read_text() == "[urls]\n/** = anon\n"
 
 
+@pytest.mark.parametrize("mesh_kind", ["unversioned", "plain", "gzip"])
 def test_native_update_loads_new_mesh_and_extracted_translation(
-    arguments, tmp_path, monkeypatch
+    arguments, tmp_path, monkeypatch, mesh_kind
 ):
     monkeypatch.chdir(tmp_path)
     settings = native_settings(tmp_path)
@@ -433,9 +497,25 @@ def test_native_update_loads_new_mesh_and_extracted_translation(
     manager.DATA.mkdir(parents=True)
     arguments.operation = "update"
     arguments.year = 2027
-    arguments.mesh.write_text(
-        '<urn:new> <urn:english> "New English" .\n', encoding="utf-8"
+    namespace = "http://id.nlm.nih.gov/mesh/"
+    mesh_content = (
+        f'<{namespace}2027/D1> <{namespace}vocab#label> "New English" .\n'
+        f"<{namespace}2026/D2> <urn:related> <{namespace}2027/D1> .\n"
+        f"<{namespace}D3> <urn:related> <{namespace}D4> .\n"
     )
+    expected_content = mesh_content.replace(namespace + "2027/", namespace).replace(
+        namespace + "2026/", namespace
+    )
+    if mesh_kind == "unversioned":
+        mesh_content = expected_content
+    if mesh_kind == "gzip":
+        arguments.mesh = arguments.mesh.with_suffix(".nt.gz")
+        with gzip.open(arguments.mesh, "wt", encoding="utf-8") as output:
+            output.write(mesh_content)
+    else:
+        arguments.mesh.write_text(mesh_content, encoding="utf-8")
+    original_mesh = arguments.mesh.read_bytes()
+    mesh_sha256 = manager.fingerprint(arguments.mesh)
     arguments.backup = tmp_path / "backup.nq.gz"
     with gzip.open(arguments.backup, "wt", encoding="utf-8") as output:
         output.write(
@@ -448,7 +528,14 @@ def test_native_update_loads_new_mesh_and_extracted_translation(
         calls.append(command)
         if command[0] == "tdb2.tdbloader":
             assert command[1] == f"--loc={settings.data_dir}"
-            assert command[2] == str(arguments.mesh)
+            if mesh_kind == "unversioned":
+                assert command[2] == str(arguments.mesh)
+                loaded_mesh = Path(command[2]).read_text(encoding="utf-8")
+            else:
+                assert command[2] != str(arguments.mesh)
+                with gzip.open(command[2], "rt", encoding="utf-8") as stream:
+                    loaded_mesh = stream.read()
+            assert loaded_mesh == expected_content
             with gzip.open(command[3], "rt", encoding="utf-8") as stream:
                 translation = stream.read()
             assert "Překlad" in translation
@@ -479,6 +566,12 @@ def test_native_update_loads_new_mesh_and_extracted_translation(
     assert (settings.data_dir / "missing-source.tsv").is_file()
     assert not (settings.instance_dir / "rdf").exists()
     assert arguments.backup.exists()
+    assert arguments.mesh.read_bytes() == original_mesh
+    metadata = json.loads((settings.data_dir / "ready.json").read_text())
+    assert metadata["inputs"][0] == {
+        "name": arguments.mesh.name,
+        "sha256": mesh_sha256,
+    }
 
 
 @pytest.mark.parametrize("component", ["database", "index"])

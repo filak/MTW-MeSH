@@ -2,9 +2,14 @@
 import os
 import argparse
 import datetime
-import io
+import sys
+from pathlib import Path
+import re
 import gzip
 from timeit import default_timer as timer
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from mtw.namespaces import replace_namespaces  # noqa: E402
 
 appname = "mesh-nt-update-ns"
 appversion = "1.0.2 22-1-2026"
@@ -74,50 +79,15 @@ def getOutput(inputFile, ns_old, ns_new, outputFile):
 
 
 def updateNS(inputFile, ns_old, ns_new, outputFile):
-    result = {}
-    mesh_ns_old = "<" + ns_old
-    mesh_ns_new = "<" + ns_new
-
-    count = 0
-    batch = 0
-    bsize = 64000
-
-    ext = os.path.splitext(inputFile)[1]
-    fext = ext.lower()
-
     print("Processing ... ")
-
-    if fext == ".gz":
-        fh = gzip.open(inputFile, mode="rt", encoding="utf-8")
-    else:
-        fh = open(inputFile, mode="r", encoding="utf-8")
-
-    s = io.StringIO()
-
-    writeOutputGzip(outputFile, s.getvalue())
-
-    for line in fh:
-        count += 1
-        batch += 1
-        s.write(line.replace(mesh_ns_old, mesh_ns_new))
-
-        if batch == bsize:
-            writeOutputGzip(outputFile, s.getvalue(), mode="at")
-            batch = 0
-            s.close()
-            s = io.StringIO()
-
-    fh.close()
-
-    if s.getvalue():
-        writeOutputGzip(outputFile, s.getvalue(), mode="at")
-
-    s.close()
-
-    result["triplesCount"] = count
-
+    count = replace_namespaces(
+        Path(inputFile),
+        Path(outputFile),
+        re.compile(re.escape("<" + ns_old)),
+        "<" + ns_new,
+    )
     print("... DONE!")
-    return result
+    return {"triplesCount": count}
 
 
 def writeOutputGzip(outputFile, fdata, mode="wt"):

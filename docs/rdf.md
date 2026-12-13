@@ -69,7 +69,7 @@ For translated input, use [Load English and translation data](#load-english-and-
 4. Load the input:
 
    ```text
-   mtw rdf clean --instance-dir MTW_ROOT/instance --fuseki-base MTW_ROOT/rdf-2026 --year 2026 --mesh MTW_ROOT/imports/mesh2026.nt.gz
+   mtw rdf clean --instance-dir MTW_ROOT/instance --fuseki-base MTW_ROOT/rdf-2026 --year 2026 --mesh MTW_ROOT/imports/mesh.nt.gz
    ```
 
 5. Continue with [Serve and check](#serve-and-check).
@@ -90,7 +90,7 @@ Retain the downloaded originals and the matching old backup and change reports.
 Use a different directory for each preparation attempt. The tools can overwrite
 existing outputs.
 
-The examples use the English file `MTW_ROOT/downloads/mesh2026.nt.gz`.
+The examples use the English file `MTW_ROOT/downloads/mesh.nt.gz`.
 Replace its year and paths for your selected data. Run source tools from the
 matching repository root with its Python environment active.
 
@@ -109,7 +109,7 @@ If a reviewed mapping requires changing the versioned source namespace to the
 unversioned namespace, create the working file with that mapping instead:
 
 ```text
-python src/tools/update-ns.py MTW_ROOT/downloads/mesh2026.nt.gz http://id.nlm.nih.gov/mesh/2026/ http://id.nlm.nih.gov/mesh/ MTW_ROOT/imports/source-2026/mesh-english.nt.gz
+python src/tools/update-ns.py MTW_ROOT/downloads/mesh.nt.gz http://id.nlm.nih.gov/mesh/2026/ http://id.nlm.nih.gov/mesh/ MTW_ROOT/imports/source-2026/mesh-english.nt.gz
 ```
 
 Use the actual old and new namespaces. Set `[sparqlconf] SOURCE_NS` to match the
@@ -221,7 +221,7 @@ Use `update` with reviewed translation RDF for a new translated installation or
 an annual replacement. Use an unused RDF directory:
 
 ```text
-mtw rdf update --instance-dir MTW_ROOT/instance --fuseki-base MTW_ROOT/rdf-2026 --year 2026 --mesh MTW_ROOT/imports/mesh2026.nt.gz --translations MTW_ROOT/imports/translation.nt.gz
+mtw rdf update --instance-dir MTW_ROOT/instance --fuseki-base MTW_ROOT/rdf-2026 --year 2026 --mesh MTW_ROOT/imports/mesh.nt.gz --translations MTW_ROOT/imports/translation.nt.gz
 ```
 
 Use the actual input filenames. Review

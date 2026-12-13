@@ -12,7 +12,6 @@ ENV_SETTINGS = {
     ("appconf", "DATABASE_TYPE"): "MTW_DATABASE_TYPE",
     ("appconf", "SQLITE_DB"): "MTW_SQLITE_DB",
     ("appconf", "CSRF_COOKIE_SECURE"): "MTW_CSRF_COOKIE_SECURE",
-    ("appconf", "DEV_DISABLE_CSRF"): "MTW_DEV_DISABLE_CSRF",
     ("appconf", "SESSIONS"): "MTW_SESSIONS",
     ("worker", "WORKER_HOST"): "MTW_WORKER_HOST_URL",
     ("worker", "API_STATUS"): "MTW_API_STATUS",
@@ -95,7 +94,7 @@ def resolve(args: argparse.Namespace) -> Settings:
     instance = Path(
         args.instance_dir or os.getenv("MTW_INSTANCE_DIR", "instance")
     ).resolve()
-    selected = args.config or os.getenv("MTW_CONFIG") or os.getenv("MTW_INSTALL_CONFIG")
+    selected = args.config or os.getenv("MTW_CONFIG")
     config_path = Path(selected).resolve() if selected else instance / "conf/mtw.ini"
     config = configparser.ConfigParser(interpolation=None)
     overrides = set()
@@ -239,7 +238,7 @@ def resolve(args: argparse.Namespace) -> Settings:
 def rdf_arguments(settings: Settings, args: argparse.Namespace) -> None:
     """Resolve preparation arguments, retaining the legacy [docker] aliases."""
     config = settings.config
-    for option in ("MESH_FILE", "MESH_URL", "MESH_SHA256"):
+    for option in ("MESH_FILE",):
         current = config.get("rdf", option, fallback=None)
         legacy = config.get("docker", option, fallback=None)
         if current and legacy and current != legacy:
@@ -262,19 +261,11 @@ def rdf_arguments(settings: Settings, args: argparse.Namespace) -> None:
         or os.getenv("MTW_SOURCE_NS")
         or config.get("sparqlconf", "SOURCE_NS", fallback="http://id.nlm.nih.gov/mesh/")
     )
-    if args.operation in {"clean", "ensure", "update"} and not (args.mesh or args.url):
+    if args.operation in {"clean", "ensure", "update"} and not args.mesh:
         filename = value("MESH_FILE")
         args.mesh = (
             (settings.config_path.parent / filename).resolve() if filename else None
         )
-        args.url = (
-            None
-            if args.mesh
-            else value(
-                "MESH_URL", "https://nlmpubs.nlm.nih.gov/projects/mesh/rdf/mesh.nt.gz"
-            )
-        )
-    args.mesh_sha256 = args.mesh_sha256 or value("MESH_SHA256") or None
     for name in ("mesh", "backup", "translations", "management_db"):
         filename = getattr(args, name, None)
         if filename is not None:

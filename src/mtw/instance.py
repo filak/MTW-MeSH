@@ -32,13 +32,44 @@ class InstanceManager:
             shutil.copyfileobj(incoming, output)
         target.chmod(0o600)
 
-    def sqlite_copy(self, source: Path, target: Path) -> None:
+    @staticmethod
+    def validate_sqlite_revision(connection: sqlite3.Connection) -> None:
+        """Require the supported schema marker before restoring SQLite."""
+        from application.modules.database_migrations import latest_revision
+
+        expected = latest_revision()
+        try:
+            revisions = connection.execute(
+                "SELECT version_num FROM alembic_version"
+            ).fetchall()
+        except sqlite3.Error:
+            revisions = []
+        if revisions != [(expected,)]:
+            raise ValueError(
+                "Unsupported database version for restore. "
+                f"Required Alembic revision: {expected}. "
+                "Migrate a separate copy with the matching MTW CLI before restoring. "
+                "Keep the original backup unchanged."
+            )
+
+    def validate_restore_source(self, source: Path) -> None:
+        """Reject incompatible management data before preparing RDF storage."""
+        with closing(
+            sqlite3.connect(source.resolve().as_uri() + "?mode=ro", uri=True)
+        ) as connection:
+            self.validate_sqlite_revision(connection)
+
+    def sqlite_copy(
+        self, source: Path, target: Path, *, require_current: bool = False
+    ) -> None:
         """Create and verify an exclusive SQLite backup."""
         with closing(
             sqlite3.connect(source.resolve().as_uri() + "?mode=ro", uri=True)
         ) as original:
             if original.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
                 raise ValueError("SQLite backup failed integrity_check")
+            if require_current:
+                self.validate_sqlite_revision(original)
             target.parent.mkdir(parents=True, exist_ok=True)
             target.touch(mode=0o600, exist_ok=False)
             try:
@@ -210,11 +241,9 @@ class InstanceManager:
         """Restore SQLite alone without initializing or migrating the database."""
         if source is None:
             raise ValueError("restore-sqlite requires --database")
-        self.sqlite_copy(source, self.require_sqlite())
+        self.sqlite_copy(source, self.require_sqlite(), require_current=True)
         self.own_files()
-        LOG.info(
-            "SQLite restored and integrity checked. Migrate historical databases before startup"
-        )
+        LOG.info("SQLite restored; integrity and database version checked")
 
     def initialize(self) -> None:
         """Initialize a new database or validate an existing installation."""
@@ -296,7 +325,7 @@ class InstanceManager:
         )
 
     def restore(self, args: argparse.Namespace) -> None:
-        """Restore a bundle or explicit legacy files into an unused installation."""
+        """Restore a supported database and instance files into unused storage."""
         if self.require_sqlite().exists() or any(
             (
                 (self.INSTANCE / name).exists()
@@ -383,7 +412,7 @@ class InstanceManager:
             raise ValueError(
                 "Bundle restore supports SQLite only; use native server database restore procedures"
             )
-        self.sqlite_copy(database, destination)
+        self.sqlite_copy(database, destination, require_current=True)
         if args.bundle:
             for source in (bundle / "instance").rglob("*"):
                 if source.is_file():
@@ -399,9 +428,7 @@ class InstanceManager:
         config_path.parent.mkdir(parents=True, exist_ok=True)
         self.write_config(config, config_path)
         self.own_files()
-        LOG.info(
-            "Restore completed. Run init to validate; migrate historical databases explicitly"
-        )
+        LOG.info("Restore completed. Run init to validate the restored instance")
 
     def clear_cache(self) -> None:
         """Discard derived cache files without touching sessions or locks."""

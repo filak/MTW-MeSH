@@ -8,13 +8,12 @@ x-app: &app
   environment: &settings
     MTW_SQLITE_BACKUP_DIR: /backups/db
     MTW_ADMIN_LOGIN: ${MTW_ADMIN_LOGIN:-admin}
-    MTW_APP_PREFIX: ${MTW_APP_PREFIX:-${MTW_WEB_PREFIX:-mtw}}
+    MTW_APP_PREFIX: ${MTW_APP_PREFIX:-mtw}
     MTW_APP_BIND: 0.0.0.0
     MTW_WORKER_BIND: 0.0.0.0
     MTW_DATABASE_TYPE: sqlite
     MTW_SQLITE_DB: mtw
     MTW_CSRF_COOKIE_SECURE: "False"
-    MTW_DEV_DISABLE_CSRF: "False"
     MTW_SESSIONS: '{"SESSION_COOKIE_NAME":"mtw_docker","SESSION_COOKIE_SECURE":false}'
     MTW_WORKER_HOST_URL: http://worker:5903/
     MTW_API_STATUS: private

@@ -108,9 +108,6 @@ def getLocalConfValue(conf, fp=""):
         )
         d["PID_PREFIX_CONCEPT"] = conf.get(section, "PID_PREFIX_CONCEPT", fallback="F")
 
-        d["CSRF_DISABLE"] = conf.getboolean(
-            "appconf", "DEV_DISABLE_CSRF", fallback=False
-        )
         d["CSRF_COOKIE_NAME"] = conf.get(
             "appconf", "CSRF_COOKIE_NAME", fallback="_csrf_token"
         )

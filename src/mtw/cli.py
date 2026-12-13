@@ -58,8 +58,7 @@ def parser() -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]:
         else:
             for name in ("mesh", "backup", "translations", "management-db"):
                 p.add_argument("--" + name, type=Path)
-            for name in ("url", "source-ns", "mesh-sha256"):
-                p.add_argument("--" + name)
+            p.add_argument("--source-ns")
             p.add_argument("--year", type=int)
             p.add_argument("--management-name")
     instance = commands.add_parser("instance").add_subparsers(
@@ -129,7 +128,7 @@ def endpoint(settings: Settings, args: argparse.Namespace) -> tuple[str, int, st
     )
     prefix = getattr(args, "prefix", None)
     if prefix is None:
-        prefix = settings.value("APP_PREFIX", os.getenv("MTW_WEB_PREFIX", "mtw"))
+        prefix = settings.value("APP_PREFIX", "mtw")
     return host, port, "/" + prefix.strip().strip("/")
 
 

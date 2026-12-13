@@ -56,7 +56,7 @@ Check that `INSTANCE/conf/mesh_tree_top_<language>.json` exists for the configur
 Use `--instance-dir PATH` or `MTW_INSTANCE_DIR`. The default is `instance` in the
 current directory. Use an absolute path for scheduled tasks and production services.
 Use `--config PATH` or `MTW_CONFIG` to select the main INI. The default is
-`INSTANCE/conf/mtw.ini`. `MTW_INSTALL_CONFIG` remains a compatibility alias.
+`INSTANCE/conf/mtw.ini`.
 The packaged `mtw-server.exe` and `mtw-worker.exe` use the same default and
 configuration environment variables. They do not select `mtw-dist.ini` automatically.
 If the selected INI is missing, app and worker startup fails with a preparation
@@ -102,7 +102,6 @@ base, including when the base defaults to the command's working directory.
 The service's `shiro.ini` remains unchanged.
 The UI uses a generated assembler with absolute storage paths to retain the
 selected triplestore and text index while using its separate runtime directory.
-The CLI does not use `MTW_JENA_HOME` or `JENAROOT`.
 Select the dataset with `[sparqlconf] SPARQL_DATASET` in the main INI.
 
 The default assembler is `INSTANCE/conf/mesh.ttl` in every deployment.
@@ -156,11 +155,10 @@ For the replacement procedure, follow [Annual update](rdf.md#annual-update).
 Use `MANAGEMENT_DIR` only when RDF tools need a separate SQLite mount.
 Instance and database commands use the configured SQLite filename in `INSTANCE/db`.
 
-Set RDF input values in `[rdf]`: `MESH_FILE`, `MESH_URL`, and `MESH_SHA256`.
+Set the local MeSH input file with `[rdf] MESH_FILE`.
 Existing `[docker]` aliases remain valid. Conflicting aliases fail validation.
-Use `--mesh`, `--url`, and `--mesh-sha256`, or their `MTW_MESH_*` environment values,
-to override these settings. A selected file suppresses the configured download URL.
-The explicit `--url` option overrides a configured file.
+Use `--mesh` or `MTW_MESH_FILE` to override `MESH_FILE`.
+RDF preparation requires a local file. The CLI does not download MeSH data.
 The year comes from `--year`, `MTW_YEAR`, or `[appconf] TARGET_YEAR`.
 The source namespace comes from `--source-ns`, `MTW_SOURCE_NS`, or `[sparqlconf] SOURCE_NS`.
 
@@ -168,19 +166,18 @@ Use `--host`, `--port`, and app `--prefix` for serving and health commands.
 Their defaults are loopback, the existing service ports, and app prefix `mtw`.
 Environment/INI names are `MTW_APP_BIND`/`APP_BIND`, `MTW_WORKER_BIND`/`WORKER_BIND`,
 `MTW_APP_PORT`/`APP_PORT`, `MTW_WORKER_PORT`/`WORKER_PORT`, and `MTW_APP_PREFIX`/`APP_PREFIX`.
-`MTW_WEB_PREFIX` is a compatibility fallback. Fuseki uses `MTW_FUSEKI_PORT`/`FUSEKI_PORT`.
+Fuseki uses `MTW_FUSEKI_PORT`/`FUSEKI_PORT`.
 
 Default ports are `5900` for the app, `5903` for the worker, and `3030` for Fuseki.
 The app's default prefix is `/mtw/`. App and worker commands accept `--threads`
 (default `4`), `--debug`, and `--relax`. App also accepts `--fqdn`.
 Use `--relax` only for local HTTP app evaluation; it bypasses worker authentication
 when supplied to the worker. Keep the worker's `--relax` option disabled.
-For production, set `[worker] API_STATUS = private` explicitly in both selected
-main INI files. The loader falls back to `public` when the setting is absent.
+See [worker authentication](#worker-authentication) for public and private modes.
 Use [the proxy guide](reverse-proxy.md) for app HTTPS settings.
 
 Public environment overrides also include `MTW_CSRF_COOKIE_SECURE`,
-`MTW_DEV_DISABLE_CSRF`, `MTW_SESSIONS` (JSON), `MTW_WORKER_HOST_URL`,
+`MTW_SESSIONS` (JSON), `MTW_WORKER_HOST_URL`,
 `MTW_API_STATUS`, `MTW_SPARQL_HOST`, and `MTW_SPARQL_DATASET`.
 The native Fuseki serve command accepts a port but no bind-address option.
 Restrict its network access with host or container networking rules.
@@ -188,6 +185,21 @@ Native Java commands accept JVM options through the standard `JDK_JAVA_OPTIONS`
 environment variable. See [native Java memory](rdf.md#native-java-memory)
 for the heap setting and [Windows services](windows.md#install-windows-services)
 for service environments.
+
+### Worker authentication
+
+If `[worker] API_STATUS` is absent, the worker API uses `public` mode.
+This mode bypasses worker token and basic authentication. Use it only for local development.
+For production, set `API_STATUS = private` in the selected main INI files for both processes.
+Private mode requires worker token authentication through the generated `mtw-admin.tmp` keys.
+
+Basic authentication is optional in private mode. To enable it, set both
+`API_AUTH_BASIC_USER` and `API_AUTH_BASIC_PWD` in `[worker]` in
+`INSTANCE/conf/cred/mtw.secrets.ini`. Both processes must load the same credentials.
+If both values are absent, basic authentication is disabled. A single value is invalid.
+The private file is not required for worker authentication when both values are absent.
+Other database backends can still require this file for database credentials.
+Do not use the worker's `--relax` option in private mode.
 
 ## Commands
 
@@ -214,9 +226,16 @@ for service environments.
 | `mtw backup [--name NAME]` | Create a matching SQLite, RDF, configuration, resource, and key bundle. |
 
 `mtw instance init` reports the private file that contains the initial password.
-An existing installation retains the legacy filename `docker-initial-admin-password.txt`.
+New 1.8.0 installations also use `INSTANCE/conf/cred/docker-initial-admin-password.txt`,
+including native installations. The filename is retained for compatibility.
+Existing installations keep their credentials.
 
 ### RDF input formats
+
+`mtw rdf update` accepts plain or gzip-compressed N-Triples as the MeSH input.
+It replaces versioned URI prefixes `http://id.nlm.nih.gov/mesh/<year>/` with
+`http://id.nlm.nih.gov/mesh/` before loading. The input file stays unchanged.
+Preparation metadata records the checksum of the original input file.
 
 `mtw backup` includes the full dataset as `fuseki.nq.gz` and default-graph
 translation triples as `translation.nt.gz`. The translation file is accepted by
@@ -234,6 +253,13 @@ procedures for MSSQL and PostgreSQL. Portable bundles currently require SQLite.
 Do not treat backend selection as data conversion.
 
 ### Instance restore and administrator options
+
+All CLI SQLite restore operations require the current supported schema revision
+in `alembic_version.version_num`. This includes `rdf restore --management-db`.
+Missing, empty, older, unknown, and multiple revisions are rejected.
+Keep the original backup unchanged. Migrate a separate transfer copy before restore.
+Use the [Windows legacy upgrade guide](windows-legacy-upgrade.md) or
+[Docker legacy upgrade guide](docker-legacy-upgrade.md) for historical databases.
 
 For explicit instance restore, use `--database FILE --config FILE --admin FILE --counter FILE`.
 This operation uses the selected `--config` path as both the source and output INI.
@@ -304,10 +330,10 @@ For legacy MTW data, stop all writers and retain matching management/RDF backups
 configuration, private settings, administrator keys, and `pid_counter.json` if present.
 Create `conf/cred/mtw.secrets.ini` from the new `conf/cred/mtw.secrets.example.ini` template.
 Move applicable private settings from the legacy configuration into the new file.
-Restore into unused destinations. Do not initialize a replacement database.
-Set the historical `TIMEZONE`, validate with `mtw database migrate`, then apply
-`mtw database migrate --upgrade`. Run `mtw instance init` only after migration
-to validate the restored installation. Use [the native Windows upgrade guide](windows-legacy-upgrade.md)
+Migrate a separate transfer copy before CLI restore. Do not initialize a replacement database.
+Set the historical `TIMEZONE`, validate the copy with `mtw database migrate`, then apply
+`mtw database migrate --upgrade`. Restore the migrated copy into an unused destination.
+Run `mtw instance init` to validate the restored installation. Use [the native Windows upgrade guide](windows-legacy-upgrade.md)
 or [the legacy Docker upgrade guide](docker-legacy-upgrade.md) for the applicable deployment.
 
 Follow [UTC database migration](database.md#utc-database-migration) for historical data.

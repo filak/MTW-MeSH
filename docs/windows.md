@@ -77,8 +77,6 @@ Do not initialize an existing database or replace its keys and counter.
 
 Use the management CLI to prepare and serve RDF. Keep the supplied Jena and
 Fuseki startup scripts unchanged. Service setup uses the explicit paths below.
-A separate SQLite command-line installation and `SQLITE_HOME` setting are not
-required for MTW database initialization.
 
 ### Run standalone Jena tools
 

@@ -13,7 +13,7 @@ COPY --from=java /opt/java/openjdk /opt/java/openjdk
 RUN apt-get update \
     && apt-get install -y --no-install-recommends bash ca-certificates curl libodbc2 \
     && rm -rf /var/lib/apt/lists/* \
-    && mkdir -p /opt/jena /opt/fuseki /opt/mtw /data /input /management \
+    && mkdir -p /opt/jena /opt/fuseki /data /input /management \
     && for package in apache-jena apache-jena-fuseki; do \
          archive="${package}-${JENA_VERSION}.tar.gz"; \
          curl --fail --location --retry 3 "https://archive.apache.org/dist/jena/binaries/${archive}" -o "/tmp/${archive}"; \
@@ -30,7 +30,6 @@ COPY src ./src
 COPY instance/conf/mtw.ini instance/conf/mesh.ttl instance/conf/structure.json instance/conf/mesh_tree_top_cs.json instance/conf/mesh_tree_top_fr.json instance/conf/norm_chars_table.tsv.txt ./instance/conf/
 COPY instance/resources ./instance/resources
 RUN pip install --no-cache-dir . && rm -rf /app/instance /app/src && mkdir -p /app/instance
-COPY docker/manage.py docker/install.py /opt/mtw/
 ENV MTW_INSTANCE_DIR=/app/instance MTW_BACKUP_DIR=/backups
 EXPOSE 3030 5900
 ENTRYPOINT ["mtw"]

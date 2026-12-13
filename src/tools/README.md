@@ -62,7 +62,7 @@ the resulting RDF. Conversion is not a substitute for editorial review.
 Run only the tools needed for the chosen workflow. Paths are examples:
 
 ```text
-python src/tools/update-ns.py mesh2026.nt.gz http://id.nlm.nih.gov/mesh/2026/ http://id.nlm.nih.gov/mesh/ mesh-unversioned.nt.gz
+python src/tools/update-ns.py mesh.nt.gz http://id.nlm.nih.gov/mesh/2026/ http://id.nlm.nih.gov/mesh/ mesh-unversioned.nt.gz
 python src/tools/mesh-get-inactive.py
 python src/tools/mesh-extract-deleted.py old-mesh.nt.gz deleted_mh.txt --out inactive-2026.nt
 python src/tools/mesh-trx2nt.py trans_only_2026_extended.txt fr http://id.mesh.fr/ --out translation

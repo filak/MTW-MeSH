@@ -107,7 +107,7 @@ Use this table to record each retained or changed value.
 | `[appconf]` export and links | Applicable `MARC_*`, `AUT_LINK`, `MESH_BROWSER_LINK`, and `QUERY_LINKS` settings | `AUT_LINK` and `MESH_BROWSER_LINK` require `%s` at the identifier position. For example, change `https://medvik.cz/link/` to `https://medvik.cz/link/%s`. |
 | `[appconf]` site settings | Applicable theme, refresh, logout, normalization, cache, session, and `GCSP` settings | Review `SERVER_NAME`, public prefix, HTTPS, cookies, CSRF, and `USE_PROP_LISTS` against the new deployment. Exports use `instance/_data/out/`; move retained old exports there if needed. |
 | `[flowconf]` | `ROLES`, `DESC_NOTES`, `TRX_NOTES` | Keep the workflow used by the imported users and audit records. |
-| `[worker]` | Applicable `API_SCOPE`, `API_TIMEOUT`, and `API_TOKEN_MAX_AGE` | Set the new `WORKER_HOST`. Set `API_STATUS = private` explicitly. |
+| `[worker]` | Applicable `API_SCOPE` and `API_TOKEN_MAX_AGE` | Set the new `WORKER_HOST`. Set `API_STATUS = private` explicitly. |
 | Private configuration | Applicable database credentials and worker basic-authentication settings | Create `conf/cred/mtw.secrets.ini` from the new `mtw.secrets.example.ini`. Move private values out of the main INI. Set both `API_AUTH_BASIC_USER` and `API_AUTH_BASIC_PWD`, or leave both unset. |
 | `conf/pid_counter.json` | Original file, if present in this transfer set | If present, copy it unchanged before initialization or startup. |
 | Customized resources | Reviewed normalization tables, language tree files, and other site resources | Apply customizations to the new resources. Keep required files for `TARGET_LANG`. |
@@ -126,10 +126,11 @@ See [CLI configuration precedence](cli.md#select-configuration) for supported ov
 ## 4. Restore, migrate, and check
 
 1. Follow the selected destination procedure from step 1 above.
-2. Restore SQLite and the complete RDF dump into unused destinations.
-3. Copy the original counter and apply the destination's administrator-key procedure.
-4. Validate the historical database with `mtw database migrate`.
-5. Apply `mtw database migrate --upgrade` only after validation succeeds.
+2. Make a separate SQLite transfer copy. Keep the original backup unchanged.
+3. Validate the transfer copy with `mtw database migrate`.
+4. Apply `mtw database migrate --upgrade` to the copy only after validation succeeds.
+5. Restore the migrated SQLite copy and complete RDF dump into unused destinations.
+   Copy the original counter and apply the destination's administrator-key procedure.
 6. Validate the restored instance before starting the new services.
 7. Complete [post-operation validation](operations.md#validate-before-enabling-writes).
 8. Compare users, audit history, translated labels and notes, custom concept identifiers,

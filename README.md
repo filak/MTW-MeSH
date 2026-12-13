@@ -28,6 +28,7 @@ Do not initialize a management database restored from backup.
 
    ```powershell
    git clone https://github.com/filak/MTW-MeSH
+   cd MTW-MeSH
    py -3.12 -m venv .venv
    .\.venv\Scripts\Activate.ps1
    python -m pip install --upgrade pip
@@ -39,6 +40,7 @@ Do not initialize a management database restored from backup.
 
    ```bash
    git clone https://github.com/filak/MTW-MeSH
+   cd MTW-MeSH
    python3.12 -m venv .venv
    source .venv/bin/activate
    python -m pip install --upgrade pip
@@ -64,8 +66,33 @@ Do not initialize a management database restored from backup.
 
    Set `MTW_DATA_VOLUME` to an unused volume name, such as `mtw-mesh-dev`.
    Preserve existing settings and data volumes.
+   For multiple checkouts, set a unique `COMPOSE_PROJECT_NAME` and host port in each `.env`.
+   Follow [Compose project isolation](docs/docker.md#compose-project-isolation).
 
-3. Download the official English MeSH RDF as N-Triples, gzip compressed.
+   On Linux, run `id -u` and `id -g`.
+   Set `MTW_UID` and `MTW_GID` in `.env` to these numeric values before running Compose.
+   Create the host SQLite directory with `mkdir -p instance/db`.
+   If `MTW_MANAGEMENT_DIR` is set, create that directory instead.
+   Ensure that your host user can write to this directory.
+
+3. Prepare the instance before configuring it or downloading RDF:
+
+   ```text
+   mtw instance prepare --instance-dir instance
+   ```
+
+   Edit `instance/conf/mtw.ini` before loading RDF.
+   Set `[appconf] TARGET_YEAR` to the year of your input dataset.
+   Set `PREV_YEAR_DEF` to the previous MeSH version used for comparison.
+   For the 2026 dataset in this example, use:
+
+   ```ini
+   [appconf]
+   TARGET_YEAR = 2026
+   PREV_YEAR_DEF = 2025
+   ```
+
+   Download the [official English MeSH RDF for 2026](https://nlmpubs.nlm.nih.gov/projects/mesh/rdf/2026/mesh2026.nt.gz) as gzip-compressed N-Triples.
    Put `mesh2026.nt.gz` in `instance/_data/imports/rdf/`.
    If `MTW_INPUT_DIR` is set in `.env`, use its `rdf/` subdirectory instead.
    Run:
@@ -77,42 +104,67 @@ Do not initialize a management database restored from backup.
    ```
 
    Match the year and filename to your input. `clean` requires an empty volume.
+   If preparation fails, follow the [Docker retry procedure](docs/docker.md#retry-a-failed-rdf-preparation)
+   before you run `clean` again.
    It loads English RDF and builds the search index without translation triples.
    Normal startup does not reload data.
 
 4. Validate the dataset with a small SPARQL query.
+   Set `fusekiPort` or `fuseki_port` below to `MTW_FUSEKI_PORT` from `.env`.
+   If unset, use `3030`.
 
    Windows:
 
    ```powershell
-   Invoke-RestMethod -Uri 'http://127.0.0.1:3030/mesh/query' -Method Post -Body @{ query = 'ASK { ?s ?p ?o }' } -Headers @{ Accept = 'application/sparql-results+json' } -TimeoutSec 30
+   $fusekiPort = 3030
+   Invoke-RestMethod -Uri "http://127.0.0.1:$fusekiPort/mesh/query" -Method Post -Body @{ query = 'ASK { ?s ?p ?o }' } -Headers @{ Accept = 'application/sparql-results+json' } -TimeoutSec 30
    ```
 
    Linux:
 
    ```bash
-   curl --fail --max-time 30 -H 'Accept: application/sparql-results+json' --data-urlencode 'query=ASK { ?s ?p ?o }' http://127.0.0.1:3030/mesh/query
+   fuseki_port=3030
+   curl --fail --max-time 30 -H 'Accept: application/sparql-results+json' --data-urlencode 'query=ASK { ?s ?p ?o }' "http://127.0.0.1:${fuseki_port}/mesh/query"
    ```
 
-   Expect `boolean` to be `true`. Open <http://127.0.0.1:3030/> for the Fuseki GUI.
+   Expect `boolean` to be `true`.
+   Open `http://127.0.0.1:<port>/` for the Fuseki GUI. Use the same port.
 
 5. Check the [required instance resources](docs/cli.md#required-instance-resources).
+   In `instance/conf/mtw.ini`, set the host connection for both the MTW app and worker:
+
+   ```ini
+   [sparqlconf]
+   SPARQL_HOST = http://127.0.0.1:3030/
+   SPARQL_DATASET = mesh
+   ```
+
+   Replace `3030` with `MTW_FUSEKI_PORT` from `.env` if set. Keep the trailing slash.
+   The host processes do not read this port from `.env`.
+   If `SPARQL_HOST` is omitted, they use port `3030`, which can reach another Fuseki service.
+   See [host connection settings](docs/docker-development.md#start-and-validate) for a custom-port example.
+   The supplied INI leaves `[worker] API_STATUS` unset, so the worker API uses `public` mode.
+   Local development does not require worker credentials in `instance/conf/cred/mtw.secrets.ini`.
+   Keep this setup on loopback. For private mode, see [worker authentication](docs/cli.md#worker-authentication).
    For a new installation, initialize the configured database:
 
    ```
-   python src/init-database.py --config conf/mtw.ini
+   mtw database init
    ```
 
-6. Create the administrator configuration. Replace both placeholder values:
+6. Create the administrator configuration. Replace `YOUR_ADMIN_LOGIN` with your administrator username:
 
    ```
-   python src/set-mtw-admin.py --login 'admin' --pwd 'test'
+   mtw instance set-admin --login YOUR_ADMIN_LOGIN
    ```
 
+   Enter the password at the hidden prompt. For automation, use `--password-file FILE`.
    Keep the generated `instance/conf/mtw-admin.tmp` private.
    Rerunning this command resets credentials and authentication keys.
 
 7. Start the MTW worker and MTW app application in separate terminals.
+   For restored data, use a database with the current schema version.
+   Follow [legacy migration](docs/windows-legacy-upgrade.md) for pre-1.8.0 data.
    Activate the virtual environment in each terminal and run:
 
    ```
@@ -125,7 +177,9 @@ Do not initialize a management database restored from backup.
 
    Open <http://127.0.0.1:5900>
 
-   Check login, browsing, and English search. Check translated search after loading RDF.
+   Check login, browsing, and English search.
+   For a new English-only dataset, check translated search after creating and approving translations.
+   For restored translation data, check translated search before enabling writes.
 
 Stop Fuseki with `docker compose down`.
 

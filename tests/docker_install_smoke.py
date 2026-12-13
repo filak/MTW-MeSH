@@ -191,9 +191,7 @@ def main() -> None:
             compose(
                 "run", "--rm", "app-tools", "backup-sqlite", "--name", "snapshot.bak"
             )
-            compose(
-                "run", "--rm", "mtw", "rdf", "backup", "--name", "snapshot.nq.gz"
-            )
+            compose("run", "--rm", "mtw", "rdf", "backup", "--name", "snapshot.nq.gz")
             assert (root / "backups/db/snapshot.bak").is_file()
             assert (root / "backups/rdf/snapshot.nq.gz").is_file()
             compose(

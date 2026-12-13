@@ -122,15 +122,17 @@ For `SPARQL_DATASET = mesh`, the assembler must use `databases/mesh`,
 Keep `instance/conf/mesh.ttl` and these values unchanged during the update.
 See [CLI configuration](cli.md#select-configuration) for matching requirements.
 
-## 4. Restore and migrate the management database
+## 4. Migrate a transfer copy and restore the management database
 
 Confirm that the selected destination SQLite file does not exist.
 Use a destination separate from the old installation's database.
 Keep the original database unchanged for rollback.
-Keep all services stopped. Restore the SQLite backup:
+Keep all services stopped. Confirm that `D:/MTW/upgrade-work/db/management.db`
+does not exist. Make a separate transfer copy in PowerShell:
 
-```text
-mtw instance restore-sqlite --database D:/MTW/upgrade-backup/db/management.bak
+```powershell
+New-Item -ItemType Directory -Force D:/MTW/upgrade-work/db
+Copy-Item -LiteralPath D:/MTW/upgrade-backup/db/management.bak -Destination D:/MTW/upgrade-work/db/management.db
 ```
 
 Verify `[appconf] TIMEZONE` before migration.
@@ -138,12 +140,18 @@ It must describe the historical timestamps, for example `Europe/Prague`.
 Validate first. Apply the migration only after validation succeeds:
 
 ```text
-mtw database migrate
-mtw database migrate --upgrade --vacuum
+mtw database migrate --instance-dir D:/MTW/upgrade-work --config C:/Programs/MTW-new/instance/conf/mtw.ini --set appconf.SQLITE_DB=management.db --set appconf.DATABASE_NAME=management.db
+mtw database migrate --instance-dir D:/MTW/upgrade-work --config C:/Programs/MTW-new/instance/conf/mtw.ini --set appconf.SQLITE_DB=management.db --set appconf.DATABASE_NAME=management.db --upgrade --vacuum
 ```
 
 Keep the reported `.pre-utc-*.bak` file.
 See [UTC migration](database.md#utc-database-migration) for validation failures.
+Restore the migrated copy. CLI restore rejects unversioned legacy databases:
+
+```text
+mtw instance restore-sqlite --database D:/MTW/upgrade-work/db/management.db
+```
+
 Do not run `init-database.exe` or `mtw database init` on the restored database.
 
 ## 5. Retain the old RDF storage and import the new year
@@ -167,20 +175,20 @@ Do not run `init-database.exe` or `mtw database init` on the restored database.
    The CLI does not clear them automatically.
    If `rdf update` reports `Triplestore destination is not empty` or
    `Index destination is not empty`, check both storage directories before retrying.
-4. Copy the full backup and reviewed new English RDF into
-   `instance\_data\imports\rdf`. The examples use `mesh_2026_bkp.nq.gz` and
+4. Copy the full Fuseki backup of Your mesh dataset and the new official English MeSH RDF dataset into
+   `instance\_data\imports\rdf`. The examples use `mesh_bkp.nq.gz` and
    `mesh_complete.ttl.gz`.
 5. Import the new English data with the retained translations:
 
    ```text
-   mtw rdf update --year 2027 --mesh mesh_complete.ttl.gz --backup mesh_2026_bkp.nq.gz
+   mtw rdf update --year 2027 --mesh mesh.nt.gz --backup mesh_bkp.nq.gz
    ```
 
    If you already have a reviewed file containing only translation triples,
    put it in the same input directory and use this command instead:
 
    ```text
-   mtw rdf update --year 2027 --mesh mesh_complete.ttl.gz --translations translation.nt.gz
+   mtw rdf update --year 2027 --mesh mesh.nt.gz --translations translation.nt.gz
    ```
 
    Use exactly one of `--backup` and `--translations`. Filenames without a

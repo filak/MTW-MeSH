@@ -12,14 +12,13 @@ import shutil
 import subprocess
 import tempfile
 from datetime import datetime, timezone
-from urllib.parse import urlparse
-from urllib.request import urlopen
 from mtw.process import child, java_command
 from mtw.instance import InstanceManager
 from mtw.config import Settings
 from mtw.locking import exclusive
 from mtw.splitter import getSubsetFrom
 from mtw.translations import extract_nquads
+from mtw.namespaces import normalize_mesh
 
 LOG = logging.getLogger("mtw.rdf")
 
@@ -108,7 +107,13 @@ class RdfManager:
         target = (
             directory if directory is not None else self.settings.management_dir
         ) / name
-        InstanceManager(self.settings).sqlite_copy(source, target)
+        InstanceManager(self.settings).sqlite_copy(source, target, require_current=True)
+        if hasattr(os, "chown") and os.geteuid() == 0:
+            os.chown(
+                target,
+                int(os.getenv("MTW_UID", "1000")),
+                int(os.getenv("MTW_GID", "1000")),
+            )
 
     def extract_translation(self, source: Path, target: Path) -> None:
         """Extract translations from a full N-Quads or legacy N-Triples backup."""
@@ -131,22 +136,28 @@ class RdfManager:
         if any((path.name != ".operation.lock" for path in self.DATA.iterdir())):
             raise ValueError(
                 "Triplestore destination is not empty. "
-                "Stop all services, retain a full backup, then clear the configured "
+                "For Docker, set MTW_DATA_VOLUME to an unused volume name and retry. "
+                "Retain the previous volume for recovery. "
+                "For native installations, stop all services, retain a full backup, "
+                "then clear the configured "
                 "triplestore directory. Keep SPARQL_DATASET and the assembler paths unchanged"
             )
         if self.index_dir.exists() and any(self.index_dir.iterdir()):
             raise ValueError(
-                "Index destination is not empty. Stop all services, retain a full "
+                "Index destination is not empty. "
+                "For Docker, set MTW_DATA_VOLUME to an unused volume name and retry. "
+                "Retain the previous volume for recovery. "
+                "For native installations, stop all services, retain a full "
                 "backup, then clear the configured text index directory. "
                 "Keep SPARQL_DATASET and the assembler paths unchanged"
             )
         if args.operation == "restore":
-            if not args.backup or args.mesh or args.url or args.translations:
+            if not args.backup or args.mesh or args.translations:
                 raise ValueError("restore requires --backup and accepts no MeSH inputs")
         else:
-            if not args.year or bool(args.mesh) == bool(args.url):
+            if not args.year or not args.mesh:
                 raise ValueError(
-                    "clean/update require --year and exactly one of --mesh or --url"
+                    "clean/update require a year and a local MeSH file (--mesh or MESH_FILE)"
                 )
             if args.operation == "clean" and (args.backup or args.translations):
                 raise ValueError("clean accepts only the English MeSH input")
@@ -158,6 +169,8 @@ class RdfManager:
                 )
         if args.management_db and args.operation != "restore":
             raise ValueError("Only restore accepts --management-db")
+        if args.management_db:
+            InstanceManager(self.settings).validate_restore_source(args.management_db)
         manifest = {
             "operation": args.operation,
             "year": args.year,
@@ -171,20 +184,7 @@ class RdfManager:
             if args.operation == "restore":
                 inputs.append(args.backup)
             else:
-                mesh = args.mesh
-                if args.url:
-                    parsed = urlparse(args.url)
-                    if parsed.scheme != "https" or parsed.username or parsed.password:
-                        raise ValueError("Use an HTTPS dataset URL without credentials")
-                    mesh = staging / Path(parsed.path).name
-                    if not mesh.name.lower().endswith((".nt", ".nt.gz")):
-                        raise ValueError("MeSH URL must name an .nt or .nt.gz file")
-                    with (
-                        urlopen(args.url, timeout=120) as response,
-                        mesh.open("xb") as output,
-                    ):
-                        shutil.copyfileobj(response, output)
-                inputs.append(mesh)
+                inputs.append(args.mesh)
                 if args.operation == "update":
                     translation = args.translations
                     if args.backup:
@@ -198,14 +198,15 @@ class RdfManager:
                 if not path.is_file() or not path.stat().st_size:
                     raise ValueError("RDF input is missing or empty")
                 checksum = self.fingerprint(path)
-                if (
-                    index == 0
-                    and args.mesh_sha256
-                    and (checksum != args.mesh_sha256.lower())
-                ):
-                    raise ValueError("MeSH SHA256 does not match")
                 self.run("riot", "--validate", str(path))
                 manifest["inputs"].append({"name": path.name, "sha256": checksum})
+                if index == 0 and args.operation == "update":
+                    inputs[index] = normalize_mesh(
+                        path, staging / "mesh-unversioned.nt.gz"
+                    )
+                    if inputs[index] != path:
+                        LOG.info("Normalized versioned MeSH namespaces for loading")
+                        self.run("riot", "--validate", str(inputs[index]))
             self.run("tdb2.tdbloader", f"--loc={self.database_dir}", *map(str, inputs))
             self.run(
                 "java",

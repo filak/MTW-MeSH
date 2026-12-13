@@ -24,6 +24,7 @@ Set the selected revision before running these commands:
 ```powershell
 $env:MTW_VERSION = "1.8.0"
 Invoke-WebRequest "https://raw.githubusercontent.com/filak/MTW-MeSH/$env:MTW_VERSION/compose.install.yaml" -OutFile compose.install.yaml
+Invoke-WebRequest "https://raw.githubusercontent.com/filak/MTW-MeSH/$env:MTW_VERSION/.env.example" -OutFile .env.example
 ```
 
 On Linux:
@@ -31,11 +32,30 @@ On Linux:
 ```bash
 export MTW_VERSION=1.8.0
 curl -fL "https://raw.githubusercontent.com/filak/MTW-MeSH/${MTW_VERSION}/compose.install.yaml" -o compose.install.yaml
+curl -fL "https://raw.githubusercontent.com/filak/MTW-MeSH/${MTW_VERSION}/.env.example" -o .env.example
 ```
 
-Run all commands from the Compose directory. The optional `.env` uses the shared
-[`.env.example`](../.env.example). Keep an existing `.env`.
+Run all commands from the Compose directory. To create the optional `.env` from the
+shared [`.env.example`](../.env.example), use the command for your platform.
+Keep an existing `.env`.
+
+On Windows:
+
+```powershell
+if (-not (Test-Path -LiteralPath .env)) { Copy-Item -LiteralPath .env.example -Destination .env }
+```
+
+On Linux:
+
+```bash
+if [ ! -e .env ]; then cp .env.example .env; fi
+```
+
 Use it for Docker paths, ports, volumes, runtime IDs, and build source only.
+Leave `MTW_DATA_VOLUME` unset to use `mtw-mesh-install-rdf` for the complete
+installation or `mtw-mesh-data` for development.
+For an existing installation, keep its current `MTW_DATA_VOLUME` setting unless
+you intend to select different storage.
 Save an overridden `MTW_VERSION` in `.env` for subsequent commands.
 An absent or empty value uses this default.
 Do not use a moving branch.
@@ -53,6 +73,7 @@ docker compose -f compose.install.yaml run --rm app-prepare
 Edit `instance/conf/mtw.ini`. Match the year, language, and namespaces to the RDF.
 See [configuration file roles and selection](cli.md#select-configuration).
 Check the [required instance resources](cli.md#required-instance-resources).
+If the file has no `[rdf]` section, add it.
 For local input, put the file in `instance/_data/imports/rdf/` and set:
 
 ```ini
@@ -60,9 +81,7 @@ For local input, put the file in `instance/_data/imports/rdf/` and set:
 MESH_FILE = /input/rdf/mesh2027.nt.gz
 ```
 
-Use the actual filename. To download instead, leave `MESH_FILE` empty and set
-`MESH_URL`. Its default is `https://nlmpubs.nlm.nih.gov/projects/mesh/rdf/mesh.nt.gz`.
-Verify that the download matches `TARGET_YEAR`. Set `MESH_SHA256` for optional verification.
+Use the actual local filename. Verify that the file matches `TARGET_YEAR`.
 Keep private values in `instance/conf/cred/mtw.secrets.ini`.
 
 Restart the MTW app and worker after configuration edits.
@@ -87,7 +106,12 @@ Keep this file private.
 Set `MTW_APP_PREFIX=mesh` in `.env` for `/mesh/`, or `/` for the site root.
 If you override the command with `app --relax --prefix mesh`, also set `MTW_APP_PREFIX=mesh`
 for the health check.
-Fuseki uses <http://127.0.0.1:3030/mesh/> without a GUI. The worker stays internal.
+Fuseki is available on the host at `http://127.0.0.1:<port>/mesh/` without a GUI.
+Use `MTW_FUSEKI_PORT` from `.env` for `<port>` (default `3030`).
+The container MTW app and worker use `http://fuseki:3030/` regardless of this host port.
+For a host MTW app and worker, match `SPARQL_HOST` to the published port as described in
+[host connection settings](docker-development.md#start-and-validate).
+The worker stays internal.
 
 ## Storage and preparation rules
 
@@ -120,8 +144,35 @@ Use a fresh volume for each RDF preparation, including retries after failure.
 Never delete a volume during an operation.
 Use `down` without `--volumes` for normal shutdown.
 
-For `clean` or `update`, use `--url` instead of `--mesh` for an HTTPS download
-without URL credentials. Add `--mesh-sha256 EXPECTED_SHA256` to verify the input.
+For `clean` or `update`, configure the local MeSH input file as described in
+the [configuration reference](cli.md#configuration-paths-and-overrides).
+
+### Compose project isolation
+
+`compose.yaml` defaults to project `mtw-mesh` in every checkout.
+`compose.install.yaml` defaults to `mtw-mesh-install`.
+Two checkouts with the same project name manage the same containers.
+Running `docker compose down` in one can stop the other's services.
+
+Before starting a separate checkout, set a unique `COMPOSE_PROJECT_NAME` in its `.env`,
+such as `mtw-test-dev` or `mtw-test-local`.
+Use the same value for every command in that checkout.
+For a running project, stop its services with the original project name before changing this setting.
+Keep its volume settings to retain its data.
+
+For independent instances, also select distinct `MTW_DATA_VOLUME` values and host ports.
+For complete installations, also select distinct `MTW_SQLITE_VOLUME` and `MTW_INSTANCE_DIR` values.
+The explicit volume names do not change with `COMPOSE_PROJECT_NAME`.
+
+### Retry a failed RDF preparation
+
+1. Correct the reported error. For a missing input, check the host file and its
+   container path before retrying.
+2. Set `MTW_DATA_VOLUME` in `.env` to an unused volume name.
+   Keep the previous volume for recovery. Do not clear its directories or delete it.
+3. Run the failed preparation command again. Use a fresh volume even if the failure
+   occurred before RDF loading started.
+4. Start Fuseki, the MTW app, and the worker only after preparation succeeds.
 
 ## Back up and restore the complete installation
 
@@ -217,7 +268,12 @@ into unused storage. Keep old volumes until validation completes.
 
 ## Verify Docker changes
 
-After building the image, run each check separately:
+These checks are for developers in a repository checkout.
+They require host Python and the [development dependencies](../README.md#development).
+The smoke tests also require Docker and build images from the checkout.
+They create disposable projects with synthetic data; they do not validate an existing installation.
+For an existing installation, use [post-operation validation](operations.md#validate-before-enabling-writes).
+Run each check separately:
 
 ```text
 python -m pytest tests/unit/mtw tests/unit/docker -q
@@ -232,3 +288,17 @@ python tests/docker_install_smoke.py
 ```
 
 Add `--prefix /` to the complete installation smoke test to check a root installation.
+
+The complete installation smoke test removes its containers and volumes, but retains
+the image tag `mtw-mesh:mtw-install-test-<id>`.
+List retained test images:
+
+```text
+docker image ls --filter "reference=mtw-mesh:mtw-install-test-*"
+```
+
+After the test, replace `<id>` with the exact test ID and remove that tag:
+
+```text
+docker image rm mtw-mesh:mtw-install-test-<id>
+```

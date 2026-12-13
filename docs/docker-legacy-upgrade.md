@@ -91,15 +91,33 @@ This procedure sets new administrator credentials and application keys.
    docker compose -f compose.install.yaml run --rm --no-deps mtw instance validate
    ```
 
-## 3. Restore and migrate
+## 3. Migrate a transfer copy and restore
 
 Run these commands from the new Compose directory. Keep services stopped.
 Confirm that the destination SQLite file, triplestore, and text index do not exist.
 
-1. Restore the database:
+1. Make a separate transfer copy. Confirm that `legacy-transfer/db/management.db`
+   does not exist. Keep `management.bak` unchanged. In PowerShell:
+
+   ```powershell
+   New-Item -ItemType Directory -Force ./legacy-transfer/db
+   Copy-Item -LiteralPath ./instance/_data/imports/db/management.bak -Destination ./legacy-transfer/db/management.db
+   ```
+
+   Use the configured host import directory if `MTW_INPUT_DIR` differs.
+   Validate the transfer copy, then apply the migration:
 
    ```text
-   docker compose -f compose.install.yaml run --rm --no-deps mtw instance restore-sqlite --database /input/db/management.bak
+   docker compose -f compose.install.yaml run --rm --no-deps --volume ./legacy-transfer:/transfer mtw database migrate --instance-dir /transfer --config /app/instance/conf/mtw.ini --set appconf.SQLITE_DB=management.db --set appconf.DATABASE_NAME=management.db
+   docker compose -f compose.install.yaml run --rm --no-deps --volume ./legacy-transfer:/transfer mtw database migrate --instance-dir /transfer --config /app/instance/conf/mtw.ini --set appconf.SQLITE_DB=management.db --set appconf.DATABASE_NAME=management.db --upgrade --vacuum
+   ```
+
+   Continue only if validation succeeds. Keep the reported pre-migration backup.
+   See [UTC migration](database.md#utc-database-migration) for validation failures.
+   Restore the migrated copy:
+
+   ```text
+   docker compose -f compose.install.yaml run --rm --no-deps --volume ./legacy-transfer:/transfer mtw instance restore-sqlite --database /transfer/db/management.db
    ```
 
 2. Restore the full Fuseki dataset:
@@ -114,17 +132,7 @@ Confirm that the destination SQLite file, triplestore, and text index do not exi
    docker compose -f compose.install.yaml run --rm --no-deps mtw instance set-admin --login admin
    ```
 
-4. Validate the historical database, then apply the migration:
-
-   ```text
-   docker compose -f compose.install.yaml run --rm --no-deps mtw database migrate
-   docker compose -f compose.install.yaml run --rm --no-deps mtw database migrate --upgrade --vacuum
-   ```
-
-   Continue only if validation succeeds. Keep the reported pre-migration backup.
-   See [UTC migration](database.md#utc-database-migration) for validation failures.
-
-5. Validate the restored instance:
+4. Validate the restored instance:
 
    ```text
    docker compose -f compose.install.yaml run --rm --no-deps mtw instance init

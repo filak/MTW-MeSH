@@ -1,9 +1,24 @@
 @echo off
 setlocal
 echo.
-echo No need to run as Admin ...
+echo No need to run as Admin ... PyInstaller version:
 echo.
-set python=venv\Scripts\python.exe
+set "venvDir=%VIRTUAL_ENV%"
+if defined venvDir if exist "%venvDir%\Scripts\python.exe" goto:venvSelected
+set "venvDir=.venv"
+if exist "%venvDir%\Scripts\python.exe" goto:venvSelected
+set "venvDir=venv"
+if exist "%venvDir%\Scripts\python.exe" goto:venvSelected
+echo ERROR: No virtual environment found. See README.md for development setup. >&2
+exit /b 1
+
+:venvSelected
+set "python=%venvDir%\Scripts\python.exe"
+"%python%" -m PyInstaller --version
+if errorlevel 1 (
+    echo ERROR: PyInstaller is unavailable. Install requirements_dev.txt in the selected environment. >&2
+    exit /b 1
+)
 
 echo.
 choice /C AN /M "Activate Python VENV ?  A/N"
@@ -11,7 +26,8 @@ if errorlevel 2 goto:start
 
 echo.
 echo Activating VENV
-call venv\Scripts\activate
+call "%venvDir%\Scripts\activate.bat"
+if errorlevel 1 exit /b 1
 
 :start
 echo.
@@ -73,56 +89,67 @@ set fileHandle=mtw-server
 set extras=--add-data %resDir%/pyuca/*.txt;pyuca %migrationData% %postgresData%
 set subdir=
 call:buildFiles
+if errorlevel 1 exit /b 1
 
 set fileHandle=mtw-worker
 set extras=--add-data %resDir%/pyuca/*.txt;pyuca
 set subdir=
 call:buildFiles
+if errorlevel 1 exit /b 1
 
 set fileHandle=set-mtw-admin
 set extras=
 set subdir=
 call:buildFiles
+if errorlevel 1 exit /b 1
 
 set fileHandle=init-database
 set extras=%migrationData% %postgresData%
 set subdir=
 call:buildFiles
+if errorlevel 1 exit /b 1
 
 set fileHandle=migrate-database
 set extras=%migrationData% %postgresData%
 set subdir=
 call:buildFiles
+if errorlevel 1 exit /b 1
 
 set fileHandle=mesh-extract-deleted
 set extras=
 set subdir=tools\
 call:buildFiles
+if errorlevel 1 exit /b 1
 
 set fileHandle=mesh-get-inactive
 set extras=
 set subdir=tools\
 call:buildFiles
+if errorlevel 1 exit /b 1
 
 set fileHandle=mesh-nt2trx
 set extras=
 set subdir=tools\
 call:buildFiles
+if errorlevel 1 exit /b 1
 
 set fileHandle=mesh-trx2nt
 set extras=
 set subdir=tools\
 call:buildFiles
+if errorlevel 1 exit /b 1
 
 set fileHandle=mesh-xml2trx
 set extras=
 set subdir=tools\
 call:buildFiles
+if errorlevel 1 exit /b 1
 
 set fileHandle=update-ns
 set extras=
 set subdir=tools\
 call:buildFiles
+if errorlevel 1 exit /b 1
 
 echo.
 echo Finished !!!
@@ -138,17 +165,26 @@ echo.
 echo Building %srcFile%
 title Building %srcFile%
 
-CALL %python% -m PyInstaller %buildClean% --log-level ERROR --onefile --name %fileHandle% %extras% --distpath %targetDir%\%subdir% %srcFile% >> %logFile% 2>&1
-if errorlevel 1 exit /b 1
+CALL "%python%" -m PyInstaller %buildClean% --log-level ERROR --onefile --name %fileHandle% %extras% --distpath %targetDir%\%subdir% %srcFile% >> "%logFile%" 2>&1
+if errorlevel 1 (
+    echo ERROR: Build failed for %srcFile%. See %logFile%. >&2
+    type "%logFile%" >&2
+    exit /b 1
+)
 
 if %testRun%==1 call:runTestHelp
+if errorlevel 1 exit /b 1
 goto:eof
 
 :runTestHelp
 echo.
 set binFile=%subdir%%fileHandle%.exe
 echo Running %targetDir%\%binFile% ...
-CALL %targetDir%\%binFile% -h
+CALL "%targetDir%\%binFile%" -h
+if errorlevel 1 (
+    echo ERROR: Help test failed for %binFile%. >&2
+    exit /b 1
+)
 echo.
 echo Done.
 echo.

@@ -237,6 +237,10 @@ Install the development dependencies. Run from the repository root:
 .\!!build__dist_pyinstaller.bat
 ```
 
+The script uses the active virtual environment. If none is active, it uses
+`.venv`, then `venv`. Install `requirements_dev.txt` in that environment.
+If a build fails, check the displayed error and `!build_dist_pyinstaller.rep`.
+
 Use `dist/` as a build output directory. The script replaces static files and
 templates there. Do not build into a live deployment. It packages the app, worker,
 database and administrator commands, `dist/mtw.exe`, and standalone tools in `dist/tools/`.

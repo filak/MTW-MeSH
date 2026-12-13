@@ -123,8 +123,7 @@ as described in [Windows service setup](#install-windows-services).
    [private settings template](../instance/conf/cred/mtw.secrets.example.ini).
    If worker basic authentication is used, set both values in its `[worker]`
    section. See [database configuration](database.md) for server database settings.
-5. Check that `instance/conf/mesh_tree_top_<language>.json` exists for `TARGET_LANG`.
-   Keep the package's resources and `norm_chars_table.tsv.txt` file.
+5. Check the [required instance resources](cli.md#required-instance-resources).
 6. Load the selected RDF with [initial RDF preparation](rdf.md#initial-load).
    Use the package instance and the same absolute main INI path for the RDF commands.
    Set the app's SPARQL host and dataset to that prepared service.
@@ -142,12 +141,6 @@ as described in [Windows service setup](#install-windows-services).
 
 For a new MSSQL or PostgreSQL installation, create the empty server database and
 configure its driver and credentials first. See [Database configuration](database.md).
-Create `instance/conf/pid_counter.json` with the following content only for a new
-installation with no existing custom concepts:
-
-```json
-{"cpid_count": 0, "issued": [], "issued_for": []}
-```
 
 Create administrator credentials and initialize the empty database:
 
@@ -158,8 +151,9 @@ Create administrator credentials and initialize the empty database:
 
 Enter the administrator password at the prompt. Validate the server installation
 with the same `mtw instance init` command shown above after database initialization.
-For existing data, restore the original counter and administrator configuration.
-Do not create a replacement counter. Rerunning `set-mtw-admin.exe` replaces
+For existing data, restore the original administrator configuration.
+If the original counter exists, restore it unchanged.
+Rerunning `set-mtw-admin.exe` replaces
 credentials and authentication keys.
 
 For package commands, relative `--config` values are relative to `instance/`.

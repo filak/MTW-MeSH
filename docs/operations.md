@@ -47,7 +47,7 @@ mtw rdf backup --instance-dir C:/MTW/instance --fuseki-base D:/MTW/rdf-2026 --ba
 ```
 
 Keep matching instance configuration, resources, private settings,
-`conf/mtw-admin.tmp`, and `conf/pid_counter.json` with these separate files.
+`conf/mtw-admin.tmp`, and `conf/pid_counter.json` (if present) with these separate files.
 Do not treat a translation-only export as a complete backup.
 
 For MSSQL or PostgreSQL, use the backend's native backup and restore tools.
@@ -120,8 +120,8 @@ update handoff. For other native upgrades, use this general checklist:
    runtime dependencies, and tools together. Do not run a build against a live
    distribution directory.
 4. Restore the backups to unused destinations. Do not initialize a replacement
-   database. Keep `pid_counter.json`. If it is missing, stop for counter recovery
-   review. Do not invent a new empty counter.
+   database. If `pid_counter.json` exists, keep it unchanged.
+   Do not replace an existing counter with an empty file.
 5. Review the new public settings. Move applicable private values into
    `conf/cred/mtw.secrets.ini`. Set `[worker] API_STATUS = private` explicitly.
    Keep existing keys unless a reviewed upgrade procedure requires replacement.

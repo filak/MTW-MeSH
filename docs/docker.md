@@ -52,6 +52,7 @@ docker compose -f compose.install.yaml run --rm app-prepare
 
 Edit `instance/conf/mtw.ini`. Match the year, language, and namespaces to the RDF.
 See [configuration file roles and selection](cli.md#select-configuration).
+Check the [required instance resources](cli.md#required-instance-resources).
 For local input, put the file in `instance/_data/imports/rdf/` and set:
 
 ```ini

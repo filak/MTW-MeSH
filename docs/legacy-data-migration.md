@@ -31,11 +31,12 @@ Create a new private directory for each transfer attempt. Collect these files:
 | --- | --- |
 | `db/management.bak` | Complete SQLite backup with users, audit history, and management state |
 | `rdf/mesh-full.nq.gz` | Complete Fuseki dataset, including all graphs and translations |
-| `instance/` | Copy of the old instance, including all selected INI files, `conf/pid_counter.json`, administrator keys, private settings, and customized resources |
+| `instance/` | Copy of the old instance, including all selected INI files, `conf/pid_counter.json` if present, administrator keys, private settings, and customized resources |
 | Deployment record | Service arguments, environment overrides, ports, prefix, proxy settings, Fuseki assembler and storage paths, historical timezone, and application version |
 
-Keep the original `pid_counter.json`. If it is missing, stop for counter recovery.
-Do not create a replacement counter for imported data.
+If the original installation has `pid_counter.json`, keep it unchanged.
+The file is optional in the original installation. Its absence alone does not
+require counter recovery. Do not replace an existing counter with an empty file.
 Retain the old administrator key file, `conf/mtw-admin.tmp`, in the transfer set.
 Windows restoration preserves it. The legacy Docker procedure explicitly creates
 new administrator credentials and application keys.
@@ -108,7 +109,7 @@ Use this table to record each retained or changed value.
 | `[flowconf]` | `ROLES`, `DESC_NOTES`, `TRX_NOTES` | Keep the workflow used by the imported users and audit records. |
 | `[worker]` | Applicable `API_SCOPE`, `API_TIMEOUT`, and `API_TOKEN_MAX_AGE` | Set the new `WORKER_HOST`. Set `API_STATUS = private` explicitly. |
 | Private configuration | Applicable database credentials and worker basic-authentication settings | Create `conf/cred/mtw.secrets.ini` from the new `mtw.secrets.example.ini`. Move private values out of the main INI. Set both `API_AUTH_BASIC_USER` and `API_AUTH_BASIC_PWD`, or leave both unset. |
-| `conf/pid_counter.json` | Original file from this transfer set | Copy it before initialization or startup. |
+| `conf/pid_counter.json` | Original file, if present in this transfer set | If present, copy it unchanged before initialization or startup. |
 | Customized resources | Reviewed normalization tables, language tree files, and other site resources | Apply customizations to the new resources. Keep required files for `TARGET_LANG`. |
 | `[management]`, `[rdf]`, assembler, and deployment settings | Record old values for recovery | Select new tool paths, storage, backup paths, and endpoints. Use unused triplestore and text index paths. |
 

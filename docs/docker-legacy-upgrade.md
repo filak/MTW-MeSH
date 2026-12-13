@@ -8,8 +8,8 @@ For native Windows data already backed up, start at step 2.
 For a native Windows destination, use [Windows upgrade](windows-legacy-upgrade.md).
 
 Use the shared [data transfer checklist](legacy-data-migration.md) for the required
-files, configuration values, and acceptance checks. Keep the original
-`pid_counter.json`. If it is unavailable, stop for counter recovery.
+files, configuration values, and acceptance checks. If the original installation
+has `pid_counter.json`, keep it unchanged.
 This procedure sets new administrator credentials and application keys.
 
 ## 1. Collect the old data
@@ -82,7 +82,7 @@ This procedure sets new administrator credentials and application keys.
 5. Complete the [configuration transfer table](legacy-data-migration.md#3-transfer-configuration-into-the-new-defaults).
    Edit the newly prepared `instance/conf/mtw.ini`.
    Create `instance/conf/cred/mtw.secrets.ini` from the new private template.
-   Copy the original counter to `instance/conf/pid_counter.json`.
+   If the original counter exists, copy it to `instance/conf/pid_counter.json`.
    Set `TIMEZONE` explicitly for the historical database timestamps.
    Keep the year and RDF namespaces unchanged.
 6. Validate the new configuration:

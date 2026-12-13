@@ -70,9 +70,9 @@ If the SQLite database is outside the old package, copy it into the backup set
 with all services stopped. Record its original path.
 Include the selected INI files, private settings, site-specific resources,
 service/proxy settings, `instance/conf/mtw-admin.tmp`, and the original
-`instance/conf/pid_counter.json`.
-If the original key file or counter is missing, stop and recover it.
-Do not create a replacement counter or reset administrator credentials.
+`instance/conf/pid_counter.json` if present.
+If the original key file is missing, stop and recover it.
+Do not replace an existing counter with an empty file or reset administrator credentials.
 
 Install the matching new CLI as described in [CLI installation](cli.md#use-the-windows-executable).
 With all writers stopped, back up SQLite using the old installation's actual INI:

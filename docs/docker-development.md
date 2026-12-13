@@ -27,7 +27,7 @@ docker compose build
 
 Stop writers and take matching RDF and management database backups.
 Keep configuration, namespaces, private administrator file, and
-`instance/conf/pid_counter.json`. Evaluate with copies.
+`instance/conf/pid_counter.json` if present. Evaluate with copies.
 Put backups in `imports/rdf/` and `imports/db/`.
 Select a fresh RDF volume and an unused SQLite filename:
 

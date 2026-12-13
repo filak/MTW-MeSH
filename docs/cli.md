@@ -44,6 +44,15 @@ Preparation creates a missing `conf/mtw.ini` from the supplied defaults.
 It preserves an existing `conf/mtw.ini`. After an upgrade, review new template
 settings and apply the required changes to the active configuration.
 
+### Required instance resources
+
+These requirements apply to Windows, Linux, and Docker installations.
+Check that `INSTANCE/conf/mesh_tree_top_<language>.json` exists for the configured
+`TARGET_LANG`. Keep the supplied `mesh_tree_top_*.json` files and
+`INSTANCE/conf/norm_chars_table.tsv.txt` in the instance configuration directory.
+
+### Configuration paths and overrides
+
 Use `--instance-dir PATH` or `MTW_INSTANCE_DIR`. The default is `instance` in the
 current directory. Use an absolute path for scheduled tasks and production services.
 Use `--config PATH` or `MTW_CONFIG` to select the main INI. The default is
@@ -292,7 +301,7 @@ and [bind mounts](https://docs.docker.com/engine/storage/bind-mounts/).
 ## Database upgrades and recovery
 
 For legacy MTW data, stop all writers and retain matching management/RDF backups,
-configuration, private settings, administrator keys, and `pid_counter.json`.
+configuration, private settings, administrator keys, and `pid_counter.json` if present.
 Create `conf/cred/mtw.secrets.ini` from the new `conf/cred/mtw.secrets.example.ini` template.
 Move applicable private settings from the legacy configuration into the new file.
 Restore into unused destinations. Do not initialize a replacement database.
@@ -306,8 +315,9 @@ For server databases, verify a backend-native backup before upgrading.
 Use `--vacuum` only with SQLite and `--upgrade`.
 If compaction fails, the migration remains applied. Restore matching backups for rollback.
 
-An old installation without its counter needs a separately reviewed counter-recovery
-procedure. The CLI refuses to invent an empty counter for an existing database.
+Current CLI limitation: `mtw instance init` requires a counter for an existing
+database. `mtw instance restore` also requires a counter. These checks can block
+an upgrade from an original installation where the optional file was never created.
 Do not reset administrator keys unless the upgrade procedure explicitly requires it.
 
 Stop the MTW app, worker, legacy launchers, and external writers before offline commands.

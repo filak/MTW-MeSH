@@ -96,7 +96,8 @@ Do not initialize a management database restored from backup.
 
    Expect `boolean` to be `true`. Open <http://127.0.0.1:3030/> for the Fuseki GUI.
 
-5. For a new installation, initialize the configured database:
+5. Check the [required instance resources](docs/cli.md#required-instance-resources).
+   For a new installation, initialize the configured database:
 
    ```
    python src/init-database.py --config conf/mtw.ini

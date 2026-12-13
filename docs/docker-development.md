@@ -40,7 +40,12 @@ If `MTW_INPUT_DIR` is set in `.env`, use that directory instead.
 Put `mesh-backup.nq.gz` in the `rdf/` subdirectory.
 Put `mtw-backup.bak` in the `db/` subdirectory.
 The commands below use the container paths under `/input/`.
-Select a fresh RDF volume and an unused SQLite filename:
+
+If the backup set has no mtw-admin.tmp, run:
+
+     mtw instance set-admin --login <admin>
+
+This creates a new administrator and new keys; restored users and data are not affected.
 
 On Linux, set `MTW_UID` and `MTW_GID` before running Compose.
 Follow the [development identity and directory setup](../README.md#development).

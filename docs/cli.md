@@ -232,10 +232,25 @@ Existing installations keep their credentials.
 
 ### RDF input formats
 
-`mtw rdf update` accepts plain or gzip-compressed N-Triples as the MeSH input.
-It replaces versioned URI prefixes `http://id.nlm.nih.gov/mesh/<year>/` with
+| Input | Supported formats |
+| --- | --- |
+| `clean --mesh`, initial `ensure`, `update --mesh`, configured `MESH_FILE` | N-Triples (`.nt`, `.nt.gz`) and Turtle (`.ttl`, `.ttl.gz`) |
+| `update --translations` | N-Triples (`.nt`, `.nt.gz`) and Turtle (`.ttl`, `.ttl.gz`) |
+| `update --backup` | N-Triples, Turtle, and N-Quads (`.nq`, `.nq.gz`) |
+| `restore --backup` | Jena RDF input formats, including plain or gzip-compressed N-Triples, Turtle, and N-Quads |
+
+Use the extension for the file's actual RDF serialization. Renaming a file does
+not convert it. Malformed RDF is rejected before loading.
+
+When `mtw rdf clean`, initial `mtw rdf ensure`, or `mtw rdf update` initialize
+storage, they replace versioned URI prefixes `http://id.nlm.nih.gov/mesh/<year>/` with
 `http://id.nlm.nih.gov/mesh/` before loading. The input file stays unchanged.
 Preparation metadata records the checksum of the original input file.
+`mtw rdf ensure` retains an existing matching prepared dataset without reloading it.
+
+`mtw rdf backup` defaults to `<SPARQL_DATASET>_YYYY-MM-DD_HH-MM-SS.nq.gz`,
+for example `mesh_2026-12-13_12-48-34.nq.gz`. The timestamp uses UTC.
+Use `--name` to select another filename. Existing files are never overwritten.
 
 `mtw backup` includes the full dataset as `fuseki.nq.gz` and default-graph
 translation triples as `translation.nt.gz`. The translation file is accepted by
@@ -243,12 +258,16 @@ translation triples as `translation.nt.gz`. The translation file is accepted by
 [Annual update](rdf.md#annual-update).
 
 `mtw rdf update --backup FILE` extracts translations from a full Fuseki backup.
-It accepts `.nq`, `.nq.gz`, `.nt`, and `.nt.gz` files and selects only
+It accepts the formats listed above and selects only
 `http://www.medvik.cz/schema/mesh/vocab/#` predicates. For N-Quads, it selects
 only the default graph. Named graphs and old English triples are not imported.
 Use exactly one of `--backup` and `--translations`.
+For example, `mtw rdf update --year 2027 --mesh mesh2027.ttl.gz --translations translation.ttl.gz`
+accepts two Turtle graphs without a separate conversion command.
 `mtw rdf restore --backup FILE.nq.gz` restores a full dataset without this splitter.
-Use N-Quads backups to preserve named graphs. Use native backend backup and restore
+Restore does not normalize MeSH namespaces. Turtle and N-Triples restore triples
+into the default graph. Use N-Quads backups to preserve named graphs.
+Use native backend backup and restore
 procedures for MSSQL and PostgreSQL. Portable bundles currently require SQLite.
 Do not treat backend selection as data conversion.
 
@@ -350,6 +369,13 @@ Stop the MTW app, worker, legacy launchers, and external writers before offline 
 All backup commands refuse to run while the CLI app or worker is running.
 The CLI app and worker cannot start until the backup finishes.
 Stop Fuseki before `mtw backup` or `mtw rdf backup`.
+`mtw backup` and RDF `backup`, `clean`, `restore`, `update`, and initial `ensure`
+check the same `/$/ping` endpoint as `mtw fuseki-health` before taking storage locks.
+They return exit code `1` if Fuseki responds or the check is inconclusive.
+Only a refused connection allows the operation to continue.
+Set `FUSEKI_BIND` and `FUSEKI_PORT` to the actual service endpoint.
+A completed `rdf ensure` only validates metadata and does not require stopped Fuseki.
+This check does not replace storage locks or the requirement to stop all writers.
 Use local storage. Do not use network filesystems or delete persistent OS lock files.
 If `_lockdb.lock` remains after abrupt termination, confirm that no operation or writer
 is running before removing that maintenance flag. Never remove an active lock.

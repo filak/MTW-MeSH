@@ -201,7 +201,7 @@ Keep configuration and keys separately when using these files for recovery.
 
 ### Restore
 
-Restore accepts Jena RDF formats, including compressed N-Triples and N-Quads.
+Restore accepts Jena RDF formats, including compressed N-Triples, Turtle, and N-Quads.
 Use N-Quads to retain named graphs. Export raw TDB directories with compatible Jena tools first.
 Use unused destinations. For historical databases, follow
 [UTC migration](database.md#utc-database-migration).
@@ -254,7 +254,8 @@ docker compose -f compose.install.yaml up -d --wait
 
 Use `translation.nt.gz` from the portable backup set.
 Do not run the legacy `mesh-nt2trx.py` tool for MTW 1.8.0 annual updates.
-See [CLI input limits](cli.md#commands) for legacy N-Triples inputs.
+English MeSH and reviewed translation inputs also accept `.ttl` and `.ttl.gz`.
+See [RDF input formats](cli.md#rdf-input-formats) for supported inputs and graph limits.
 Review namespace changes separately; use `--source-ns` for a versioned source namespace.
 
 Before enabling writes, review the missing-source report:
@@ -289,16 +290,5 @@ python tests/docker_install_smoke.py
 
 Add `--prefix /` to the complete installation smoke test to check a root installation.
 
-The complete installation smoke test removes its containers and volumes, but retains
-the image tag `mtw-mesh:mtw-install-test-<id>`.
-List retained test images:
-
-```text
-docker image ls --filter "reference=mtw-mesh:mtw-install-test-*"
-```
-
-After the test, replace `<id>` with the exact test ID and remove that tag:
-
-```text
-docker image rm mtw-mesh:mtw-install-test-<id>
-```
+The complete installation smoke test removes its containers, volumes, and image.
+It retains the shared Docker build cache for later builds.

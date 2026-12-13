@@ -23,6 +23,12 @@ from mtw.namespaces import normalize_mesh
 LOG = logging.getLogger("mtw.rdf")
 
 
+def rdf_syntax(path: Path) -> str:
+    """Identify the RDF filename suffix independently of gzip compression."""
+    name = path.name.lower().removesuffix(".gz")
+    return Path(name).suffix
+
+
 class RdfManager:
 
     def __init__(self, settings: Settings) -> None:
@@ -116,19 +122,35 @@ class RdfManager:
             )
 
     def extract_translation(self, source: Path, target: Path) -> None:
-        """Extract translations from a full N-Quads or legacy N-Triples backup."""
-        if source.name.lower().endswith((".nq", ".nq.gz")):
+        """Extract translations from N-Quads, N-Triples, or Turtle backups."""
+        syntax = rdf_syntax(source)
+        if syntax == ".ttl":
+            with tempfile.TemporaryDirectory(prefix="mtw-translations-") as temporary:
+                converted = Path(temporary) / "backup.nt.gz"
+                self.turtle_to_ntriples(source, converted)
+                self.extract_translation(converted, target)
+            return
+        if syntax == ".nq":
             extract_nquads(source, target)
             return
-        if not source.name.lower().endswith((".nt", ".nt.gz")):
+        if syntax != ".nt":
             raise ValueError(
-                "Translation extraction requires .nt, .nt.gz, .nq, or .nq.gz"
+                "Translation extraction requires .nt, .ttl, or .nq (optionally .gz)"
             )
-        with gzip.open(target, "wt", encoding="utf-8"):
-            pass
-        result = getSubsetFrom(str(source), str(target))
-        if not result["triplesFound"]:
-            raise ValueError("Backup contains no translation predicates")
+        raw = target.open("xb")
+        try:
+            with raw, gzip.open(raw, "wt", encoding="utf-8"):
+                pass
+            result = getSubsetFrom(str(source), str(target))
+            if not result["triplesFound"]:
+                raise ValueError("Backup contains no translation predicates")
+        except BaseException:
+            target.unlink()
+            raise
+
+    def turtle_to_ntriples(self, source: Path, target: Path) -> None:
+        """Stream a Turtle graph to gzip N-Triples with the installed Jena tools."""
+        self.dump_gzip(["riot", "--output=NT", str(source)], target)
 
     def prepare(self, args: argparse.Namespace) -> None:
         """Load a fresh store, build its index, and mark successful completion."""
@@ -200,7 +222,11 @@ class RdfManager:
                 checksum = self.fingerprint(path)
                 self.run("riot", "--validate", str(path))
                 manifest["inputs"].append({"name": path.name, "sha256": checksum})
-                if index == 0 and args.operation == "update":
+                if index == 0 and args.operation in {"clean", "update"}:
+                    if rdf_syntax(path) == ".ttl":
+                        converted = staging / "mesh.nt.gz"
+                        self.turtle_to_ntriples(path, converted)
+                        path = converted
                     inputs[index] = normalize_mesh(
                         path, staging / "mesh-unversioned.nt.gz"
                     )
@@ -308,8 +334,10 @@ class RdfManager:
     def backup_rdf(self, name: str | None) -> None:
         """Export all RDF graphs into a new host backup file while Fuseki is stopped."""
         self._require_storage()
-        name = name or datetime.now(timezone.utc).strftime(
-            "mesh-%Y%m%dT%H%M%S-%fZ.nq.gz"
+        dataset = self.settings.value("SPARQL_DATASET", "mesh", "sparqlconf")
+        name = name or (
+            f"{dataset}_"
+            + datetime.now(timezone.utc).strftime("%Y-%m-%d_%H-%M-%S.nq.gz")
         )
         if Path(name).name != name or not name.endswith(".nq.gz"):
             raise ValueError("RDF backup name must be a basename ending in .nq.gz")

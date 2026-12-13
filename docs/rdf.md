@@ -55,7 +55,9 @@ configuration.
 ## Initial load
 
 Use this procedure for a new English-only dataset. Download the selected official
-N-Triples file into your input directory. Check its year and source namespace.
+N-Triples or Turtle file into your input directory. Plain and gzip-compressed
+files are supported. See [RDF input formats](cli.md#rdf-input-formats).
+Check its year and source namespace.
 For translated input, use [Load English and translation data](#load-english-and-translation-data).
 
 1. Stop the app, worker, and any Fuseki process using the selected storage.
@@ -211,7 +213,9 @@ paths. Use the actual prepared English file as `--mesh`:
 For a new English-only dataset, continue with [Initial load](#initial-load).
 For reviewed translation input, continue with
 [Load English and translation data](#load-english-and-translation-data), using the
-accepted translation file as `--translations`. For an existing installation,
+accepted translation file as `--translations`. The CLI accepts `.nt`, `.nt.gz`,
+`.ttl`, and `.ttl.gz` for English MeSH and translation inputs.
+For an existing installation,
 follow [Annual update](#annual-update), including its backup and year-change steps.
 In Docker, use the matching deployment guide and container-visible input paths.
 

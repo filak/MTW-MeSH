@@ -1,12 +1,14 @@
 """Installed CLI behavior and offline integrity without external services."""
 
 from contextlib import closing
+import errno
 import json
 import os
 from pathlib import Path
 import sqlite3
 import subprocess
 import sys
+from urllib.error import HTTPError, URLError
 
 import pytest
 
@@ -30,6 +32,11 @@ def copy_assembler(instance):
 def isolated_rdf_paths(tmp_path, monkeypatch):
     monkeypatch.setenv("FUSEKI_BASE", str(tmp_path / "runtime"))
     copy_assembler(tmp_path)
+
+    def stopped_fuseki(*args, **kwargs):
+        raise URLError(ConnectionRefusedError(errno.ECONNREFUSED, "refused"))
+
+    monkeypatch.setattr(cli, "urlopen", stopped_fuseki)
 
 
 def settings_for(tmp_path, *arguments):
@@ -631,7 +638,78 @@ def test_fuseki_health_reuses_ping(tmp_path, monkeypatch):
     assert requested == [("http://127.0.0.1:3030/$/ping", 3)]
 
 
-def test_ensure_checks_metadata_without_taking_serving_lock(tmp_path):
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ("backup",),
+        ("rdf", "backup"),
+        ("rdf", "clean"),
+        ("rdf", "restore"),
+        ("rdf", "update"),
+        ("rdf", "ensure"),
+    ],
+)
+def test_offline_rdf_refuses_running_fuseki_before_locks(
+    tmp_path, monkeypatch, caplog, arguments
+):
+    requested = []
+
+    class Response:
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+    def unexpected_work(*args, **kwargs):
+        pytest.fail("Offline work must not start while Fuseki responds")
+
+    monkeypatch.setattr(cli, "exclusive", unexpected_work)
+    monkeypatch.setattr(RdfManager, "prepare", unexpected_work)
+    monkeypatch.setattr(RdfManager, "backup", unexpected_work)
+    monkeypatch.setattr(RdfManager, "backup_rdf", unexpected_work)
+    monkeypatch.setattr(
+        cli,
+        "urlopen",
+        lambda url, timeout: requested.append((url, timeout)) or Response(),
+    )
+    monkeypatch.setenv("MTW_FUSEKI_BIND", "localhost")
+    monkeypatch.setenv("MTW_FUSEKI_PORT", "4040")
+    assert cli.main(["--instance-dir", str(tmp_path), *arguments]) == 1
+    assert requested == [("http://localhost:4040/$/ping", 3)]
+    assert "Fuseki is running. Stop Fuseki" in caplog.text
+    assert not (tmp_path / "runtime/databases/mesh").exists()
+    assert not (tmp_path / "temp/_lockdb.lock").exists()
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        URLError(TimeoutError("timed out")),
+        TimeoutError("timed out"),
+        URLError(OSError("name resolution failed")),
+        HTTPError("http://localhost:3030/$/ping", 401, "Unauthorized", {}, None),
+    ],
+)
+def test_offline_rdf_refuses_inconclusive_health_check(
+    tmp_path, monkeypatch, caplog, error
+):
+    def failed_ping(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr(cli, "urlopen", failed_ping)
+    assert cli.main(["--instance-dir", str(tmp_path), "rdf", "backup"]) == 1
+    assert "Cannot confirm that Fuseki is stopped" in caplog.text
+    assert not (tmp_path / "runtime/databases/mesh").exists()
+
+
+def test_ensure_checks_metadata_without_taking_serving_lock(tmp_path, monkeypatch):
+    def unexpected_ping(*args, **kwargs):
+        pytest.fail("Completed ensure must not check Fuseki health")
+
+    monkeypatch.setattr(cli, "urlopen", unexpected_ping)
     settings, args = settings_for(tmp_path, "rdf", "ensure", "--year", "2027")
     settings.data_dir.mkdir(parents=True)
     (settings.data_dir / "Data-0001").mkdir()

@@ -94,6 +94,7 @@ Do not initialize a management database restored from backup.
 
    Download the [official English MeSH RDF for 2026](https://nlmpubs.nlm.nih.gov/projects/mesh/rdf/2026/mesh2026.nt.gz) as gzip-compressed N-Triples.
    Put `mesh2026.nt.gz` in `instance/_data/imports/rdf/`.
+   The CLI also accepts Turtle (`.ttl.gz`). See [RDF input formats](docs/cli.md#rdf-input-formats).
    If `MTW_INPUT_DIR` is set in `.env`, use its `rdf/` subdirectory instead.
    Run:
 

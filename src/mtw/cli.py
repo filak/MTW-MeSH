@@ -2,11 +2,13 @@
 
 import argparse
 from contextlib import ExitStack
+import errno
 import logging
 import os
 from pathlib import Path
 import signal
 import sys
+from urllib.error import URLError
 from urllib.request import urlopen
 
 from mtw.config import Settings, rdf_arguments, resolve
@@ -192,6 +194,30 @@ def health(settings: Settings, args: argparse.Namespace) -> None:
             raise ValueError("Service is not ready")
 
 
+def require_fuseki_stopped(settings: Settings) -> None:
+    """Reject offline RDF work unless the Fuseki health connection is refused."""
+    args = argparse.Namespace(command="fuseki-health", host=None, port=None)
+    try:
+        health(settings, args)
+    except URLError as error:
+        reason = error.reason
+        if isinstance(reason, OSError) and (
+            reason.errno == errno.ECONNREFUSED
+            or getattr(reason, "winerror", None) == 10061
+        ):
+            return
+        raise ValueError(
+            "Cannot confirm that Fuseki is stopped. Check fuseki-health and "
+            "the configured FUSEKI_BIND and FUSEKI_PORT before retrying"
+        ) from error
+    except (OSError, ValueError) as error:
+        raise ValueError(
+            "Cannot confirm that Fuseki is stopped. Check fuseki-health and "
+            "the configured FUSEKI_BIND and FUSEKI_PORT before retrying"
+        ) from error
+    raise ValueError("Fuseki is running. Stop Fuseki before this operation")
+
+
 def dispatch(settings: Settings, args: argparse.Namespace) -> None:
     """Hold storage locks around existing management services."""
     manager = InstanceManager(settings)
@@ -204,6 +230,8 @@ def dispatch(settings: Settings, args: argparse.Namespace) -> None:
         if args.command.endswith("-health"):
             health(settings, args)
             return
+        if args.command == "backup":
+            require_fuseki_stopped(settings)
         if args.command == "rdf":
             if args.operation == "ensure":
                 rdf_arguments(settings, args)
@@ -212,6 +240,8 @@ def dispatch(settings: Settings, args: argparse.Namespace) -> None:
                 ).exists():
                     rdf.ensure(args)
                     return
+            if args.operation != "serve":
+                require_fuseki_stopped(settings)
             with exclusive(settings.data_dir / ".operation.lock"):
                 if args.operation == "serve":
                     rdf.serve(

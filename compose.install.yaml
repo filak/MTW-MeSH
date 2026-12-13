@@ -2,9 +2,6 @@ name: mtw-mesh-install
 
 x-app: &app
   image: mtw-mesh:${MTW_VERSION:-1.8.0}
-  build:
-    context: ${MTW_SOURCE_CONTEXT:-https://github.com/filak/MTW-MeSH.git#${MTW_VERSION:-1.8.0}}
-    dockerfile: docker/Dockerfile
   environment: &settings
     MTW_SQLITE_BACKUP_DIR: /backups/db
     MTW_ADMIN_LOGIN: ${MTW_ADMIN_LOGIN:-admin}
@@ -29,9 +26,6 @@ x-app: &app
 
 x-rdf: &rdf
   image: mtw-mesh:${MTW_VERSION:-1.8.0}
-  build:
-    context: ${MTW_SOURCE_CONTEXT:-https://github.com/filak/MTW-MeSH.git#${MTW_VERSION:-1.8.0}}
-    dockerfile: docker/Dockerfile
   environment:
     JAVA_TOOL_OPTIONS: --add-modules=jdk.incubator.vector ${MTW_JAVA_OPTIONS:--Xms256m -Xmx2g}
     MTW_CONFIG: /app/instance/conf/mtw.ini
@@ -117,6 +111,9 @@ services:
 
   app:
     <<: *app
+    build:
+      context: ${MTW_SOURCE_CONTEXT:-https://github.com/filak/MTW-MeSH.git#${MTW_VERSION:-1.8.0}}
+      dockerfile: docker/Dockerfile
     init: true
     stop_grace_period: 60s
     user: ${MTW_UID:-1000}:${MTW_GID:-1000}

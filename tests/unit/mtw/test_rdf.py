@@ -2,6 +2,7 @@
 
 import argparse
 import gzip
+import io
 import json
 import os
 from contextlib import closing, contextmanager
@@ -17,6 +18,188 @@ from mtw.rdf import RdfManager
 from mtw import rdf
 from application.modules.database_migrations import latest_revision
 import subprocess
+
+
+@pytest.fixture
+def turtle_jena(monkeypatch):
+    """Emulate Jena conversion at the child boundary with a real Turtle parser."""
+    from rdflib import Graph
+
+    converted = []
+
+    @contextmanager
+    def child(command, **kwargs):
+        assert command[:2] == ["riot", "--output=NT"]
+        source = Path(command[2])
+        opener = gzip.open if source.suffix == ".gz" else open
+        with opener(source, "rb") as stream:
+            graph = Graph().parse(stream, format="turtle", publicID=source.as_uri())
+        converted.append(source)
+
+        class Process:
+            stdout = io.BytesIO(graph.serialize(format="nt").encode("utf-8"))
+
+            def wait(self):
+                return 0
+
+        yield Process()
+
+    monkeypatch.setattr(RdfManager, "_child", lambda self, *a, **kw: child(*a, **kw))
+    return converted
+
+
+@pytest.mark.parametrize("suffix", [".ttl", ".ttl.gz"])
+@pytest.mark.parametrize("operation", ["clean", "ensure", "update", "restore"])
+def test_turtle_preparation(arguments, monkeypatch, turtle_jena, suffix, operation):
+    from rdflib import Graph, Literal, URIRef
+
+    source = arguments.mesh.with_name("mesh" + suffix)
+    content = (
+        "@prefix m: <http://id.nlm.nih.gov/mesh/2027/> .\n"
+        '@prefix p: <http://example.org/> .\nm:D1 p:label """English\nlabel"""@en ; '
+        "p:related m:D2 .\n"
+    )
+    opener = gzip.open if suffix.endswith(".gz") else open
+    with opener(source, "wt", encoding="utf-8", newline="\n") as output:
+        output.write(content)
+    original = source.read_bytes()
+    arguments.mesh = source
+    arguments.operation = operation
+    if operation == "restore":
+        arguments.mesh = None
+        arguments.backup = source
+    if operation == "update":
+        arguments.translations = source.with_name("translation" + suffix)
+        with opener(arguments.translations, "wt", encoding="utf-8") as output:
+            output.write('<urn:s> <urn:p> "Překlad"@cs .')
+    temporary_inputs = []
+
+    def run(*command):
+        if command[0] != "tdb2.tdbloader":
+            return
+        loaded = Path(command[2])
+        if operation == "restore":
+            assert loaded == source
+        else:
+            temporary_inputs.append(loaded)
+        with (
+            gzip.open(loaded, "rb") if loaded.suffix == ".gz" else loaded.open("rb")
+        ) as stream:
+            graph = Graph().parse(
+                stream, format="turtle" if operation == "restore" else "nt"
+            )
+        namespace = "http://id.nlm.nih.gov/mesh/" + (
+            "2027/" if operation == "restore" else ""
+        )
+        assert (
+            URIRef(namespace + "D1"),
+            URIRef("http://example.org/label"),
+            Literal("English\nlabel", lang="en"),
+        ) in graph
+        assert (
+            URIRef(namespace + "D1"),
+            URIRef("http://example.org/related"),
+            URIRef(namespace + "D2"),
+        ) in graph
+        if operation == "update":
+            assert command[3] == str(arguments.translations)
+
+    monkeypatch.setattr(manage, "run", run)
+
+    # The update report uses a separate query child, not the conversion child.
+    @contextmanager
+    def query(command, **kwargs):
+        if command[0] == "riot":
+            with RdfManager._child(manage, command, **kwargs) as process:
+                yield process
+            return
+
+        class Process:
+            def wait(self):
+                return 0
+
+        kwargs["stdout"].write("?resource\n")
+        yield Process()
+
+    monkeypatch.setattr(manage, "_child", query)
+    monkeypatch.setattr(manage, "set_owner", lambda root: None)
+    if operation == "ensure":
+        manage.ensure(arguments)
+    else:
+        manage.prepare(arguments)
+    assert len(turtle_jena) == (0 if operation == "restore" else 1)
+    assert source.read_bytes() == original
+    assert all(not path.exists() for path in temporary_inputs)
+    metadata = json.loads((manage.DATA / "ready.json").read_text())
+    assert metadata["inputs"][0] == {
+        "name": source.name,
+        "sha256": manage.fingerprint(source),
+    }
+
+
+@pytest.mark.parametrize("suffix", [".ttl", ".ttl.gz", ".nt", ".nt.gz"])
+@pytest.mark.parametrize("has_translation", [True, False])
+def test_graph_backup_extraction(tmp_path, turtle_jena, suffix, has_translation):
+    from rdflib import Graph, Literal
+
+    source = tmp_path / ("backup" + suffix)
+    target = tmp_path / "translation.nt.gz"
+    content = '<urn:s> <urn:english> "Old English" .\n'
+    if has_translation:
+        content += (
+            '<urn:s> <http://www.medvik.cz/schema/mesh/vocab/#label> "Překlad"@cs .\n'
+        )
+    if suffix.startswith(".ttl"):
+        content = (
+            "@prefix t: <http://www.medvik.cz/schema/mesh/vocab/#> .\n"
+            + content.replace(
+                "<http://www.medvik.cz/schema/mesh/vocab/#label>", "t:label"
+            )
+        )
+    opener = gzip.open if suffix.endswith(".gz") else open
+    with opener(source, "wt", encoding="utf-8") as output:
+        output.write(content)
+    original = source.read_bytes()
+    if has_translation:
+        manage.extract_translation(source, target)
+        with gzip.open(target, "rb") as stream:
+            graph = Graph().parse(stream, format="nt")
+        assert len(graph) == 1
+        assert list(graph.objects()) == [Literal("Překlad", lang="cs")]
+        with pytest.raises(FileExistsError):
+            manage.extract_translation(source, target)
+    else:
+        with pytest.raises(ValueError, match="no translation predicates"):
+            manage.extract_translation(source, target)
+        assert not target.exists()
+    assert source.read_bytes() == original
+
+
+@pytest.mark.parametrize("interrupt", [False, True])
+def test_failed_turtle_conversion_removes_partial_output(
+    tmp_path, monkeypatch, interrupt
+):
+    target = tmp_path / "converted.nt.gz"
+
+    @contextmanager
+    def child(*args, **kwargs):
+        class Process:
+            stdout = io.BytesIO(b'<urn:s> <urn:p> "partial" .\n')
+            returncode = 1
+
+            def wait(self):
+                if interrupt:
+                    raise KeyboardInterrupt
+                return 1
+
+        yield Process()
+
+    monkeypatch.setattr(manage, "_child", child)
+    with pytest.raises(
+        KeyboardInterrupt if interrupt else subprocess.CalledProcessError
+    ):
+        manage.turtle_to_ntriples(tmp_path / "invalid.ttl", target)
+    assert not target.exists()
 
 
 @pytest.mark.parametrize("ui", [False, True])
@@ -488,14 +671,15 @@ def test_standalone_ui_keeps_selected_triplestore_and_private_security(
 
 
 @pytest.mark.parametrize("mesh_kind", ["unversioned", "plain", "gzip"])
-def test_native_update_loads_new_mesh_and_extracted_translation(
-    arguments, tmp_path, monkeypatch, mesh_kind
+@pytest.mark.parametrize("operation", ["clean", "ensure", "update"])
+def test_native_preparation_normalizes_mesh(
+    arguments, tmp_path, monkeypatch, mesh_kind, operation
 ):
     monkeypatch.chdir(tmp_path)
     settings = native_settings(tmp_path)
     manager = RdfManager(settings)
     manager.DATA.mkdir(parents=True)
-    arguments.operation = "update"
+    arguments.operation = operation
     arguments.year = 2027
     namespace = "http://id.nlm.nih.gov/mesh/"
     mesh_content = (
@@ -516,12 +700,13 @@ def test_native_update_loads_new_mesh_and_extracted_translation(
         arguments.mesh.write_text(mesh_content, encoding="utf-8")
     original_mesh = arguments.mesh.read_bytes()
     mesh_sha256 = manager.fingerprint(arguments.mesh)
-    arguments.backup = tmp_path / "backup.nq.gz"
-    with gzip.open(arguments.backup, "wt", encoding="utf-8") as output:
-        output.write(
-            '<urn:old> <urn:english> "Old English" .\n'
-            '<urn:old> <http://www.medvik.cz/schema/mesh/vocab/#label> "Překlad"@cs .\n'
-        )
+    if operation == "update":
+        arguments.backup = tmp_path / "backup.nq.gz"
+        with gzip.open(arguments.backup, "wt", encoding="utf-8") as output:
+            output.write(
+                '<urn:old> <urn:english> "Old English" .\n'
+                '<urn:old> <http://www.medvik.cz/schema/mesh/vocab/#label> "Překlad"@cs .\n'
+            )
     calls = []
 
     def run(*command):
@@ -536,10 +721,13 @@ def test_native_update_loads_new_mesh_and_extracted_translation(
                 with gzip.open(command[2], "rt", encoding="utf-8") as stream:
                     loaded_mesh = stream.read()
             assert loaded_mesh == expected_content
-            with gzip.open(command[3], "rt", encoding="utf-8") as stream:
-                translation = stream.read()
-            assert "Překlad" in translation
-            assert "Old English" not in translation
+            if operation == "update":
+                with gzip.open(command[3], "rt", encoding="utf-8") as stream:
+                    translation = stream.read()
+                assert "Překlad" in translation
+                assert "Old English" not in translation
+            else:
+                assert len(command) == 3
 
     class Process:
         def wait(self):
@@ -557,21 +745,32 @@ def test_native_update_loads_new_mesh_and_extracted_translation(
     monkeypatch.setattr(manager, "command", lambda args: args)
     monkeypatch.setattr(rdf, "child", query)
     original = settings.assembler.read_bytes()
-    manager.prepare(arguments)
+    if operation == "ensure":
+        monkeypatch.setattr(manager, "set_owner", lambda root: None)
+        manager.ensure(arguments)
+    else:
+        manager.prepare(arguments)
     assert any("jena.textindexer" in command for command in calls)
     assert any(f"--desc={settings.assembler}" in command for command in calls)
     assert settings.assembler.read_bytes() == original
     assert json.loads((settings.data_dir / "ready.json").read_text())["year"] == 2027
     assert not (settings.data_dir / "preparing").exists()
-    assert (settings.data_dir / "missing-source.tsv").is_file()
+    assert (settings.data_dir / "missing-source.tsv").is_file() == (
+        operation == "update"
+    )
     assert not (settings.instance_dir / "rdf").exists()
-    assert arguments.backup.exists()
+    if operation == "update":
+        assert arguments.backup.exists()
     assert arguments.mesh.read_bytes() == original_mesh
     metadata = json.loads((settings.data_dir / "ready.json").read_text())
     assert metadata["inputs"][0] == {
         "name": arguments.mesh.name,
         "sha256": mesh_sha256,
     }
+    mesh_input = next(call[2] for call in calls if call[0] == "tdb2.tdbloader")
+    assert ("riot", "--validate", mesh_input) in calls
+    if mesh_kind != "unversioned":
+        assert not Path(mesh_input).exists()
 
 
 @pytest.mark.parametrize("component", ["database", "index"])

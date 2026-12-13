@@ -58,6 +58,9 @@ Allow anonymous UI access only in this local development mode.
 
 Use `compose.install.yaml` for the complete local Docker installation.
 Build one versioned image for application, worker, Fuseki, and management services.
+Define the shared image build only on the `app` service. Other services reuse its
+image tag. The complete installation smoke test removes its unique image tag after
+removing its containers. Retain the shared build cache.
 Use a remote Git tag or full commit. Default an absent or empty `MTW_VERSION` to
 `1.8.0`. Allow an explicit local source context for unpublished changes.
 Use separate MTW app, worker, and Fuseki services.
@@ -447,6 +450,11 @@ Acquire RDF locks before instance locks when both are needed.
 Stop all writers before offline maintenance. CLI app and worker processes hold
 instance lifetime locks. Maintenance also exposes the existing `_lockdb.lock` flag.
 Do not treat that flag as a replacement for stopping legacy or external writers.
+Before offline RDF commands and full backup, check the existing Fuseki health
+endpoint before taking storage locks or preparing inputs. Refuse a responding
+endpoint and inconclusive checks. Continue only on connection refusal. Preserve
+the read-only completed `rdf ensure` path. Keep storage locks because the health
+check cannot prevent a concurrent server startup or detect another endpoint.
 Retain incomplete destinations and previous storage for operator recovery.
 
 Use explicit `clean`, `restore`, and `update` preparation operations.
@@ -456,11 +464,23 @@ Native annual updates retain the dataset paths and runtime base.
 Build the text index after loading RDF. Preserve the existing search fields and analyzers.
 Normal startup does not reload RDF. Reject mismatched prepared RDF metadata.
 Record the prepared input checksum and year in the selected triplestore's `ready.json`.
-For `rdf update`, detect four-digit versioned MeSH URI prefixes in the English
-N-Triples input. Normalize them to `http://id.nlm.nih.gov/mesh/` in a temporary
+For `rdf clean`, initial `rdf ensure`, and `rdf update`, detect four-digit
+versioned MeSH URI prefixes in the English N-Triples or Turtle input.
+Normalize them to `http://id.nlm.nih.gov/mesh/` in a temporary
 gzip copy before loading. Share the streaming replacement implementation with
 `src/tools/update-ns.py`. Preserve the original input and record its checksum.
 Require a local MeSH input file and validate the normalized RDF.
+
+Accept plain and gzip-compressed N-Triples and Turtle for English MeSH and
+reviewed translation imports, including configured `MESH_FILE` inputs.
+Identify Turtle by its `.ttl` suffix after removing an optional `.gz` suffix,
+case insensitively. Stream English Turtle through Jena RIOT to temporary
+gzip-compressed N-Triples before applying the shared namespace normalization.
+Record the original input filename and checksum. Retain the original file.
+Load translation imports and restore inputs with Jena directly.
+Restore must not normalize namespaces. Turtle and N-Triples represent a single
+default graph; retain N-Quads support for datasets with named graphs.
+Keep existing backup output formats unchanged.
 
 For N-Triples `rdf update --backup` input, use `mtw.splitter` to extract
 `http://www.medvik.cz/schema/mesh/vocab/#` predicates from N-Triples.
@@ -470,6 +490,10 @@ The management CLI also accepts full Fuseki `.nq` and `.nq.gz` backups through
 to extract only default-graph translation predicates. Do not retain the complete
 dataset in memory or import old English triples or named graphs into the update.
 Reject malformed inputs and backups without default-graph translations.
+For Turtle `rdf update --backup` input, stream Jena RIOT output to temporary
+gzip-compressed N-Triples and use the existing translation splitter.
+Remove temporary conversion files on success or failure. Do not retain the
+complete graph in memory. Do not extend the standalone splitter's input formats.
 Keep `src/tools/mesh-nt2trx.py` as a compatibility entrypoint to this splitter.
 Reject inputs without translation triples. Accept reviewed translation exports
 and standalone splitter output through `--translations`.

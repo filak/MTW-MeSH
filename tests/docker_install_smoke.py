@@ -136,7 +136,7 @@ def main() -> None:
             )["boolean"]
 
         try:
-            compose("build")
+            compose("build", "app")
             compose("run", "--rm", "app-prepare")
             ini_path = root / "instance/conf/mtw.ini"
             ini = configparser.ConfigParser(interpolation=None)
@@ -293,6 +293,12 @@ def main() -> None:
             )
         finally:
             compose("down", "--remove-orphans")
+            image = "mtw-mesh:" + project
+            result = subprocess.run(
+                ["docker", "image", "inspect", image], capture_output=True
+            )
+            if result.returncode == 0:
+                subprocess.run(["docker", "image", "rm", image], check=True)
             for volume in volumes:
                 result = subprocess.run(
                     ["docker", "volume", "inspect", volume], capture_output=True

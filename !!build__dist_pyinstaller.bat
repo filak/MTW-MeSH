@@ -64,7 +64,7 @@ if not exist %targetDir%\instance\db mkdir %targetDir%\instance\db
 echo. > %logFile%
 
 set fileHandle=mtw
-set extras=--paths src --add-data %resDir%/pyuca/*.txt;pyuca %migrationData% %postgresData% --add-data instance/conf/mtw-dist.ini;mtw/defaults/conf --add-data instance/conf/mesh_Jena5.ttl;mtw/defaults/conf --add-data instance/conf/structure.json;mtw/defaults/conf --add-data instance/conf/mesh_tree_top_*.json;mtw/defaults/conf --add-data instance/conf/norm_chars_table.tsv.txt;mtw/defaults/conf --add-data %resDir%/pyuca;mtw/defaults/resources/pyuca
+set extras=--paths src --add-data %resDir%/pyuca/*.txt;pyuca %migrationData% %postgresData% --add-data instance/conf/mtw-dist.ini;mtw/defaults/conf --add-data instance/conf/mesh.ttl;mtw/defaults/conf --add-data instance/conf/structure.json;mtw/defaults/conf --add-data instance/conf/mesh_tree_top_*.json;mtw/defaults/conf --add-data instance/conf/norm_chars_table.tsv.txt;mtw/defaults/conf --add-data %resDir%/pyuca;mtw/defaults/resources/pyuca
 set subdir=
 call:buildFiles
 if errorlevel 1 exit /b 1

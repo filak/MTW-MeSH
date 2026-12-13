@@ -11,11 +11,24 @@ import sys
 import pytest
 
 from mtw import cli
-from mtw.config import rdf_arguments, resolve
+from mtw.config import defaults_directory, rdf_arguments, resolve
 from mtw.instance import InstanceManager
 from mtw.locking import exclusive, maintenance
 from mtw.process import child, java_command
 from mtw.rdf import RdfManager
+
+
+def copy_assembler(instance):
+    target = instance / "conf/mesh.ttl"
+    if not target.exists():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((defaults_directory() / "conf/mesh.ttl").read_bytes())
+
+
+@pytest.fixture(autouse=True)
+def isolated_rdf_paths(tmp_path, monkeypatch):
+    monkeypatch.setenv("FUSEKI_BASE", str(tmp_path / "runtime"))
+    copy_assembler(tmp_path)
 
 
 def settings_for(tmp_path, *arguments):
@@ -24,7 +37,20 @@ def settings_for(tmp_path, *arguments):
         ["--instance-dir", str(tmp_path), *arguments]
     )
     args = parser.parse_args(rest, namespace=options)
+    if args.command in {"rdf", "backup"}:
+        copy_assembler(tmp_path)
     return resolve(args), args
+
+
+def test_default_assembler_uses_selected_instance_not_config_directory(tmp_path):
+    config = tmp_path / "settings.ini"
+    config.write_text("[management]\n", encoding="utf-8")
+    instance = tmp_path / "selected-instance"
+    settings, _ = settings_for(
+        instance, "--config", str(config), "instance", "validate"
+    )
+    assert settings.assembler == instance / "conf/mesh.ttl"
+    assert not instance.exists()
 
 
 @pytest.mark.parametrize(
@@ -62,6 +88,37 @@ def test_standard_jena_paths_follow_configuration_precedence(
     assert selected.value(option) == "../from-set"
 
 
+def test_java_selection_precedence(tmp_path, monkeypatch):
+    monkeypatch.delenv("MTW_JAVA", raising=False)
+    monkeypatch.delenv("JAVA_HOME", raising=False)
+    write_ini(tmp_path, "[management]\nJAVA=\n")
+    selected, _ = settings_for(tmp_path, "instance", "validate")
+    assert selected.java == "java"
+
+    # A missing executable must remain selected instead of falling back to PATH.
+    java_home = tmp_path / "Missing Java Home"
+    monkeypatch.setenv("JAVA_HOME", str(java_home))
+    executable = "java.exe" if os.name == "nt" else "java"
+    selected, _ = settings_for(tmp_path, "instance", "validate")
+    assert selected.java == str(java_home / "bin" / executable)
+
+    ini_java = tmp_path / "INI Java" / executable
+    write_ini(tmp_path, f"[management]\nJAVA={ini_java}\n")
+    selected, _ = settings_for(tmp_path, "instance", "validate")
+    assert selected.java == str(ini_java)
+
+    environment_java = tmp_path / "MTW Java" / executable
+    monkeypatch.setenv("MTW_JAVA", str(environment_java))
+    selected, _ = settings_for(tmp_path, "instance", "validate")
+    assert selected.java == str(environment_java)
+
+    cli_java = tmp_path / "CLI Java" / executable
+    selected, _ = settings_for(
+        tmp_path, "instance", "validate", "--java", str(cli_java)
+    )
+    assert selected.java == str(cli_java)
+
+
 def test_obsolete_jena_environment_variables_are_not_used(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("JENA_HOME", raising=False)
@@ -73,7 +130,7 @@ def test_obsolete_jena_environment_variables_are_not_used(tmp_path, monkeypatch)
     assert selected.jena_home == tmp_path / "jena"
     assert selected.fuseki_home == tmp_path / "fuseki"
     assert RdfManager(selected).JAR == tmp_path / "fuseki/fuseki-server.jar"
-    assert selected.fuseki_base is None
+    assert selected.fuseki_base == tmp_path
 
 
 def test_fuseki_home_locates_jar(tmp_path, monkeypatch):
@@ -105,15 +162,15 @@ def database(path):
 
 
 def test_precedence_and_literal_values(tmp_path, monkeypatch):
-    write_ini(tmp_path, "[management]\nDATA_DIR=../stored\n[appconf]\nCUSTOM=100%\n")
+    write_ini(tmp_path, "[management]\nBACKUP_DIR=../stored\n[appconf]\nCUSTOM=100%\n")
     settings, _ = settings_for(tmp_path, "instance", "validate")
-    assert settings.data_dir == tmp_path / "stored"
+    assert settings.backup_dir == tmp_path / "stored"
     assert settings.config["appconf"]["CUSTOM"] == "100%"
-    monkeypatch.setenv("MTW_DATA_DIR", str(tmp_path / "environment"))
+    monkeypatch.setenv("MTW_BACKUP_DIR", str(tmp_path / "environment"))
     settings, _ = settings_for(
-        tmp_path, "instance", "validate", "--data-dir", str(tmp_path / "argument")
+        tmp_path, "instance", "validate", "--backup-dir", str(tmp_path / "argument")
     )
-    assert settings.data_dir == tmp_path / "argument"
+    assert settings.backup_dir == tmp_path / "argument"
     monkeypatch.setenv("MTW_DATABASE_TYPE", "sqlite")
     settings, _ = settings_for(
         tmp_path, "instance", "validate", "--set", "appconf.DATABASE_TYPE=postgres"
@@ -121,16 +178,17 @@ def test_precedence_and_literal_values(tmp_path, monkeypatch):
     assert settings.config["appconf"]["DATABASE_TYPE"] == "postgres"
 
 
-def test_legacy_rdf_settings_and_argument_precedence(tmp_path, monkeypatch):
+@pytest.mark.parametrize("filename", ["mesh.nt", "inputs/mesh.nt"])
+def test_legacy_rdf_settings_and_argument_precedence(tmp_path, monkeypatch, filename):
     write_ini(
         tmp_path,
-        "[appconf]\nTARGET_YEAR=2027\n[docker]\nMESH_FILE=inputs/mesh.nt\nMESH_SHA256=abc\n",
+        f"[appconf]\nTARGET_YEAR=2027\n[docker]\nMESH_FILE={filename}\nMESH_SHA256=abc\n",
     )
     monkeypatch.setenv("MTW_YEAR", "2026")
     settings, args = settings_for(tmp_path, "rdf", "clean", "--year", "2028")
     rdf_arguments(settings, args)
     assert args.year == 2028
-    assert args.mesh == tmp_path / "conf/inputs/mesh.nt"
+    assert args.mesh == tmp_path / "conf" / filename
     assert args.url is None
     assert args.mesh_sha256 == "abc"
     settings.config["rdf"] = {"MESH_FILE": "different"}
@@ -154,6 +212,144 @@ def test_backup_input_is_not_consumed_as_backup_directory(tmp_path):
     )
     assert args.backup == Path("snapshot.nq.gz")
     assert settings.backup_dir == tmp_path / "_data/backups"
+
+
+@pytest.mark.parametrize("source", ["ini", "environment", "override"])
+def test_dataset_controls_stable_storage_paths(tmp_path, monkeypatch, source):
+    write_ini(tmp_path, "[sparqlconf]\nSPARQL_DATASET=custom\n")
+    assembler = tmp_path / "conf/mesh.ttl"
+    assembler.write_text(
+        assembler.read_text()
+        .replace('"databases/mesh"', '"databases/custom"')
+        .replace('"indexes/mesh"', '"indexes/custom"')
+        .replace('"mesh"', '"custom"'),
+        encoding="utf-8",
+    )
+    extra = []
+    if source != "ini":
+        write_ini(tmp_path, "[sparqlconf]\nSPARQL_DATASET=ignored\n")
+        monkeypatch.setenv("MTW_SPARQL_DATASET", "custom")
+    if source == "override":
+        monkeypatch.setenv("MTW_SPARQL_DATASET", "ignored")
+        extra = ["--set", "sparqlconf.SPARQL_DATASET=custom"]
+    original = assembler.read_bytes()
+    selected, _ = settings_for(tmp_path, "rdf", "serve", *extra)
+    assert selected.data_dir == selected.fuseki_base / "databases/custom"
+    assert selected.index_dir == selected.fuseki_base / "indexes/custom"
+    assert assembler.read_bytes() == original
+
+
+@pytest.mark.parametrize(
+    "old,new",
+    [
+        ("databases/mesh", "databases/mesh2027"),
+        ("indexes/mesh", "indexes/mesh2027"),
+        ('"mesh"', '"other"'),
+    ],
+)
+def test_assembler_mismatch_is_rejected_without_storage_changes(tmp_path, old, new):
+    assembler = tmp_path / "conf/mesh.ttl"
+    assembler.write_text(assembler.read_text().replace(old, new), encoding="utf-8")
+    original = assembler.read_bytes()
+    with pytest.raises(ValueError, match="must be.*SPARQL_DATASET"):
+        settings_for(tmp_path, "rdf", "serve")
+    assert assembler.read_bytes() == original
+    assert not (tmp_path / "runtime").exists()
+
+
+@pytest.mark.parametrize("dataset", ["../mesh", "mesh/other", "..", "E:mesh", ""])
+def test_unsafe_dataset_names_are_rejected(tmp_path, dataset):
+    write_ini(tmp_path, f"[sparqlconf]\nSPARQL_DATASET={dataset}\n")
+    with pytest.raises(ValueError, match="single safe dataset name"):
+        settings_for(tmp_path, "rdf", "serve")
+
+
+@pytest.mark.parametrize("component", ["app", "worker"])
+@pytest.mark.parametrize("entrypoint", ["cli", "legacy"])
+@pytest.mark.parametrize(
+    "selection", ["default", "MTW_CONFIG", "MTW_INSTALL_CONFIG", "explicit"]
+)
+def test_server_configuration_selection(
+    tmp_path, monkeypatch, component, entrypoint, selection
+):
+    for variable in ("MTW_CONFIG", "MTW_INSTALL_CONFIG"):
+        monkeypatch.delenv(variable, raising=False)
+    monkeypatch.setenv("MTW_INSTANCE_DIR", str(tmp_path))
+    active = write_ini(tmp_path, "[appconf]\nSERVER_NAME=active.example\n")
+    (active.parent / "mtw-dist.ini").write_text(
+        "[appconf]\nSERVER_NAME=template.example\n", encoding="utf-8"
+    )
+    alternative = active.with_name("alternative.ini")
+    alternative.write_text(
+        "[appconf]\nSERVER_NAME=alternative.example\n", encoding="utf-8"
+    )
+    arguments = []
+    selected = active if selection == "default" else alternative
+    if selection == "explicit":
+        monkeypatch.setenv("MTW_CONFIG", str(active))
+        arguments = [
+            "--config",
+            "conf/alternative.ini" if entrypoint == "legacy" else str(alternative),
+        ]
+    elif selection != "default":
+        monkeypatch.setenv(selection, str(alternative))
+        if selection == "MTW_CONFIG":
+            monkeypatch.setenv("MTW_INSTALL_CONFIG", str(active))
+    original = selected.read_bytes()
+    runtime_paths = []
+
+    def check_configuration(settings, args, manager):
+        assert settings.config_path == selected
+        runtime = manager.runtime_config()
+        runtime_paths.append(runtime)
+        assert manager.load_config(runtime)["appconf"]["SERVER_NAME"] == (
+            "active.example" if selection == "default" else "alternative.example"
+        )
+
+    monkeypatch.setattr(cli, "launch", check_configuration)
+    if entrypoint == "legacy":
+        monkeypatch.setattr(sys, "argv", ["packaged-server", *arguments])
+        result = cli.legacy_server(component)
+    else:
+        result = cli.main([component, *arguments])
+    assert result == 0
+    assert len(runtime_paths) == 1
+    assert not runtime_paths[0].exists()
+    assert selected.read_bytes() == original
+
+
+@pytest.mark.parametrize("component", ["app", "worker"])
+@pytest.mark.parametrize("entrypoint", ["cli", "legacy"])
+@pytest.mark.parametrize("selection", ["default", "explicit"])
+def test_server_missing_configuration_reports_preparation(
+    tmp_path, monkeypatch, caplog, component, entrypoint, selection
+):
+    for variable in ("MTW_CONFIG", "MTW_INSTALL_CONFIG"):
+        monkeypatch.delenv(variable, raising=False)
+    monkeypatch.setenv("MTW_INSTANCE_DIR", str(tmp_path))
+    template = tmp_path / "conf/mtw-dist.ini"
+    template.write_text("[appconf]\nSERVER_NAME=template.example\n", encoding="utf-8")
+    missing = tmp_path / "conf/mtw.ini"
+    arguments = []
+    if selection == "explicit":
+        write_ini(tmp_path)
+        missing = tmp_path / "conf/missing.ini"
+        arguments = ["--config", str(missing)]
+
+    def unexpected_server(*args, **kwargs):
+        pytest.fail("Server must not start without the selected INI")
+
+    monkeypatch.setattr("waitress.create_server", unexpected_server)
+    if entrypoint == "legacy":
+        monkeypatch.setattr(sys, "argv", ["packaged-server", *arguments])
+        result = cli.legacy_server(component)
+    else:
+        result = cli.main([component, *arguments])
+    assert result == 1
+    assert str(missing) in caplog.text
+    assert f'mtw instance prepare --instance-dir "{tmp_path}"' in caplog.text
+    assert "correct --config or MTW_CONFIG" in caplog.text
+    assert not missing.exists()
 
 
 def test_prepare_preserves_files_and_excludes_private_source_defaults(tmp_path):
@@ -181,13 +377,19 @@ def test_prepare_uses_bundled_distribution_config(tmp_path):
     config = write_ini(defaults)
     config.rename(config.with_name("mtw-dist.ini"))
     settings.defaults = defaults
+    assembler = defaults / "conf/mesh.ttl"
+    assembler.write_text("# public assembler", encoding="utf-8")
     manager = InstanceManager(settings)
     manager.prepare()
     selected = settings.instance_dir / "conf/mtw.ini"
     assert selected.read_bytes() == (defaults / "conf/mtw-dist.ini").read_bytes()
+    assert settings.assembler == settings.instance_dir / "conf/mesh.ttl"
+    assert settings.assembler.read_bytes() == assembler.read_bytes()
+    settings.assembler.write_text("# retained assembler", encoding="utf-8")
     selected.write_text("# retained", encoding="utf-8")
     manager.prepare()
     assert selected.read_text(encoding="utf-8") == "# retained"
+    assert settings.assembler.read_text(encoding="utf-8") == "# retained assembler"
 
 
 def test_frozen_cli_database_uses_selected_instance(tmp_path, monkeypatch):
@@ -342,10 +544,32 @@ def test_offline_command_refuses_running_app(tmp_path):
     assert not (tmp_path / "conf/mtw.ini").exists()
 
 
-def test_java_tools_use_argument_lists_without_batch_files(tmp_path):
+@pytest.mark.parametrize(
+    "tool, main_class",
+    [
+        ("riot", "riotcmd.riot"),
+        ("tdb2.tdbloader", "tdb2.tdbloader"),
+        ("tdb2.tdbdump", "tdb2.tdbdump"),
+        ("tdb2.tdbquery", "tdb2.tdbquery"),
+    ],
+)
+def test_java_tools_use_argument_lists_without_batch_files(tmp_path, tool, main_class):
     (tmp_path / "lib").mkdir()
-    command = java_command("tdb2.tdbdump", "java", tmp_path)
-    assert command == ["java", "-cp", str(tmp_path / "lib/*"), "tdb2.tdbdump"]
+    command = java_command(tool, "java", tmp_path)
+    assert command == [
+        "java",
+        "--add-modules=jdk.incubator.vector",
+        "-cp",
+        str(tmp_path / "lib/*"),
+        main_class,
+    ]
+
+
+def test_direct_java_enables_vector_module(tmp_path):
+    assert java_command("java", "custom-java", tmp_path) == [
+        "custom-java",
+        "--add-modules=jdk.incubator.vector",
+    ]
 
 
 def test_fuseki_health_reuses_ping(tmp_path, monkeypatch):
@@ -371,7 +595,8 @@ def test_fuseki_health_reuses_ping(tmp_path, monkeypatch):
 
 def test_ensure_checks_metadata_without_taking_serving_lock(tmp_path):
     settings, args = settings_for(tmp_path, "rdf", "ensure", "--year", "2027")
-    settings.data_dir.mkdir()
+    settings.data_dir.mkdir(parents=True)
+    (settings.data_dir / "Data-0001").mkdir()
     (settings.data_dir / "ready.json").write_text(
         json.dumps({"year": 2026, "source_ns": "http://id.nlm.nih.gov/mesh/"}),
         encoding="utf-8",
@@ -383,7 +608,11 @@ def test_ensure_checks_metadata_without_taking_serving_lock(tmp_path):
 
 def test_serve_retains_exclusive_lock_until_child_finishes(tmp_path, monkeypatch):
     settings, args = settings_for(tmp_path, "rdf", "serve")
-    settings.data_dir.mkdir()
+    InstanceManager(settings).prepare()
+    settings.data_dir.mkdir(parents=True)
+    (settings.data_dir / "Data-0001").mkdir()
+    settings.index_dir.mkdir(parents=True)
+    (settings.index_dir / "segments_1").touch()
     (settings.data_dir / "ready.json").write_text("{}", encoding="utf-8")
     calls = []
 
@@ -461,7 +690,8 @@ def test_portable_bundle_roundtrip_preserves_config_keys_and_rows(
     )
     database(source / "db/mtw.db")
     settings, _ = settings_for(source, "backup")
-    settings.data_dir.mkdir()
+    settings.data_dir.mkdir(parents=True)
+    (settings.data_dir / "Data-0001").mkdir()
     (settings.data_dir / "ready.json").write_text("{}", encoding="utf-8")
 
     def dump(self, command, target):
@@ -515,8 +745,9 @@ def test_rdf_backup_dispatches_named_dump(tmp_path, monkeypatch, caplog):
 @pytest.mark.parametrize("incomplete", [False, True])
 def test_rdf_backup_reports_unprepared_storage(tmp_path, caplog, arguments, incomplete):
     caplog.set_level("INFO", logger="mtw")
-    data = tmp_path / "rdf"
-    data.mkdir()
+    settings, _ = settings_for(tmp_path, *arguments)
+    data = settings.data_dir
+    data.mkdir(parents=True)
     if incomplete:
         (data / "ready.json").write_text("{}", encoding="utf-8")
         (data / "preparing").touch()
@@ -527,8 +758,11 @@ def test_rdf_backup_reports_unprepared_storage(tmp_path, caplog, arguments, inco
         assert "RDF preparation is incomplete" in caplog.text
         assert "Retain the directory for recovery" in caplog.text
     else:
-        assert "Select completed storage with --data-dir" in caplog.text
-        assert "--assembler FILE --assembler-paths" in caplog.text
+        assert (
+            "Check tdb2:location in the selected assembler and FUSEKI_BASE"
+            in caplog.text
+        )
+        assert "--assembler FILE" in caplog.text
 
 
 @pytest.mark.parametrize("component", ["app", "worker"])

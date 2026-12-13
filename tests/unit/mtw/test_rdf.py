@@ -7,11 +7,12 @@ import os
 from contextlib import closing, contextmanager
 from pathlib import Path
 import sqlite3
+import sys
 
 import pytest
 
 from mtw.cli import parser
-from mtw.config import resolve
+from mtw.config import rdf_arguments, resolve
 from mtw.rdf import RdfManager
 from mtw import rdf
 import subprocess
@@ -23,6 +24,9 @@ def test_serve_uses_fuseki_base_without_changing_parent_environment(
     tmp_path, monkeypatch, ui, configured
 ):
     manage.DATA.mkdir(parents=True)
+    (manage.DATA / "Data-0001").mkdir()
+    manage.index_dir.mkdir(parents=True)
+    (manage.index_dir / "segments_1").touch()
     (manage.DATA / "ready.json").write_text("{}", encoding="utf-8")
     base = tmp_path / "service-runtime"
     base.mkdir()
@@ -30,7 +34,7 @@ def test_serve_uses_fuseki_base_without_changing_parent_environment(
     security.write_text("private service security", encoding="utf-8")
     manage.settings.fuseki_base = base if configured else None
     monkeypatch.setenv("FUSEKI_BASE", "parent-environment")
-    monkeypatch.setattr(manage, "write_assembler", lambda: None)
+    monkeypatch.setattr(manage, "write_assembler", lambda **kwargs: None)
     calls = []
 
     def run(*command, env=None):
@@ -54,8 +58,15 @@ def test_serve_uses_fuseki_base_without_changing_parent_environment(
 
 
 @pytest.fixture(autouse=True)
-def manager(tmp_path):
+def manager(tmp_path, monkeypatch):
     global manage
+    monkeypatch.delenv("FUSEKI_BASE", raising=False)
+    monkeypatch.chdir(tmp_path)
+    assembler = tmp_path / "conf/mesh.ttl"
+    assembler.parent.mkdir(parents=True)
+    from mtw.config import defaults_directory
+
+    assembler.write_bytes((defaults_directory() / "conf/mesh.ttl").read_bytes())
     common, command = parser()
     options, rest = common.parse_known_args(
         ["--instance-dir", str(tmp_path), "rdf", "clean"]
@@ -90,6 +101,19 @@ def test_existing_volume_is_untouched(arguments):
         manage.prepare(arguments)
     assert marker.read_text(encoding="utf-8") == "keep"
     assert list(manage.DATA.iterdir()) == [marker]
+
+
+@pytest.mark.parametrize("storage", ["triplestore", "index"])
+def test_update_requires_operator_to_clear_storage(arguments, storage):
+    arguments.operation = "update"
+    root = manage.DATA if storage == "triplestore" else manage.index_dir
+    root.mkdir(parents=True, exist_ok=True)
+    marker = root / "existing"
+    marker.write_bytes(b"retained")
+    with pytest.raises(ValueError, match="Keep SPARQL_DATASET.*unchanged"):
+        manage.prepare(arguments)
+    assert marker.read_bytes() == b"retained"
+    assert not (manage.DATA / "preparing").exists()
 
 
 def test_clean_rejects_translation_inputs(arguments):
@@ -217,12 +241,14 @@ def test_nquads_extraction_refuses_to_replace_export(tmp_path):
 
 
 def native_settings(tmp_path, *extra):
-    assembler = tmp_path / "mesh.ttl"
+    assembler = tmp_path / "instance/conf/mesh.ttl"
+    assembler.parent.mkdir(parents=True, exist_ok=True)
     assembler.write_text(
         "@prefix tdb2: <http://jena.apache.org/2016/tdb#> .\n"
         "@prefix text: <http://jena.apache.org/text#> .\n"
         '<urn:store> tdb2:location "databases/mesh2027" .\n'
-        '<urn:index> text:directory "indexes/mesh2027" .\n',
+        '<urn:index> text:directory "indexes/mesh2027" .\n'
+        '<urn:service> <http://jena.apache.org/fuseki#name> "mesh2027" .\n',
         encoding="utf-8",
     )
     common, command = parser()
@@ -230,15 +256,14 @@ def native_settings(tmp_path, *extra):
         [
             "--instance-dir",
             str(tmp_path / "instance"),
-            "--assembler",
-            str(assembler),
-            "--assembler-paths",
             "rdf",
             "update",
             *extra,
         ]
     )
-    return resolve(command.parse_args(rest, namespace=options))
+    args = command.parse_args(rest, namespace=options)
+    args.set_values.append("sparqlconf.SPARQL_DATASET=mesh2027")
+    return resolve(args)
 
 
 def test_native_paths_are_relative_to_working_directory(tmp_path, monkeypatch):
@@ -250,9 +275,153 @@ def test_native_paths_are_relative_to_working_directory(tmp_path, monkeypatch):
     assert manager.database_dir == settings.data_dir
     assert manager.index_dir == settings.index_dir
     original = settings.assembler.read_bytes()
-    manager.write_assembler()
     assert manager.CONFIG == settings.assembler
     assert settings.assembler.read_bytes() == original
+
+
+@pytest.mark.parametrize("source", ["cli", "environment", "ini", "override"])
+def test_native_paths_use_selected_fuseki_base(tmp_path, monkeypatch, source):
+    caller = tmp_path / "caller"
+    caller.mkdir()
+    monkeypatch.chdir(caller)
+    base = tmp_path / "runtime"
+    config = tmp_path / "mtw.ini"
+    config.write_text("[management]\nFUSEKI_BASE=runtime\n", encoding="utf-8")
+    extra = []
+    monkeypatch.delenv("FUSEKI_BASE", raising=False)
+    if source == "cli":
+        extra = ["--fuseki-base", str(base)]
+    elif source == "environment":
+        monkeypatch.setenv("FUSEKI_BASE", str(base))
+    elif source == "ini":
+        extra = ["--config", str(config)]
+    else:
+        monkeypatch.setenv("FUSEKI_BASE", str(tmp_path / "ignored"))
+        extra = ["--config", str(config), "--set", "management.FUSEKI_BASE=runtime"]
+    settings = native_settings(tmp_path, *extra)
+    assert settings.fuseki_base == base
+    assert settings.data_dir == base / "databases/mesh2027"
+    assert settings.index_dir == base / "indexes/mesh2027"
+    assert not base.exists()
+
+
+@pytest.mark.parametrize("dump", [False, True])
+def test_jena_children_share_base_and_preserve_parent(tmp_path, monkeypatch, dump):
+    caller = tmp_path / "caller"
+    caller.mkdir()
+    monkeypatch.chdir(caller)
+    monkeypatch.setenv("FUSEKI_BASE", "parent-value")
+    base = tmp_path / "runtime"
+    manager = RdfManager(native_settings(tmp_path, "--fuseki-base", str(base)))
+    monkeypatch.setattr(manager, "command", lambda arguments: arguments)
+    command = [
+        sys.executable,
+        "-c",
+        "import json, os; from pathlib import Path; "
+        "data = json.dumps([str(Path.cwd()), os.environ['FUSEKI_BASE']]); "
+        "Path('context.json').write_text(data); print(data)",
+    ]
+    if dump:
+        target = caller / "dump.nq.gz"
+        manager.dump_gzip(command, target)
+        with gzip.open(target, "rt") as stream:
+            assert json.load(stream) == [str(base), str(base)]
+    else:
+        manager.run(*command)
+    assert json.loads((base / "context.json").read_text()) == [str(base), str(base)]
+    assert Path.cwd() == caller
+    assert os.environ["FUSEKI_BASE"] == "parent-value"
+
+
+@pytest.mark.parametrize("location", ["filename", "relative", "absolute"])
+def test_preparation_input_paths(tmp_path, monkeypatch, location):
+    caller = tmp_path / "caller"
+    caller.mkdir()
+    monkeypatch.chdir(caller)
+    settings = native_settings(tmp_path, "--fuseki-base", str(tmp_path / "runtime"))
+    paths = {
+        "mesh": Path("mesh.nt"),
+        "backup": Path("snapshot.nq.gz"),
+        "translations": Path("translation.nt"),
+    }
+    if location == "relative":
+        paths = {name: Path("inputs") / path for name, path in paths.items()}
+        expected = caller / "inputs"
+    elif location == "absolute":
+        paths = {name: tmp_path / "external" / path for name, path in paths.items()}
+        expected = tmp_path / "external"
+    else:
+        expected = settings.instance_dir / "_data/imports/rdf"
+        # A caller file must not shadow the selected instance's input file.
+        (caller / "mesh.nt").touch()
+    args = argparse.Namespace(
+        year=2027,
+        source_ns=None,
+        operation="update",
+        **paths,
+        management_db=Path("management.bak"),
+        url=None,
+        mesh_sha256=None,
+    )
+    rdf_arguments(settings, args)
+    assert args.mesh == expected / "mesh.nt"
+    assert args.backup == expected / "snapshot.nq.gz"
+    assert args.translations == expected / "translation.nt"
+    assert args.management_db == caller / "management.bak"
+
+
+@pytest.mark.parametrize("alternate_prefixes", [False, True])
+def test_standalone_ui_keeps_selected_triplestore_and_private_security(
+    tmp_path, monkeypatch, alternate_prefixes
+):
+    from rdflib import Graph, URIRef
+
+    base = tmp_path / "runtime"
+    settings = native_settings(tmp_path, "--fuseki-base", str(base))
+    if alternate_prefixes:
+        settings.assembler.write_text(
+            settings.assembler.read_text()
+            .replace("tdb2:", "db:")
+            .replace("text:", "txt:"),
+            encoding="utf-8",
+        )
+    manager = RdfManager(settings)
+    (manager.database_dir / "Data-0001").mkdir(parents=True)
+    manager.index_dir.mkdir(parents=True)
+    (manager.index_dir / "segments_1").touch()
+    security = base / "shiro.ini"
+    security.write_text("private security", encoding="utf-8")
+    original = settings.assembler.read_bytes()
+    calls = []
+
+    class Process:
+        returncode = 0
+
+        def wait(self):
+            return 0
+
+    @contextmanager
+    def launch(command, **kwargs):
+        calls.append((command, kwargs))
+        yield Process()
+
+    monkeypatch.setattr(rdf, "child", launch)
+    manager.serve(ui=True)
+    command, options = calls[0]
+    assert options["cwd"] == base / "mtw-dev"
+    assert options["env"]["FUSEKI_BASE"] == str(base / "mtw-dev")
+    assert f"--conf={manager.CONFIG}" in command
+    graph = Graph().parse(manager.CONFIG, format="turtle")
+    for predicate, expected in (
+        ("http://jena.apache.org/2016/tdb#location", manager.database_dir),
+        ("http://jena.apache.org/text#directory", manager.index_dir),
+    ):
+        assert [str(value) for value in graph.objects(None, URIRef(predicate))] == [
+            expected.as_posix()
+        ]
+    assert settings.assembler.read_bytes() == original
+    assert security.read_text() == "private security"
+    assert (base / "mtw-dev/shiro.ini").read_text() == "[urls]\n/** = anon\n"
 
 
 def test_native_update_loads_new_mesh_and_extracted_translation(
@@ -290,8 +459,10 @@ def test_native_update_loads_new_mesh_and_extracted_translation(
             return 0
 
     @contextmanager
-    def query(command, stdout):
+    def query(command, stdout, **kwargs):
         assert f"--loc={settings.data_dir}" in command
+        assert kwargs["cwd"] == settings.fuseki_base
+        assert kwargs["env"]["FUSEKI_BASE"] == str(settings.fuseki_base)
         stdout.write("?resource\n")
         yield Process()
 
@@ -364,7 +535,7 @@ def test_standalone_refuses_unusable_store(tmp_path, monkeypatch, operation, sta
     monkeypatch.setattr(
         manager, "dump_gzip", lambda *args: pytest.fail("No dump may start")
     )
-    with pytest.raises(ValueError, match="incomplete|No existing TDB2 store"):
+    with pytest.raises(ValueError, match="incomplete|No existing TDB2 triplestore"):
         if operation == "serve":
             manager.serve()
         else:
@@ -430,50 +601,102 @@ def test_standalone_ensure_does_not_reload_unmarked_store(
         manager.ensure(arguments)
 
 
-@pytest.mark.parametrize(
-    "ini,environment,override,cli,expected",
-    [
-        ("true", None, None, None, True),
-        ("false", "true", None, None, True),
-        ("true", "false", None, None, False),
-        ("false", "true", "false", None, False),
-        ("true", "true", None, "--no-assembler-paths", False),
-        ("false", "false", None, "--assembler-paths", True),
-    ],
-)
-def test_standalone_configuration_precedence(
-    tmp_path, monkeypatch, ini, environment, override, cli, expected
-):
-    monkeypatch.chdir(tmp_path)
+@pytest.mark.parametrize("source", ["ini", "environment", "override", "cli"])
+def test_custom_assembler_configuration_precedence(tmp_path, monkeypatch, source):
     settings = native_settings(tmp_path)
+    custom = settings.assembler.with_name("mesh-custom.ttl")
+    custom.write_text(settings.assembler.read_text(), encoding="utf-8")
     config = tmp_path / "mtw.ini"
     config.write_text(
-        f"[management]\nASSEMBLER={settings.assembler.as_posix()}\nASSEMBLER_PATHS={ini}\n",
+        "[management]\nASSEMBLER=instance/conf/mesh-custom.ttl\n", encoding="utf-8"
+    )
+    extra = ["--config", str(config)]
+    if source != "ini":
+        config.write_text("[management]\nASSEMBLER=missing.ttl\n", encoding="utf-8")
+        monkeypatch.setenv("MTW_ASSEMBLER", str(custom))
+    if source in {"override", "cli"}:
+        monkeypatch.setenv("MTW_ASSEMBLER", "missing.ttl")
+        extra.extend(["--set", "management.ASSEMBLER=instance/conf/mesh-custom.ttl"])
+    if source == "cli":
+        extra = [
+            "--config",
+            str(config),
+            "--set",
+            "management.ASSEMBLER=missing.ttl",
+            "--assembler",
+            str(custom),
+        ]
+    selected = native_settings(tmp_path, *extra)
+    assert selected.assembler == custom
+    assert selected.data_dir == tmp_path / "databases/mesh2027"
+    assert selected.index_dir == tmp_path / "indexes/mesh2027"
+
+
+@pytest.mark.parametrize("name", ["ASSEMBLER_PATHS", "DATA_DIR"])
+@pytest.mark.parametrize("source", ["ini", "environment"])
+def test_obsolete_storage_settings_fail_with_guidance(
+    tmp_path, monkeypatch, name, source
+):
+    extra = []
+    if source == "environment":
+        monkeypatch.setenv("MTW_" + name, "false")
+    else:
+        config = tmp_path / "mtw.ini"
+        config.write_text(f"[management]\n{name}=false\n", encoding="utf-8")
+        extra = ["--config", str(config)]
+    with pytest.raises(
+        ValueError, match="no longer supported.*assembler and FUSEKI_BASE"
+    ):
+        native_settings(tmp_path, *extra)
+
+
+def test_previous_storage_layout_is_not_silently_reinitialized(tmp_path):
+    base = tmp_path / "runtime"
+    generation = base / "database/Data-0001"
+    generation.mkdir(parents=True)
+    retained = generation / "existing"
+    retained.write_bytes(b"retained")
+    marker = base / "ready.json"
+    marker.write_text("{}", encoding="utf-8")
+    with pytest.raises(ValueError, match="previous storage layout"):
+        native_settings(tmp_path, "--fuseki-base", str(base))
+    assert retained.read_bytes() == b"retained"
+    assert marker.read_text() == "{}"
+    assert not (base / "databases").exists()
+
+
+def test_existing_legacy_paths_must_match_dataset(tmp_path):
+    base = tmp_path / "runtime"
+    (base / "database/Data-0001").mkdir(parents=True)
+    (base / "ready.json").write_text("{}", encoding="utf-8")
+    settings = native_settings(tmp_path)
+    custom = settings.assembler.with_name("mesh-existing.ttl")
+    custom.write_text(
+        settings.assembler.read_text()
+        .replace("databases/mesh2027", "database")
+        .replace("indexes/mesh2027", "index"),
         encoding="utf-8",
     )
-    monkeypatch.delenv("MTW_ASSEMBLER_PATHS", raising=False)
-    if environment is not None:
-        monkeypatch.setenv("MTW_ASSEMBLER_PATHS", environment)
-    common, command = parser()
-    argv = ["--config", str(config), "rdf", "backup"]
-    if override is not None:
-        argv.extend(["--set", f"management.ASSEMBLER_PATHS={override}"])
-    if cli is not None:
-        argv.append(cli)
-    options, rest = common.parse_known_args(argv)
-    selected = resolve(command.parse_args(rest, namespace=options))
-    assert (selected.index_dir is not None) is expected
-    if expected:
-        assert selected.data_dir == tmp_path / "databases/mesh2027"
+    with pytest.raises(ValueError, match="must be 'databases/mesh2027'"):
+        native_settings(
+            tmp_path, "--fuseki-base", str(base), "--assembler", str(custom)
+        )
+
+
+def test_legacy_incomplete_preparation_is_rejected(tmp_path):
+    base = tmp_path / "runtime"
+    base.mkdir()
+    (base / "preparing").touch()
+    with pytest.raises(ValueError, match="Legacy RDF preparation is incomplete"):
+        native_settings(tmp_path, "--fuseki-base", str(base))
+    assert list(base.iterdir()) == [base / "preparing"]
 
 
 def test_standalone_configuration_does_not_require_assembler_for_instance_commands(
     tmp_path,
 ):
     config = tmp_path / "mtw.ini"
-    config.write_text(
-        "[management]\nASSEMBLER_PATHS=true\nASSEMBLER=missing.ttl\n", encoding="utf-8"
-    )
+    config.write_text("[management]\nASSEMBLER=missing.ttl\n", encoding="utf-8")
     common, command = parser()
     options, rest = common.parse_known_args(
         ["--config", str(config), "instance", "validate"]

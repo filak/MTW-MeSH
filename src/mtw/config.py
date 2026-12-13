@@ -5,6 +5,7 @@ import configparser
 from dataclasses import dataclass
 import os
 from pathlib import Path
+import re
 import tempfile
 
 ENV_SETTINGS = {
@@ -130,28 +131,34 @@ def resolve(args: argparse.Namespace) -> Settings:
         return default.resolve()
 
     default_dir = defaults_directory()
-    data = path("DATA_DIR", instance / "rdf")
-    assembler = path("ASSEMBLER", default_dir / "conf/mesh_Jena5.ttl")
+    assembler = path("ASSEMBLER", instance / "conf/mesh.ttl")
+    fuseki_base = path("FUSEKI_BASE", Path.cwd())
+    data = fuseki_base / "databases/mesh"
     index = None
-    assembler_paths = args.assembler_paths
-    if assembler_paths is None:
-        configured = config.get("management", "ASSEMBLER_PATHS", fallback="false")
-        if ("management", "ASSEMBLER_PATHS") not in overrides:
-            configured = os.getenv("MTW_ASSEMBLER_PATHS", configured)
-        try:
-            assembler_paths = configparser.ConfigParser.BOOLEAN_STATES[
-                configured.lower()
-            ]
-        except KeyError as error:
-            raise ValueError("ASSEMBLER_PATHS must be a boolean") from error
-    if assembler_paths and args.command in {"rdf", "backup"}:
+    rdf_command = args.command in {"rdf", "backup"}
+    if rdf_command:
+        for obsolete in ("ASSEMBLER_PATHS", "DATA_DIR"):
+            if (
+                config.has_option("management", obsolete)
+                or os.getenv("MTW_" + obsolete) is not None
+            ):
+                raise ValueError(
+                    f"{obsolete} is no longer supported. Remove it and select storage "
+                    "through the assembler and FUSEKI_BASE"
+                )
+    if rdf_command or (
+        args.command == "instance" and args.operation == "init" and assembler.is_file()
+    ):
         from rdflib import Graph, Literal, URIRef
 
         graph = Graph().parse(assembler, format="turtle")
+        dataset = config.get("sparqlconf", "SPARQL_DATASET", fallback="mesh")
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", dataset):
+            raise ValueError("SPARQL_DATASET must be a single safe dataset name")
         locations = []
-        for predicate in (
-            "http://jena.apache.org/2016/tdb#location",
-            "http://jena.apache.org/text#directory",
+        for predicate, expected in (
+            ("http://jena.apache.org/2016/tdb#location", f"databases/{dataset}"),
+            ("http://jena.apache.org/text#directory", f"indexes/{dataset}"),
         ):
             values = list(graph.objects(None, URIRef(predicate)))
             if (
@@ -160,24 +167,57 @@ def resolve(args: argparse.Namespace) -> Settings:
                 or not str(values[0])
             ):
                 raise ValueError(
-                    "Assembler must define one database and one index location"
+                    "Assembler must define one triplestore and one text index location"
                 )
-            locations.append(Path(str(values[0])).resolve())
+            if str(values[0]) != expected:
+                raise ValueError(
+                    f"Assembler {predicate} must be '{expected}' to match "
+                    f"SPARQL_DATASET={dataset}"
+                )
+            locations.append((fuseki_base / expected).resolve())
+        names = list(graph.objects(None, URIRef("http://jena.apache.org/fuseki#name")))
+        if names != [Literal(dataset)]:
+            raise ValueError(
+                f"Assembler fuseki:name must be '{dataset}' to match SPARQL_DATASET"
+            )
         data, index = locations
         if data == index or data in index.parents or index in data.parents:
             raise ValueError(
-                "Assembler database and index paths must be separate directories"
+                "Assembler triplestore and text index paths must be separate directories"
             )
-        if args.data_dir:
-            raise ValueError("--assembler-paths cannot be combined with --data-dir")
+        if rdf_command and data != fuseki_base:
+            if (fuseki_base / "preparing").exists():
+                raise ValueError(
+                    "Legacy RDF preparation is incomplete. Retain the runtime base "
+                    "for recovery before selecting storage"
+                )
+            legacy_data = fuseki_base / "database"
+            if (
+                (fuseki_base / "ready.json").is_file()
+                and legacy_data.is_dir()
+                and data != legacy_data
+            ):
+                raise ValueError(
+                    "The runtime base contains a triplestore from the previous "
+                    "storage layout. Select its existing paths in the assembler "
+                    "or restore a matching backup into a fresh base"
+                )
     jena = path("JENA_HOME", Path("jena"))
     fuseki_home = path("FUSEKI_HOME", Path("fuseki"))
-    base_configured = args.fuseki_base or config.get(
-        "management", "FUSEKI_BASE", fallback=""
+    java = (
+        args.java
+        or os.getenv("MTW_JAVA")
+        or config.get("management", "JAVA", fallback="")
     )
-    if ("management", "FUSEKI_BASE") not in overrides:
-        base_configured = base_configured or os.getenv("FUSEKI_BASE")
-    fuseki_base = path("FUSEKI_BASE", Path.cwd()) if base_configured else None
+    if not java:
+        java_home = os.getenv("JAVA_HOME")
+        java = (
+            str(Path(java_home) / "bin" / ("java.exe" if os.name == "nt" else "java"))
+            if java_home
+            else "java"
+        )
+    if "/" in java or "\\" in java:
+        java = str(Path(java).resolve())
     return Settings(
         instance,
         config_path,
@@ -188,9 +228,7 @@ def resolve(args: argparse.Namespace) -> Settings:
         jena,
         fuseki_home,
         assembler,
-        args.java
-        or os.getenv("MTW_JAVA")
-        or config.get("management", "JAVA", fallback="java"),
+        java,
         default_dir,
         frozenset(overrides),
         index,
@@ -237,3 +275,10 @@ def rdf_arguments(settings: Settings, args: argparse.Namespace) -> None:
             )
         )
     args.mesh_sha256 = args.mesh_sha256 or value("MESH_SHA256") or None
+    for name in ("mesh", "backup", "translations", "management_db"):
+        filename = getattr(args, name, None)
+        if filename is not None:
+            path = Path(filename)
+            if name != "management_db" and path == Path(path.name):
+                path = settings.instance_dir / "_data/imports/rdf" / path
+            setattr(args, name, path.resolve())

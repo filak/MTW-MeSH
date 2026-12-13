@@ -34,35 +34,44 @@ class RdfManager:
 
     def run(self, *args: str, env: dict[str, str] | None = None) -> None:
         """Run a Jena command and stop if it fails."""
-        with child(self.command(list(args)), env=env) as process:
+        with self._child(list(args), env=env) as process:
             if process.wait():
                 raise subprocess.CalledProcessError(process.returncode, args)
+
+    def _child(self, arguments: list[str], *, env=None, **kwargs):
+        environment = os.environ.copy() if env is None else env.copy()
+        base = Path(
+            environment["FUSEKI_BASE"]
+            if env is not None and "FUSEKI_BASE" in environment
+            else self.settings.fuseki_base or Path.cwd()
+        ).resolve()
+        base.mkdir(parents=True, exist_ok=True)
+        environment["FUSEKI_BASE"] = str(base)
+        return child(self.command(arguments), cwd=base, env=environment, **kwargs)
 
     @property
     def database_dir(self) -> Path:
         """Return the selected TDB2 directory."""
-        return (
-            self.DATA if self.settings.index_dir is not None else self.DATA / "database"
-        )
+        return self.DATA
 
     @property
     def index_dir(self) -> Path:
         """Return the selected Lucene directory."""
-        return self.settings.index_dir or self.DATA / "index"
+        if self.settings.index_dir is None:
+            raise ValueError(
+                "Select an RDF command to resolve the assembler text index"
+            )
+        return self.settings.index_dir
 
     def _existing_standalone_store(self) -> bool:
-        return (
-            self.settings.index_dir is not None
-            and self.database_dir.is_dir()
-            and any(
-                path.is_dir() and re.fullmatch(r"Data-[0-9]+", path.name)
-                for path in self.database_dir.iterdir()
-            )
+        return self.database_dir.is_dir() and any(
+            path.is_dir() and re.fullmatch(r"Data-[0-9]+", path.name)
+            for path in self.database_dir.iterdir()
         )
 
     def _require_storage(self) -> None:
         LOG.info(
-            "RDF database: %s; text index: %s; assembler: %s",
+            "Triplestore: %s; text index: %s; assembler: %s",
             self.database_dir,
             self.index_dir,
             self.CONFIG,
@@ -78,19 +87,11 @@ class RdfManager:
                     "Using an existing standalone TDB2 store without CLI preparation metadata"
                 )
             return
-        if self.settings.index_dir is not None:
-            raise ValueError(
-                f"No existing TDB2 store found at {self.database_dir}. "
-                "Check tdb2:location in the selected assembler. "
-                "Use clean, restore, or update to prepare unused storage"
-            )
-        if (self.DATA / "ready.json").is_file():
-            return
         raise ValueError(
-            f"RDF storage is not prepared: {self.DATA}. ready.json is missing. "
-            "Select completed storage with --data-dir. "
-            "For standalone storage, select --assembler FILE --assembler-paths. "
-            "For other legacy storage, use the Fuseki/Jena backup procedure"
+            f"No existing TDB2 triplestore found at {self.database_dir}. "
+            "Check tdb2:location in the selected assembler and FUSEKI_BASE. "
+            "Use --assembler FILE to select another assembler. "
+            "Use clean, restore, or update to prepare unused storage"
         )
 
     def fingerprint(self, path: Path) -> str:
@@ -126,23 +127,18 @@ class RdfManager:
 
     def prepare(self, args: argparse.Namespace) -> None:
         """Load a fresh store, build its index, and mark successful completion."""
-        LOG.info("RDF database: %s; text index: %s", self.database_dir, self.index_dir)
+        LOG.info("Triplestore: %s; text index: %s", self.database_dir, self.index_dir)
         if any((path.name != ".operation.lock" for path in self.DATA.iterdir())):
-            if self.settings.index_dir is not None:
-                raise ValueError(
-                    "Database destination is not empty. "
-                    "Select a fresh tdb2:location in the assembler"
-                )
             raise ValueError(
-                "Destination is not empty. Select a fresh RDF data directory"
+                "Triplestore destination is not empty. "
+                "Stop all services, retain a full backup, then clear the configured "
+                "triplestore directory. Keep SPARQL_DATASET and the assembler paths unchanged"
             )
-        if (
-            self.settings.index_dir is not None
-            and self.index_dir.exists()
-            and any(self.index_dir.iterdir())
-        ):
+        if self.index_dir.exists() and any(self.index_dir.iterdir()):
             raise ValueError(
-                "Index destination is not empty. Select a fresh text:directory"
+                "Index destination is not empty. Stop all services, retain a full "
+                "backup, then clear the configured text index directory. "
+                "Keep SPARQL_DATASET and the assembler paths unchanged"
             )
         if args.operation == "restore":
             if not args.backup or args.mesh or args.url or args.translations:
@@ -183,9 +179,10 @@ class RdfManager:
                     mesh = staging / Path(parsed.path).name
                     if not mesh.name.lower().endswith((".nt", ".nt.gz")):
                         raise ValueError("MeSH URL must name an .nt or .nt.gz file")
-                    with urlopen(args.url, timeout=120) as response, mesh.open(
-                        "xb"
-                    ) as output:
+                    with (
+                        urlopen(args.url, timeout=120) as response,
+                        mesh.open("xb") as output,
+                    ):
                         shutil.copyfileobj(response, output)
                 inputs.append(mesh)
                 if args.operation == "update":
@@ -193,7 +190,9 @@ class RdfManager:
                     if args.backup:
                         translation = staging / "translation.nt.gz"
                         self.run("riot", "--validate", str(args.backup))
+                        LOG.info("Extracting translations from the backup...")
                         self.extract_translation(args.backup, translation)
+                        LOG.info("Translation extraction completed")
                     inputs.append(translation)
             for index, path in enumerate(inputs):
                 if not path.is_file() or not path.stat().st_size:
@@ -207,7 +206,6 @@ class RdfManager:
                     raise ValueError("MeSH SHA256 does not match")
                 self.run("riot", "--validate", str(path))
                 manifest["inputs"].append({"name": path.name, "sha256": checksum})
-            self.write_assembler()
             self.run("tdb2.tdbloader", f"--loc={self.database_dir}", *map(str, inputs))
             self.run(
                 "java",
@@ -225,15 +223,13 @@ class RdfManager:
                 with (self.DATA / "missing-source.tsv").open(
                     "w", encoding="utf-8"
                 ) as report:
-                    with child(
-                        self.command(
-                            [
-                                "tdb2.tdbquery",
-                                f"--loc={self.database_dir}",
-                                f"--query={query}",
-                                "--results=TSV",
-                            ]
-                        ),
+                    with self._child(
+                        [
+                            "tdb2.tdbquery",
+                            f"--loc={self.database_dir}",
+                            f"--query={query}",
+                            "--results=TSV",
+                        ],
                         stdout=report,
                     ) as process:
                         if process.wait():
@@ -247,7 +243,9 @@ class RdfManager:
             )
             (self.DATA / "preparing").unlink()
         LOG.info(
-            "Dataset prepared. Validate through Fuseki before switching the application"
+            "Dataset prepared. Start Fuseki, the MTW app, and the worker. "
+            "Check dataset access, tree browsing, and English and translated search "
+            "before allowing users to edit."
         )
 
     def set_owner(self, root: Path) -> None:
@@ -264,7 +262,7 @@ class RdfManager:
 
     def ensure(self, args: argparse.Namespace) -> None:
         """Prepare a new installation once; never reload an existing ready store."""
-        if self.settings.index_dir is not None and (self.DATA / "ready.json").is_file():
+        if (self.DATA / "ready.json").is_file():
             self._require_storage()
         if (
             not (self.DATA / "ready.json").is_file()
@@ -290,13 +288,13 @@ class RdfManager:
         else:
             args.operation = "clean"
             self.prepare(args)
-        self.set_owner(self.DATA)
+        self.set_owner(self.settings.fuseki_base)
 
     def dump_gzip(self, command: list[str], target: Path) -> None:
         """Stream a Jena dump through gzip and propagate command failures."""
         with target.open("xb") as raw:
             try:
-                with child(self.command(command), stdout=subprocess.PIPE) as process:
+                with self._child(command, stdout=subprocess.PIPE) as process:
                     with gzip.GzipFile(fileobj=raw, mode="wb") as output:
                         shutil.copyfileobj(process.stdout, output)
                     if process.wait():
@@ -418,41 +416,33 @@ class RdfManager:
             + arguments[1:]
         )
 
-    def write_assembler(self) -> None:
-        """Preserve the shipped analyzer configuration with resolved storage paths."""
-        if self.settings.index_dir is not None:
-            return
-        text = self.CONFIG.read_text(encoding="utf-8")
+    def write_assembler(self, *, runtime: Path) -> None:
+        """Write a derived UI assembler while preserving the maintained source."""
+        from rdflib import Graph, Literal, URIRef
+
+        graph = Graph().parse(self.settings.assembler, format="turtle")
         for predicate, path in (
-            ("tdb2:location", self.DATA / "database"),
-            ("text:directory", self.DATA / "index"),
+            ("http://jena.apache.org/2016/tdb#location", self.database_dir),
+            ("http://jena.apache.org/text#directory", self.index_dir),
         ):
-            text, count = re.subn(
-                predicate + r'\s+"[^"\n]*"',
-                lambda match: predicate
-                + " "
-                + json.dumps(path.as_posix(), ensure_ascii=False),
-                text,
-            )
-            if count != 1:
+            subjects = list(graph.subjects(URIRef(predicate), None))
+            if len(subjects) != 1:
                 raise ValueError(
-                    "Assembler must define one database and one index location"
+                    "Assembler must define one triplestore and one text index location"
                 )
-        self.CONFIG = self.DATA / "assembler.ttl"
-        self.CONFIG.write_text(text, encoding="utf-8")
+            graph.set((subjects[0], URIRef(predicate), Literal(path.as_posix())))
+        graph.serialize(destination=runtime, format="turtle")
+        self.CONFIG = runtime
 
     def serve(self, ui: bool = False, port: int = 3030) -> None:
         """Serve a completed store while the caller retains its exclusive lock."""
         self._require_storage()
-        if self.settings.index_dir is not None and not (
-            self.index_dir.is_dir() and any(self.index_dir.glob("segments_*"))
-        ):
+        if not (self.index_dir.is_dir() and any(self.index_dir.glob("segments_*"))):
             raise ValueError(
                 f"No existing Lucene index found at {self.index_dir}. "
                 "Check text:directory in the selected assembler. "
                 "Build the text index before serving the dataset"
             )
-        self.write_assembler()
         server_class = "org.apache.jena.fuseki.main.cmds.FusekiMainCmd"
         environment = os.environ.copy()
         if self.settings.fuseki_base is not None:
@@ -468,6 +458,7 @@ class RdfManager:
             if not security.exists():
                 security.write_text("[urls]\n/** = anon\n", encoding="utf-8")
             environment["FUSEKI_BASE"] = str(base)
+            self.write_assembler(runtime=base / "assembler.ttl")
             server_class = "org.apache.jena.fuseki.main.cmds.FusekiServerCmd"
         self.run(
             "java",

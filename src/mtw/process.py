@@ -48,8 +48,9 @@ def java_command(tool: str, java: str, jena_home: Path) -> list[str]:
         "tdb2.tdbdump": "tdb2.tdbdump",
         "tdb2.tdbquery": "tdb2.tdbquery",
     }
+    command = [java, "--add-modules=jdk.incubator.vector"]
     if tool == "java":
-        return [java]
+        return command
     if not (jena_home / "lib").is_dir():
         raise ValueError("Set --jena-home to an installed Apache Jena directory")
-    return [java, "-cp", str(jena_home / "lib/*"), classes[tool]]
+    return [*command, "-cp", str(jena_home / "lib/*"), classes[tool]]

@@ -84,6 +84,7 @@ services:
         condition: service_completed_successfully
     volumes:
       - fuseki-data:/data
+      - ${MTW_INSTANCE_DIR:-./instance}:/app/instance:ro
     ports:
       - "127.0.0.1:${MTW_FUSEKI_PORT:-3030}:3030"
     healthcheck:

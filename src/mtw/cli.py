@@ -23,7 +23,6 @@ def parser() -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]:
     for option in (
         "instance-dir",
         "config",
-        "data-dir",
         "backup-dir",
         "management-dir",
         "jena-home",
@@ -33,12 +32,6 @@ def parser() -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]:
         "java",
     ):
         common.add_argument("--" + option)
-    common.add_argument(
-        "--assembler-paths",
-        action=argparse.BooleanOptionalAction,
-        default=None,
-        help="Use the database and index paths in the selected assembler (native Fuseki)",
-    )
     common.add_argument(
         "--set",
         dest="set_values",
@@ -242,7 +235,7 @@ def dispatch(settings: Settings, args: argparse.Namespace) -> None:
                         rdf.ensure(args)
                     else:
                         rdf.prepare(args)
-                    rdf.set_owner(settings.data_dir)
+                    rdf.set_owner(settings.fuseki_base)
             return
         if args.command in {"app", "worker"}:
             with exclusive(settings.instance_dir / ("." + args.command + ".lock")):
@@ -362,7 +355,7 @@ def legacy_database(operation: str) -> None:
 
 
 def legacy_server(component: str) -> int:
-    """Keep source-script configuration defaults and use the standard CLI launcher."""
+    """Keep instance-relative explicit paths and use shared configuration defaults."""
     argv = sys.argv[1:]
     instance = Path(os.getenv("MTW_INSTANCE_DIR", "instance"))
     if "--config" in argv:
@@ -370,6 +363,4 @@ def legacy_server(component: str) -> int:
         path = Path(argv[index])
         if not path.is_absolute():
             argv[index] = str(instance / path)
-    else:
-        argv.extend(["--config", str(instance / "conf/mtw-dist.ini")])
     return main([component, *argv])

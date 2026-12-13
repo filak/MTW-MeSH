@@ -9,6 +9,7 @@ x-fuseki: &fuseki
     JAVA_TOOL_OPTIONS: --add-modules=jdk.incubator.vector ${MTW_JAVA_OPTIONS:--Xms256m -Xmx2g}
   volumes:
     - fuseki-data:/data
+    - ${MTW_INSTANCE_DIR:-./instance}:/app/instance:ro
 
 services:
   fuseki:

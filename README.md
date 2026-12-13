@@ -199,6 +199,7 @@ Follow [Install and run MTW on Windows](docs/windows.md).
 
 ## Operator guides and workflows
 
+- [Legacy data migration and configuration checklist](docs/legacy-data-migration.md)
 - [Legacy Windows upgrade and annual update handoff](docs/windows-legacy-upgrade.md)
 - [Legacy Docker upgrade](docs/docker-legacy-upgrade.md)
 - [Project concepts and editorial workflows](https://github.com/filak/MTW-MeSH/wiki)

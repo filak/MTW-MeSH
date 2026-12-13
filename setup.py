@@ -19,7 +19,7 @@ class BuildWithDefaults(build_py):
             "conf/mesh_tree_top_cs.json",
             "conf/mesh_tree_top_fr.json",
             "conf/mtw.ini",
-            "conf/mesh_Jena5.ttl",
+            "conf/mesh.ttl",
             "conf/norm_chars_table.tsv.txt",
             "resources/**/*",
         ):

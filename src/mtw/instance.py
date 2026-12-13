@@ -70,7 +70,12 @@ class InstanceManager:
         """Use the prepared host configuration for every installation stage."""
         path = self.settings.config_path
         if not path.is_file():
-            raise ValueError("Missing instance/conf/mtw.ini. Run prepare first")
+            raise ValueError(
+                f"Missing configuration file: {path}. "
+                f'Run mtw instance prepare --instance-dir "{self.INSTANCE}", '
+                "then review conf/mtw.ini. "
+                "If you selected a different INI, correct --config or MTW_CONFIG."
+            )
         return path
 
     def runtime_config(self) -> Path:
@@ -111,7 +116,7 @@ class InstanceManager:
             self.copy_new(distribution_config, self.INSTANCE / "conf/mtw.ini")
         patterns = (
             "conf/mtw.ini",
-            "conf/mesh_Jena5.ttl",
+            "conf/mesh.ttl",
             "conf/structure.json",
             "conf/mesh_tree_top_cs.json",
             "conf/mesh_tree_top_fr.json",

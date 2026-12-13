@@ -147,7 +147,11 @@ def main() -> None:
                         ]
                 if operation.startswith("update"):
                     report = compose(
-                        "exec", "-T", "fuseki", "cat", "/data/missing-source.tsv"
+                        "exec",
+                        "-T",
+                        "fuseki",
+                        "cat",
+                        "/data/databases/mesh/missing-source.tsv",
                     )
                     assert MESH + "Deleted" in report
                     assert MESH + "T1" not in report
@@ -160,7 +164,7 @@ def main() -> None:
                     "flock",
                     "mtw",
                     "--nonblock",
-                    "/data/.operation.lock",
+                    "/data/databases/mesh/.operation.lock",
                     "true",
                     success=False,
                 )

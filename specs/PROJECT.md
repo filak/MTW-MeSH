@@ -4,6 +4,14 @@ This specification defines development and operations constraints.
 Follow [AGENTS.md](../AGENTS.md) for change policy and quality checks.
 Use [README.md](../README.md) for developer setup and links to operator guides.
 
+## Storage terminology
+
+Use `database` only for relational storage: SQLite, PostgreSQL, or MSSQL.
+Use `triplestore` for persistent RDF storage and `dataset` for an RDF dataset.
+Use `text index` for the Lucene index associated with a triplestore.
+Preserve literal identifiers, commands, and paths, such as `tdb2:location`,
+`text:directory`, and `databases/mesh`.
+
 ## Purpose and translation languages
 
 MTW-MeSH supports translation of English MeSH into a configured target language.
@@ -416,11 +424,35 @@ in native commands. Use explicit instance paths outside the source checkout.
 Package only approved public defaults. Do not package credentials or runtime files.
 
 Resolve the server JAR as `FUSEKI_HOME/fuseki-server.jar`.
+Use the selected instance's `conf/mesh.ttl` as the default assembler in every
+deployment. Package this file and copy it during instance preparation without
+replacing an existing file. Preserve explicit assembler overrides.
+Keep the assembler filename and dataset storage paths unchanged during annual updates.
+Treat the effective `[sparqlconf] SPARQL_DATASET` as authoritative. Require the
+assembler's `tdb2:location` to equal `databases/<SPARQL_DATASET>` and its
+`text:directory` to equal `indexes/<SPARQL_DATASET>`. Require a matching
+`fuseki:name`. Reject mismatches without editing the assembler or accessing storage.
+Accept a dataset name that starts with an ASCII letter or digit and contains
+only ASCII letters, digits, underscores, hyphens, and periods.
+Generated runtime assemblers are derived files. They do not replace the maintained
+`instance/conf/mesh.ttl`.
 Pass `FUSEKI_BASE` through the server child's environment without mutating the
 parent environment. Keep the distribution and runtime directories separate.
+Resolve `FUSEKI_BASE` before assembler storage paths. Default an unset base to the
+command's original working directory. Run every Jena child with its runtime base
+as both `FUSEKI_BASE` and its working directory. Create that directory when needed.
+Resolve CLI input and output paths before starting children. Resolve explicit
+RDF input filenames from the selected instance's `_data/imports/rdf`
+directory. Apply this rule to `--mesh`, `--translations`, and RDF `--backup`
+when the argument has no directory component. Do not search the current directory.
+Keep paths with directory components relative to the caller. Keep configured
+`MESH_FILE` relative to the selected INI directory.
+Keep relative paths in the maintained assembler platform agnostic, such as `databases/mesh` and
+`indexes/mesh`. Native service definitions must use the same storage base.
 For anonymous development UI mode, use a separate `mtw-dev` directory under the
-configured base, or the existing `DATA_DIR/fuseki-dev` fallback. Preserve service
-security files.
+resolved base. Preserve service security files.
+Generate a separate UI assembler with absolute resolved storage paths so that the
+isolated UI runtime directory does not change the selected triplestore or text index.
 
 Run `mtw database migrate` for validation. Require `--upgrade` to apply revisions.
 Discover the supported Alembic head instead of hardcoding the UTC revision.
@@ -449,7 +481,7 @@ Verify Jena archives against published SHA512 checksums during the build.
 Instance preparation copies missing defaults and assigns runtime ownership.
 It does not initialize databases or create credentials.
 Normal startup does not reload RDF.
-Record the prepared input checksum and year in `/data/ready.json`.
+Record the prepared input checksum and year in the selected triplestore's `ready.json`.
 
 The legacy `rdf update --backup` translation input uses `mtw.splitter` to extract
 `http://www.medvik.cz/schema/mesh/vocab/#` predicates from N-Triples.
@@ -462,7 +494,7 @@ Reject malformed inputs and backups without default-graph translations.
 Keep `src/tools/mesh-nt2trx.py` as a compatibility entrypoint to this splitter.
 Reject inputs without translation triples. Accept reviewed translation exports
 and standalone splitter output through `--translations`.
-The `/data/missing-source.tsv` report lists translation references without
+The triplestore's `missing-source.tsv` report lists translation references without
 English statements in the default graph. Do not delete these references.
 The explicit `update-year` operation updates the host INI and retains year history.
 
@@ -472,6 +504,15 @@ test also covers credentials, restart, backup, restore, and annual updates.
 
 ### CLI configuration and lifecycle
 
+Use `INSTANCE/conf/mtw.ini` as the default active configuration for management,
+app, and worker commands, including packaged compatibility launchers.
+Compatibility launchers retain instance-relative explicit `--config` paths.
+When `--config` is omitted, use the shared resolver and its environment precedence.
+Treat `mtw-dist.ini` as an installation template only. Do not select it implicitly
+at startup. Reject a missing selected INI before starting the app or worker.
+Report its path and an `mtw instance prepare` instruction.
+Preparation creates missing configuration files and preserves existing ones.
+
 Create a private temporary INI when command overrides require it. Remove it after
 completion. Preserve the selected INI except during explicit restore or `update-year`.
 Compose supplies `MTW_WORKER_HOST_URL`, `MTW_SPARQL_HOST`, `MTW_SPARQL_DATASET`,
@@ -479,30 +520,46 @@ Compose supplies `MTW_WORKER_HOST_URL`, `MTW_SPARQL_HOST`, `MTW_SPARQL_DATASET`,
 `MTW_DEV_DISABLE_CSRF`, and `MTW_SESSIONS` as explicit INI overrides.
 Also support these settings for native execution.
 
-Generate RDF assembler storage paths for the selected data directory. Invoke Java
-directly without Windows batch scripts or a shell. During normal termination,
-forward termination to Java and wait for shutdown before releasing the store lock.
+Use the maintained RDF assembler for normal operations. Invoke Java
+directly without Windows batch scripts or a shell. Include
+`--add-modules=jdk.incubator.vector` for Jena tools and direct Jena JAR calls.
+Resolve the Java executable in this order: `--java`, `MTW_JAVA`,
+`[management] JAVA`, `JAVA_HOME`, then
+`java` on `PATH`. Resolve `JAVA_HOME` to `bin/java.exe` on Windows or `bin/java`
+on Linux. If the selected executable fails, do not try a lower-priority setting.
+During normal termination,
+forward termination to Java and wait for shutdown before releasing the triplestore lock.
 Remove partial output after interrupted streamed dumps.
 
-For native standalone Fuseki, `--assembler-paths` explicitly selects the database
-and index locations from the selected assembler. Resolve relative locations from
-the working directory, as Jena does. Preserve the assembler and existing stores.
-Require separate, non-nested database and index paths. Refuse nonempty destinations
-before preparation. Keep the operation lock, preparation markers, and
-`missing-source.tsv` in the selected database directory. Use these paths for
-loading, indexing, serving, and backups. Without this option, retain the existing
-data-root layout and Docker behavior.
+For every deployment, derive the required triplestore and text index locations
+from `SPARQL_DATASET` and validate the selected assembler. Resolve locations from
+`FUSEKI_BASE`. Preserve the assembler and existing triplestores.
+Require separate, non-nested triplestore and text index paths. Refuse nonempty destinations
+before preparation. Operators must retain a verified backup and stop all services
+before moving or clearing existing storage. Do not clear storage automatically.
+Annual native updates reuse the same dataset paths and runtime base after this
+explicit operator step. Keep the operation lock, preparation markers, and
+`missing-source.tsv` in the selected triplestore directory. Use these paths for
+loading, indexing, serving, and backups. Remove the separate assembler-path mode
+and generated data-root layout. Select one assembler file explicitly;
+do not expand wildcard paths.
+Reject incomplete legacy preparation at the runtime base. If legacy preparation
+metadata and storage exist there, refuse to initialize a different triplestore
+beside them. Retain the old storage for recovery. Restore a full backup into the
+required dataset layout before using storage from a different legacy layout.
 
-Resolve assembler storage only for RDF commands and full backups. Instance,
-application, worker, and health commands must not require a local assembler.
-In standalone mode, serve and backup accept existing `Data-NNNN` TDB2 generations
-without `ready.json`. This layout check does not replace Jena's database validation
+Resolve assembler storage for RDF commands and full backups. Instance initialization
+may read an existing assembler to check RDF generation metadata for cache invalidation.
+Other instance, application, worker, database, and health commands must not require
+a local assembler. In every deployment, serve and backup accept existing
+`Data-NNNN` TDB2 generations
+without `ready.json`. This layout check does not replace Jena's triplestore validation
 or lock. Reject a `preparing` marker even when a generation is present.
 Serving requires an existing Lucene segments file. Do not initialize a missing
-database or text index during serve or backup. Do not create preparation metadata
-in an existing unmarked store. Full backup records unknown RDF year and source
+triplestore or text index during serve or backup. Do not create preparation metadata
+in an existing unmarked triplestore. Full backup records unknown RDF year and source
 namespace when no preparation metadata exists. `ensure` must refuse to assert a
-year or source-namespace match for an unmarked store. Keep standalone service
+year or source-namespace match for an unmarked triplestore. Keep standalone service
 control in PowerShell or the operating system service manager.
 
 Keep `docker/manage.py` and `docker/install.py` as dispatch adapters without

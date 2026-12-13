@@ -19,6 +19,12 @@ ENV_SETTINGS = {
     ("sparqlconf", "SPARQL_DATASET"): "MTW_SPARQL_DATASET",
 }
 
+PATH_ENVIRONMENT = {
+    "JENA_HOME": "JENA_HOME",
+    "FUSEKI_HOME": "FUSEKI_HOME",
+    "FUSEKI_BASE": "FUSEKI_BASE",
+}
+
 
 def environment_config(config: configparser.ConfigParser) -> None:
     """Apply the same public environment overrides during startup and restore."""
@@ -49,11 +55,13 @@ class Settings:
     backup_dir: Path
     management_dir: Path
     jena_home: Path
-    fuseki_jar: Path
+    fuseki_home: Path
     assembler: Path
     java: str
     defaults: Path
     overrides: frozenset[tuple[str, str]] = frozenset()
+    index_dir: Path | None = None
+    fuseki_base: Path | None = None
 
     def overlay(self, config: configparser.ConfigParser) -> None:
         """Apply deployment overrides to another source INI without saving them."""
@@ -68,7 +76,8 @@ class Settings:
         if (section, option.upper()) in self.overrides:
             return self.config.get(section, option)
         return os.environ.get(
-            "MTW_" + option, self.config.get(section, option, fallback=default)
+            PATH_ENVIRONMENT.get(option, "MTW_" + option),
+            self.config.get(section, option, fallback=default),
         )
 
     def runtime_config(self) -> Path:
@@ -108,7 +117,9 @@ def resolve(args: argparse.Namespace) -> Settings:
     def path(name: str, default: Path) -> Path:
         cli = getattr(args, name.lower(), None)
         environment = (
-            None if ("management", name) in overrides else os.getenv("MTW_" + name)
+            None
+            if ("management", name) in overrides
+            else os.getenv(PATH_ENVIRONMENT.get(name, "MTW_" + name))
         )
         value = cli or environment
         if value:
@@ -120,8 +131,53 @@ def resolve(args: argparse.Namespace) -> Settings:
 
     default_dir = defaults_directory()
     data = path("DATA_DIR", instance / "rdf")
+    assembler = path("ASSEMBLER", default_dir / "conf/mesh_Jena5.ttl")
+    index = None
+    assembler_paths = args.assembler_paths
+    if assembler_paths is None:
+        configured = config.get("management", "ASSEMBLER_PATHS", fallback="false")
+        if ("management", "ASSEMBLER_PATHS") not in overrides:
+            configured = os.getenv("MTW_ASSEMBLER_PATHS", configured)
+        try:
+            assembler_paths = configparser.ConfigParser.BOOLEAN_STATES[
+                configured.lower()
+            ]
+        except KeyError as error:
+            raise ValueError("ASSEMBLER_PATHS must be a boolean") from error
+    if assembler_paths and args.command in {"rdf", "backup"}:
+        from rdflib import Graph, Literal, URIRef
+
+        graph = Graph().parse(assembler, format="turtle")
+        locations = []
+        for predicate in (
+            "http://jena.apache.org/2016/tdb#location",
+            "http://jena.apache.org/text#directory",
+        ):
+            values = list(graph.objects(None, URIRef(predicate)))
+            if (
+                len(values) != 1
+                or not isinstance(values[0], Literal)
+                or not str(values[0])
+            ):
+                raise ValueError(
+                    "Assembler must define one database and one index location"
+                )
+            locations.append(Path(str(values[0])).resolve())
+        data, index = locations
+        if data == index or data in index.parents or index in data.parents:
+            raise ValueError(
+                "Assembler database and index paths must be separate directories"
+            )
+        if args.data_dir:
+            raise ValueError("--assembler-paths cannot be combined with --data-dir")
     jena = path("JENA_HOME", Path("jena"))
-    fuseki_home = Path(os.getenv("FUSEKI_HOME", "fuseki")).resolve()
+    fuseki_home = path("FUSEKI_HOME", Path("fuseki"))
+    base_configured = args.fuseki_base or config.get(
+        "management", "FUSEKI_BASE", fallback=""
+    )
+    if ("management", "FUSEKI_BASE") not in overrides:
+        base_configured = base_configured or os.getenv("FUSEKI_BASE")
+    fuseki_base = path("FUSEKI_BASE", Path.cwd()) if base_configured else None
     return Settings(
         instance,
         config_path,
@@ -130,13 +186,15 @@ def resolve(args: argparse.Namespace) -> Settings:
         path("BACKUP_DIR", instance / "_data/backups"),
         path("MANAGEMENT_DIR", instance / "db"),
         jena,
-        path("FUSEKI_JAR", fuseki_home / "fuseki-server.jar"),
-        path("ASSEMBLER", default_dir / "conf/mesh_Jena5.ttl"),
+        fuseki_home,
+        assembler,
         args.java
         or os.getenv("MTW_JAVA")
         or config.get("management", "JAVA", fallback="java"),
         default_dir,
         frozenset(overrides),
+        index,
+        fuseki_base,
     )
 
 

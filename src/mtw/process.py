@@ -40,7 +40,7 @@ def child(command: list[str], **kwargs) -> Iterator[subprocess.Popen]:
         signal.signal(signal.SIGTERM, previous)
 
 
-def java_command(tool: str, java: str, jena_home: Path, fuseki_jar: Path) -> list[str]:
+def java_command(tool: str, java: str, jena_home: Path) -> list[str]:
     """Use Java classes directly, including on Windows without batch launchers."""
     classes = {
         "riot": "riotcmd.riot",

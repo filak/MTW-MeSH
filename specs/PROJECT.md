@@ -8,14 +8,14 @@ Use [README.md](../README.md) for installation, migration, testing, and deployme
 
 MTW-MeSH supports translation of English MeSH into these configurable target languages:
 
-- Czech (`cze` â†’ `cs`)
-- French (`fre` â†’ `fr`)
-- German (`ger` â†’ `de`)
-- Italian (`ita` â†’ `it`)
-- Norwegian (`nor` â†’ `no`)
-- Portuguese (`por` â†’ `pt`)
-- Croatian (`scr` â†’ `hr`)
-- Spanish (`spa` â†’ `es`)
+- Czech (`cze` -> `cs`)
+- French (`fre` -> `fr`)
+- German (`ger` -> `de`)
+- Italian (`ita` -> `it`)
+- Norwegian (`nor` -> `no`)
+- Portuguese (`por` -> `pt`)
+- Croatian (`scr` -> `hr`)
+- Spanish (`spa` -> `es`)
 
 Set `TARGET_LANG` to the two-letter target language code for each configuration.
 Use `src/shared/templates/target_language.html` to map this code to the English
@@ -444,6 +444,17 @@ then defaults. Keep credentials in the existing private INI. Do not read `.env`
 in native commands. Use explicit instance paths outside the source checkout.
 Package only approved public defaults. Do not package credentials or runtime files.
 
+Use the standard `JENA_HOME` environment variable for the Jena distribution.
+Use `FUSEKI_BASE` for the Fuseki runtime directory, with `--fuseki-base` and
+`[management] FUSEKI_BASE` overrides. Pass it through the server child's
+environment without mutating the parent environment. Resolve the server JAR as
+`FUSEKI_HOME/fuseki-server.jar`. Support `--fuseki-home`, the standard `FUSEKI_HOME`
+environment variable, and `[management] FUSEKI_HOME`. Default to `./fuseki`.
+Do not resolve the JAR through `FUSEKI_BASE`. Do not use `MTW_JENA_HOME` or `JENAROOT`.
+For anonymous development UI mode, use a separate `mtw-dev` directory under the
+configured base, or the existing `DATA_DIR/fuseki-dev` fallback. Preserve service
+security files. Keep CLI, environment, `--set`, and INI precedence consistent.
+
 Run `mtw database migrate` for validation. Require `--upgrade` to apply revisions.
 Discover the supported Alembic head instead of hardcoding the UTC revision.
 Never migrate during startup, instance preparation, or RDF preparation.
@@ -482,6 +493,11 @@ Record the prepared input checksum and year in `/data/ready.json`.
 The legacy `rdf update --backup` translation input uses `mtw.splitter` to extract
 `http://www.medvik.cz/schema/mesh/vocab/#` predicates from N-Triples.
 Reject N-Quads in the legacy splitter before creating output.
+The management CLI also accepts full Fuseki `.nq` and `.nq.gz` backups through
+`rdf update --backup`. Use the existing RDFLib dependency with a streaming store
+to extract only default-graph translation predicates. Do not retain the complete
+dataset in memory or import old English triples or named graphs into the update.
+Reject malformed inputs and backups without default-graph translations.
 For MTW 1.8.0 annual updates, use the default-graph `translation.nt.gz`
 created by `mtw backup`; no standalone splitter invocation is required.
 Keep `src/tools/mesh-nt2trx.py` as a compatibility entrypoint to this splitter.
@@ -509,6 +525,30 @@ Generate RDF assembler storage paths for the selected data directory. Invoke Jav
 directly without Windows batch scripts or a shell. During normal termination,
 forward termination to Java and wait for shutdown before releasing the store lock.
 Remove partial output after interrupted streamed dumps.
+
+For native standalone Fuseki, `--assembler-paths` explicitly selects the database
+and index locations from the selected assembler. Resolve relative locations from
+the working directory, as Jena does. Preserve the assembler and existing stores.
+Require separate, non-nested database and index paths. Refuse nonempty destinations
+before preparation. Keep the operation lock, preparation markers, and
+`missing-source.tsv` in the selected database directory. Use these paths for
+loading, indexing, serving, and backups. Without this option, retain the existing
+data-root layout and Docker behavior.
+
+Persist standalone mode with `[management] ASSEMBLER_PATHS` or
+`MTW_ASSEMBLER_PATHS`. Support explicit `--assembler-paths` and
+`--no-assembler-paths` with normal configuration precedence, including `--set`.
+Resolve assembler storage only for RDF commands and full backups. Instance,
+application, worker, and health commands must not require a local assembler.
+In standalone mode, serve and backup accept existing `Data-NNNN` TDB2 generations
+without `ready.json`. This layout check does not replace Jena's database validation
+or lock. Reject a `preparing` marker even when a generation is present.
+Serving requires an existing Lucene segments file. Do not initialize a missing
+database or text index during serve or backup. Do not create preparation metadata
+in an existing unmarked store. Full backup records unknown RDF year and source
+namespace when no preparation metadata exists. `ensure` must refuse to assert a
+year or source-namespace match for an unmarked store. Keep standalone service
+control in PowerShell or the operating system service manager.
 
 Keep `docker/manage.py` and `docker/install.py` as dispatch adapters without
 management implementation. Map the legacy `web` script operation to `app`.

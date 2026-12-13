@@ -27,6 +27,63 @@ def settings_for(tmp_path, *arguments):
     return resolve(args), args
 
 
+@pytest.mark.parametrize(
+    "option,environment,field",
+    [
+        ("JENA_HOME", "JENA_HOME", "jena_home"),
+        ("FUSEKI_HOME", "FUSEKI_HOME", "fuseki_home"),
+        ("FUSEKI_BASE", "FUSEKI_BASE", "fuseki_base"),
+    ],
+)
+def test_standard_jena_paths_follow_configuration_precedence(
+    tmp_path, monkeypatch, option, environment, field
+):
+    write_ini(tmp_path, f"[management]\n{option}=../from-ini\n")
+    monkeypatch.delenv(environment, raising=False)
+    selected, _ = settings_for(tmp_path, "rdf", "serve")
+    assert getattr(selected, field) == tmp_path / "from-ini"
+    monkeypatch.setenv(environment, str(tmp_path / "from-environment"))
+    selected, _ = settings_for(tmp_path, "rdf", "serve")
+    assert getattr(selected, field) == tmp_path / "from-environment"
+    selected, _ = settings_for(
+        tmp_path, "rdf", "serve", "--set", f"management.{option}=../from-set"
+    )
+    assert getattr(selected, field) == tmp_path / "from-set"
+    selected, _ = settings_for(
+        tmp_path,
+        "rdf",
+        "serve",
+        "--set",
+        f"management.{option}=../from-set",
+        "--" + option.lower().replace("_", "-"),
+        str(tmp_path / "from-cli"),
+    )
+    assert getattr(selected, field) == tmp_path / "from-cli"
+    assert selected.value(option) == "../from-set"
+
+
+def test_obsolete_jena_environment_variables_are_not_used(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("JENA_HOME", raising=False)
+    monkeypatch.delenv("FUSEKI_BASE", raising=False)
+    monkeypatch.delenv("FUSEKI_HOME", raising=False)
+    for name in ("MTW_JENA_HOME", "JENAROOT"):
+        monkeypatch.setenv(name, str(tmp_path / "obsolete"))
+    selected, _ = settings_for(tmp_path, "rdf", "serve")
+    assert selected.jena_home == tmp_path / "jena"
+    assert selected.fuseki_home == tmp_path / "fuseki"
+    assert RdfManager(selected).JAR == tmp_path / "fuseki/fuseki-server.jar"
+    assert selected.fuseki_base is None
+
+
+def test_fuseki_home_locates_jar(tmp_path, monkeypatch):
+    monkeypatch.setenv("FUSEKI_HOME", str(tmp_path / "fuseki-distribution"))
+    selected, _ = settings_for(tmp_path, "rdf", "serve")
+    assert (
+        RdfManager(selected).JAR == tmp_path / "fuseki-distribution/fuseki-server.jar"
+    )
+
+
 def write_ini(root, text=""):
     path = root / "conf/mtw.ini"
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -287,7 +344,7 @@ def test_offline_command_refuses_running_app(tmp_path):
 
 def test_java_tools_use_argument_lists_without_batch_files(tmp_path):
     (tmp_path / "lib").mkdir()
-    command = java_command("tdb2.tdbdump", "java", tmp_path, tmp_path / "fuseki.jar")
+    command = java_command("tdb2.tdbdump", "java", tmp_path)
     assert command == ["java", "-cp", str(tmp_path / "lib/*"), "tdb2.tdbdump"]
 
 
@@ -330,7 +387,7 @@ def test_serve_retains_exclusive_lock_until_child_finishes(tmp_path, monkeypatch
     (settings.data_dir / "ready.json").write_text("{}", encoding="utf-8")
     calls = []
 
-    def run(self, *command):
+    def run(self, *command, **kwargs):
         with pytest.raises(OSError):
             with exclusive(settings.data_dir / ".operation.lock"):
                 pass
@@ -430,11 +487,10 @@ def test_portable_bundle_roundtrip_preserves_config_keys_and_rows(
         assert connection.execute("SELECT id FROM retained").fetchall() == [(73,)]
 
 
-def test_rdf_backup_dispatches_named_dump(tmp_path, monkeypatch):
+def test_rdf_backup_dispatches_named_dump(tmp_path, monkeypatch, caplog):
+    caplog.set_level("INFO", logger="mtw")
     calls = []
-    monkeypatch.setattr(
-        RdfManager, "backup_rdf", lambda self, name: calls.append(name)
-    )
+    monkeypatch.setattr(RdfManager, "backup_rdf", lambda self, name: calls.append(name))
     assert (
         cli.main(
             [
@@ -449,6 +505,30 @@ def test_rdf_backup_dispatches_named_dump(tmp_path, monkeypatch):
         == 0
     )
     assert calls == ["snapshot.nq.gz"]
+    assert "Stop the MTW app, worker, and Fuseki" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [("backup", "--management-name", "mtw.db"), ("rdf", "backup")],
+)
+@pytest.mark.parametrize("incomplete", [False, True])
+def test_rdf_backup_reports_unprepared_storage(tmp_path, caplog, arguments, incomplete):
+    caplog.set_level("INFO", logger="mtw")
+    data = tmp_path / "rdf"
+    data.mkdir()
+    if incomplete:
+        (data / "ready.json").write_text("{}", encoding="utf-8")
+        (data / "preparing").touch()
+    assert cli.main(["--instance-dir", str(tmp_path), *arguments]) == 1
+    assert "Stop the MTW app, worker, and Fuseki" in caplog.text
+    assert str(data) in caplog.text
+    if incomplete:
+        assert "RDF preparation is incomplete" in caplog.text
+        assert "Retain the directory for recovery" in caplog.text
+    else:
+        assert "Select completed storage with --data-dir" in caplog.text
+        assert "--assembler FILE --assembler-paths" in caplog.text
 
 
 @pytest.mark.parametrize("component", ["app", "worker"])
@@ -487,7 +567,9 @@ def test_backups_hold_service_locks(tmp_path, monkeypatch, arguments, manager, m
         calls.append(True)
 
     monkeypatch.setattr(manager, method, check_locks)
-    monkeypatch.setattr(InstanceManager, "require_sqlite", lambda self: tmp_path / "mtw.db")
+    monkeypatch.setattr(
+        InstanceManager, "require_sqlite", lambda self: tmp_path / "mtw.db"
+    )
     assert cli.main(["--instance-dir", str(tmp_path), *arguments]) == 0
     assert calls == [True]
     assert not (tmp_path / "temp/_lockdb.lock").exists()

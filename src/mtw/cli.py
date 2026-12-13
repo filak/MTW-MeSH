@@ -27,11 +27,18 @@ def parser() -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]:
         "backup-dir",
         "management-dir",
         "jena-home",
-        "fuseki-jar",
+        "fuseki-home",
+        "fuseki-base",
         "assembler",
         "java",
     ):
         common.add_argument("--" + option)
+    common.add_argument(
+        "--assembler-paths",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Use the database and index paths in the selected assembler (native Fuseki)",
+    )
     common.add_argument(
         "--set",
         dest="set_values",
@@ -197,6 +204,10 @@ def dispatch(settings: Settings, args: argparse.Namespace) -> None:
     """Hold storage locks around existing management services."""
     manager = InstanceManager(settings)
     rdf = RdfManager(settings)
+    if args.command == "backup" or (
+        args.command == "rdf" and args.operation == "backup"
+    ):
+        LOG.info("Stop the MTW app, worker, and Fuseki before running this backup")
     try:
         if args.command.endswith("-health"):
             health(settings, args)

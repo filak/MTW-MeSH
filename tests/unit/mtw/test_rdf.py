@@ -1,7 +1,10 @@
 """Data preservation checks for the container preparation tool."""
 
 import argparse
-from contextlib import closing
+import gzip
+import json
+import os
+from contextlib import closing, contextmanager
 from pathlib import Path
 import sqlite3
 
@@ -10,7 +13,44 @@ import pytest
 from mtw.cli import parser
 from mtw.config import resolve
 from mtw.rdf import RdfManager
+from mtw import rdf
 import subprocess
+
+
+@pytest.mark.parametrize("ui", [False, True])
+@pytest.mark.parametrize("configured", [False, True])
+def test_serve_uses_fuseki_base_without_changing_parent_environment(
+    tmp_path, monkeypatch, ui, configured
+):
+    manage.DATA.mkdir(parents=True)
+    (manage.DATA / "ready.json").write_text("{}", encoding="utf-8")
+    base = tmp_path / "service-runtime"
+    base.mkdir()
+    security = base / "shiro.ini"
+    security.write_text("private service security", encoding="utf-8")
+    manage.settings.fuseki_base = base if configured else None
+    monkeypatch.setenv("FUSEKI_BASE", "parent-environment")
+    monkeypatch.setattr(manage, "write_assembler", lambda: None)
+    calls = []
+
+    def run(*command, env=None):
+        calls.append((command, env))
+
+    monkeypatch.setattr(manage, "run", run)
+    manage.serve(ui=ui)
+    command, environment = calls[0]
+    if ui:
+        expected = base / "mtw-dev" if configured else manage.DATA / "fuseki-dev"
+        assert environment["FUSEKI_BASE"] == str(expected)
+        assert (expected / "shiro.ini").read_text() == "[urls]\n/** = anon\n"
+        assert "FusekiServerCmd" in " ".join(command)
+    else:
+        assert environment["FUSEKI_BASE"] == (
+            str(base) if configured else "parent-environment"
+        )
+        assert "FusekiMainCmd" in " ".join(command)
+    assert os.environ["FUSEKI_BASE"] == "parent-environment"
+    assert security.read_text() == "private service security"
 
 
 @pytest.fixture(autouse=True)
@@ -118,6 +158,326 @@ def test_sqlite_restore_rejects_unsafe_destination(name):
         manage.restore_management(Path("unused.db"), name)
 
 
-def test_splitter_rejects_nquads(tmp_path):
-    with pytest.raises(ValueError, match="Splitting requires"):
-        manage.extract_translation(tmp_path / "backup.nq.gz", tmp_path / "trx.nt.gz")
+@pytest.mark.parametrize("suffix", [".nq", ".nq.gz"])
+def test_extract_fuseki_backup_retains_only_default_graph_translations(
+    tmp_path, suffix
+):
+    source = tmp_path / ("backup" + suffix)
+    target = tmp_path / "translation.nt.gz"
+    data = (
+        '<urn:mesh> <urn:english> "Old English" .\n'
+        '<urn:mesh> <http://www.medvik.cz/schema/mesh/vocab/#label> "Překlad"@cs .\n'
+        '<urn:mesh> <http://www.medvik.cz/schema/mesh/vocab/#note> "line\\nbreak" .\n'
+        '<urn:mesh> <http://www.medvik.cz/schema/mesh/vocab/#label> "Named" <urn:other> .\n'
+        '<urn:mesh> <urn:note> "http://www.medvik.cz/schema/mesh/vocab/#label" .\n'
+        '_:custom <http://www.medvik.cz/schema/mesh/vocab/#label> "Custom" .\n'
+    )
+    opener = gzip.open if suffix.endswith(".gz") else open
+    with opener(source, "wt", encoding="utf-8") as output:
+        output.write(data)
+    manage.extract_translation(source, target)
+    from rdflib import Graph, Literal, URIRef
+
+    with gzip.open(target, "rt", encoding="utf-8") as stream:
+        triples = Graph().parse(data=stream.read(), format="nt")
+    assert len(triples) == 3
+    assert (
+        URIRef("urn:mesh"),
+        URIRef("http://www.medvik.cz/schema/mesh/vocab/#label"),
+        Literal("Překlad", lang="cs"),
+    ) in triples
+    assert Literal("line\nbreak") in set(triples.objects())
+    assert source.exists()
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        '<urn:s> <urn:p> "English" .\n',
+        '<urn:s> <http://www.medvik.cz/schema/mesh/vocab/#label> "Named" <urn:g> .\n',
+        '<urn:s> <http://www.medvik.cz/schema/mesh/vocab/#label> "Valid" .\ninvalid\n',
+    ],
+)
+def test_unusable_nquads_leaves_no_translation_export(tmp_path, data):
+    source = tmp_path / "backup.nq"
+    source.write_text(data, encoding="utf-8")
+    target = tmp_path / "translation.nt.gz"
+    with pytest.raises(ValueError):
+        manage.extract_translation(source, target)
+    assert not target.exists()
+    assert source.read_text(encoding="utf-8") == data
+
+
+def test_nquads_extraction_refuses_to_replace_export(tmp_path):
+    target = tmp_path / "translation.nt.gz"
+    target.write_bytes(b"retained")
+    with pytest.raises(FileExistsError):
+        manage.extract_translation(tmp_path / "backup.nq", target)
+    assert target.read_bytes() == b"retained"
+
+
+def native_settings(tmp_path, *extra):
+    assembler = tmp_path / "mesh.ttl"
+    assembler.write_text(
+        "@prefix tdb2: <http://jena.apache.org/2016/tdb#> .\n"
+        "@prefix text: <http://jena.apache.org/text#> .\n"
+        '<urn:store> tdb2:location "databases/mesh2027" .\n'
+        '<urn:index> text:directory "indexes/mesh2027" .\n',
+        encoding="utf-8",
+    )
+    common, command = parser()
+    options, rest = common.parse_known_args(
+        [
+            "--instance-dir",
+            str(tmp_path / "instance"),
+            "--assembler",
+            str(assembler),
+            "--assembler-paths",
+            "rdf",
+            "update",
+            *extra,
+        ]
+    )
+    return resolve(command.parse_args(rest, namespace=options))
+
+
+def test_native_paths_are_relative_to_working_directory(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    settings = native_settings(tmp_path)
+    assert settings.data_dir == tmp_path / "databases/mesh2027"
+    assert settings.index_dir == tmp_path / "indexes/mesh2027"
+    manager = RdfManager(settings)
+    assert manager.database_dir == settings.data_dir
+    assert manager.index_dir == settings.index_dir
+    original = settings.assembler.read_bytes()
+    manager.write_assembler()
+    assert manager.CONFIG == settings.assembler
+    assert settings.assembler.read_bytes() == original
+
+
+def test_native_update_loads_new_mesh_and_extracted_translation(
+    arguments, tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+    settings = native_settings(tmp_path)
+    manager = RdfManager(settings)
+    manager.DATA.mkdir(parents=True)
+    arguments.operation = "update"
+    arguments.year = 2027
+    arguments.mesh.write_text(
+        '<urn:new> <urn:english> "New English" .\n', encoding="utf-8"
+    )
+    arguments.backup = tmp_path / "backup.nq.gz"
+    with gzip.open(arguments.backup, "wt", encoding="utf-8") as output:
+        output.write(
+            '<urn:old> <urn:english> "Old English" .\n'
+            '<urn:old> <http://www.medvik.cz/schema/mesh/vocab/#label> "Překlad"@cs .\n'
+        )
+    calls = []
+
+    def run(*command):
+        calls.append(command)
+        if command[0] == "tdb2.tdbloader":
+            assert command[1] == f"--loc={settings.data_dir}"
+            assert command[2] == str(arguments.mesh)
+            with gzip.open(command[3], "rt", encoding="utf-8") as stream:
+                translation = stream.read()
+            assert "Překlad" in translation
+            assert "Old English" not in translation
+
+    class Process:
+        def wait(self):
+            return 0
+
+    @contextmanager
+    def query(command, stdout):
+        assert f"--loc={settings.data_dir}" in command
+        stdout.write("?resource\n")
+        yield Process()
+
+    monkeypatch.setattr(manager, "run", run)
+    monkeypatch.setattr(manager, "command", lambda args: args)
+    monkeypatch.setattr(rdf, "child", query)
+    original = settings.assembler.read_bytes()
+    manager.prepare(arguments)
+    assert any("jena.textindexer" in command for command in calls)
+    assert any(f"--desc={settings.assembler}" in command for command in calls)
+    assert settings.assembler.read_bytes() == original
+    assert json.loads((settings.data_dir / "ready.json").read_text())["year"] == 2027
+    assert not (settings.data_dir / "preparing").exists()
+    assert (settings.data_dir / "missing-source.tsv").is_file()
+    assert not (settings.instance_dir / "rdf").exists()
+    assert arguments.backup.exists()
+
+
+@pytest.mark.parametrize("component", ["database", "index"])
+def test_native_update_preserves_nonempty_destinations(
+    arguments, tmp_path, monkeypatch, component
+):
+    monkeypatch.chdir(tmp_path)
+    manager = RdfManager(native_settings(tmp_path))
+    manager.DATA.mkdir(parents=True)
+    destination = manager.database_dir if component == "database" else manager.index_dir
+    destination.mkdir(parents=True, exist_ok=True)
+    retained = destination / "existing"
+    retained.write_bytes(b"retained")
+    monkeypatch.setattr(
+        manager, "run", lambda *args: pytest.fail("No import may start")
+    )
+    with pytest.raises(ValueError, match="not empty"):
+        manager.prepare(arguments)
+    assert retained.read_bytes() == b"retained"
+    assert not (manager.DATA / "preparing").exists()
+
+
+def test_standalone_serve_accepts_existing_store_without_metadata(
+    tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+    settings = native_settings(tmp_path)
+    manager = RdfManager(settings)
+    (manager.database_dir / "Data-0001").mkdir(parents=True)
+    manager.index_dir.mkdir(parents=True)
+    (manager.index_dir / "segments_1").touch()
+    calls = []
+    monkeypatch.setattr(manager, "run", lambda *args, **kwargs: calls.append(args))
+    original = settings.assembler.read_bytes()
+    manager.serve()
+    assert f"--conf={settings.assembler}" in calls[0]
+    assert settings.assembler.read_bytes() == original
+    assert not (manager.DATA / "ready.json").exists()
+    assert not (settings.instance_dir / "rdf").exists()
+
+
+@pytest.mark.parametrize("operation", ["serve", "backup", "backup_rdf"])
+@pytest.mark.parametrize("state", ["empty", "incomplete", "stale-metadata"])
+def test_standalone_refuses_unusable_store(tmp_path, monkeypatch, operation, state):
+    monkeypatch.chdir(tmp_path)
+    manager = RdfManager(native_settings(tmp_path))
+    manager.DATA.mkdir(parents=True)
+    if state == "incomplete":
+        (manager.database_dir / "Data-0001").mkdir()
+        (manager.DATA / "preparing").touch()
+    elif state == "stale-metadata":
+        (manager.DATA / "ready.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(manager, "run", lambda *args: pytest.fail("No Java may start"))
+    monkeypatch.setattr(
+        manager, "dump_gzip", lambda *args: pytest.fail("No dump may start")
+    )
+    with pytest.raises(ValueError, match="incomplete|No existing TDB2 store"):
+        if operation == "serve":
+            manager.serve()
+        else:
+            getattr(manager, operation)("unused")
+
+
+def test_standalone_serve_refuses_missing_index(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    manager = RdfManager(native_settings(tmp_path))
+    (manager.database_dir / "Data-0001").mkdir(parents=True)
+    monkeypatch.setattr(manager, "run", lambda *args: pytest.fail("No Java may start"))
+    with pytest.raises(ValueError, match="Check text:directory"):
+        manager.serve()
+
+
+@pytest.mark.parametrize("bundle", [False, True])
+def test_standalone_backup_accepts_store_without_metadata(
+    tmp_path, monkeypatch, bundle
+):
+    monkeypatch.chdir(tmp_path)
+    manager = RdfManager(native_settings(tmp_path))
+    (manager.database_dir / "Data-0001").mkdir(parents=True)
+    original = manager.CONFIG.read_bytes()
+    calls = []
+
+    def dump(command, target):
+        calls.append(command)
+        target.write_bytes(b"synthetic RDF dump")
+
+    def sqlite(source, name, directory):
+        (directory / name).write_bytes(b"synthetic SQLite snapshot")
+
+    monkeypatch.setattr(manager, "dump_gzip", dump)
+    monkeypatch.setattr(manager, "restore_management", sqlite)
+    if bundle:
+        manager.backup("standalone")
+        metadata = json.loads(
+            (manager.settings.backup_dir / "sets/standalone/rdf.json").read_text()
+        )
+        assert metadata["operation"] == "standalone"
+        assert metadata["year"] is None
+        assert metadata["source_ns"] is None
+        assert len(calls) == 2
+    else:
+        manager.backup_rdf("standalone.nq.gz")
+        assert (manager.settings.backup_dir / "rdf/standalone.nq.gz").is_file()
+        assert len(calls) == 1
+    assert all(f"--loc={manager.database_dir}" in command for command in calls)
+    assert not (manager.DATA / "ready.json").exists()
+    assert manager.CONFIG.read_bytes() == original
+
+
+def test_standalone_ensure_does_not_reload_unmarked_store(
+    arguments, tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+    manager = RdfManager(native_settings(tmp_path))
+    (manager.database_dir / "Data-0001").mkdir(parents=True)
+    monkeypatch.setattr(
+        manager, "prepare", lambda *args: pytest.fail("No reload may start")
+    )
+    with pytest.raises(ValueError, match="ensure cannot verify"):
+        manager.ensure(arguments)
+
+
+@pytest.mark.parametrize(
+    "ini,environment,override,cli,expected",
+    [
+        ("true", None, None, None, True),
+        ("false", "true", None, None, True),
+        ("true", "false", None, None, False),
+        ("false", "true", "false", None, False),
+        ("true", "true", None, "--no-assembler-paths", False),
+        ("false", "false", None, "--assembler-paths", True),
+    ],
+)
+def test_standalone_configuration_precedence(
+    tmp_path, monkeypatch, ini, environment, override, cli, expected
+):
+    monkeypatch.chdir(tmp_path)
+    settings = native_settings(tmp_path)
+    config = tmp_path / "mtw.ini"
+    config.write_text(
+        f"[management]\nASSEMBLER={settings.assembler.as_posix()}\nASSEMBLER_PATHS={ini}\n",
+        encoding="utf-8",
+    )
+    monkeypatch.delenv("MTW_ASSEMBLER_PATHS", raising=False)
+    if environment is not None:
+        monkeypatch.setenv("MTW_ASSEMBLER_PATHS", environment)
+    common, command = parser()
+    argv = ["--config", str(config), "rdf", "backup"]
+    if override is not None:
+        argv.extend(["--set", f"management.ASSEMBLER_PATHS={override}"])
+    if cli is not None:
+        argv.append(cli)
+    options, rest = common.parse_known_args(argv)
+    selected = resolve(command.parse_args(rest, namespace=options))
+    assert (selected.index_dir is not None) is expected
+    if expected:
+        assert selected.data_dir == tmp_path / "databases/mesh2027"
+
+
+def test_standalone_configuration_does_not_require_assembler_for_instance_commands(
+    tmp_path,
+):
+    config = tmp_path / "mtw.ini"
+    config.write_text(
+        "[management]\nASSEMBLER_PATHS=true\nASSEMBLER=missing.ttl\n", encoding="utf-8"
+    )
+    common, command = parser()
+    options, rest = common.parse_known_args(
+        ["--config", str(config), "instance", "validate"]
+    )
+    selected = resolve(command.parse_args(rest, namespace=options))
+    assert selected.index_dir is None
+    assert not selected.assembler.exists()

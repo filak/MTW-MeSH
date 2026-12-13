@@ -26,9 +26,11 @@ logs/
 instance/rocksdb/
 instance/sessions/
 instance/.docker-*
+instance/rdf/*.lock
 instance/.setup.lock
 uploads/
 tmp/
+.tmp*/
 temp/
 *.tmp
 *.bak

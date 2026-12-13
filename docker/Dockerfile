@@ -6,7 +6,7 @@ ENV JAVA_HOME=/opt/java/openjdk \
     JAVA_TOOL_OPTIONS=--add-modules=jdk.incubator.vector \
     JENA_HOME=/opt/jena \
     FUSEKI_HOME=/opt/fuseki \
-    FUSEKI_BASE=/data/fuseki \
+    FUSEKI_BASE=/data \
     PATH=/opt/java/openjdk/bin:/opt/jena/bin:$PATH \
     PYTHONUNBUFFERED=1
 COPY --from=java /opt/java/openjdk /opt/java/openjdk
@@ -27,11 +27,11 @@ RUN apt-get update \
 WORKDIR /app
 COPY pyproject.toml setup.py MANIFEST.in requirements_mtw.txt ./
 COPY src ./src
-COPY instance/conf/mtw.ini instance/conf/mesh_Jena5.ttl instance/conf/structure.json instance/conf/mesh_tree_top_cs.json instance/conf/mesh_tree_top_fr.json instance/conf/norm_chars_table.tsv.txt ./instance/conf/
+COPY instance/conf/mtw.ini instance/conf/mesh.ttl instance/conf/structure.json instance/conf/mesh_tree_top_cs.json instance/conf/mesh_tree_top_fr.json instance/conf/norm_chars_table.tsv.txt ./instance/conf/
 COPY instance/resources ./instance/resources
 RUN pip install --no-cache-dir . && rm -rf /app/instance /app/src && mkdir -p /app/instance
 COPY docker/manage.py docker/install.py /opt/mtw/
-ENV MTW_INSTANCE_DIR=/app/instance MTW_DATA_DIR=/data MTW_BACKUP_DIR=/backups MTW_JENA_HOME=/opt/jena MTW_FUSEKI_JAR=/opt/fuseki/fuseki-server.jar
+ENV MTW_INSTANCE_DIR=/app/instance MTW_BACKUP_DIR=/backups
 EXPOSE 3030 5900
 ENTRYPOINT ["mtw"]
 CMD ["rdf", "serve"]

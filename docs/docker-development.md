@@ -1,5 +1,9 @@
 # Fuseki for host development
 
+Containers use `FUSEKI_BASE=/data` and the host `instance/conf/mesh.ttl`.
+The default triplestore and text index paths are `/data/databases/mesh` and
+`/data/indexes/mesh`. Configure custom paths in the assembler.
+
 For dataset selection and annual editorial checks, use
 [Loading MeSH datasets](https://github.com/filak/MTW-MeSH/wiki/Loading-MeSH-datasets)
 and [MeSH Annual Updates](https://github.com/filak/MTW-MeSH/wiki/MeSH-Annual-Updates).
@@ -52,7 +56,7 @@ For MTW 1.8.0, use the translation file from the portable backup.
 Do not run the legacy `mesh-nt2trx.py` tool for this workflow.
 See [CLI input limits](cli.md#commands) for legacy N-Triples inputs.
 
-Before enabling writes, verify translations and review `/data/missing-source.tsv`.
+Before enabling writes, verify translations and review `/data/databases/mesh/missing-source.tsv`.
 Use `--source-ns` for a reviewed versioned namespace.
 
 ## Start and validate
@@ -86,7 +90,7 @@ search, users, audit records, statistics, and exports.
 After an update, read the report with:
 
 ```text
-docker compose exec fuseki cat /data/missing-source.tsv
+docker compose exec fuseki cat /data/databases/mesh/missing-source.tsv
 ```
 
 For rollback, stop writers and the stack. Restore the previous volume name in `.env`.

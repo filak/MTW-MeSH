@@ -59,9 +59,20 @@ Do not initialize an existing database or replace its keys and counter.
    | New RDF storage | `D:\MTW\rdf-2026` |
 
 4. Check the packaged management CLI with `.\mtw.exe --help`.
-5. After selecting the main INI in the next section, set `JAVA`, `JENA_HOME`,
-   `FUSEKI_HOME`, and `DATA_DIR` in its `[management]` section.
-   Use the [native RDF configuration example](rdf.md#prerequisites).
+5. Use existing environment settings, or set these paths in the selected main
+   INI file after preparing the instance:
+
+   ```ini
+   [management]
+   JENA_HOME = C:/Programs/apache-jena-5.6.0
+   FUSEKI_HOME = C:/Programs/apache-jena-fuseki-5.6.0
+   FUSEKI_BASE = D:/MTW/rdf-2026
+   JAVA = C:/Programs/Java/jdk-21/bin/java.exe
+   BACKUP_DIR = D:/MTW/backups
+   ```
+
+   See [CLI configuration](cli.md#select-configuration) for environment variable
+   names and Java selection precedence.
    Select unused local RDF storage for a new load.
 
 Use the management CLI to prepare and serve RDF. Keep the supplied Jena and
@@ -69,11 +80,38 @@ Fuseki startup scripts unchanged. Service setup uses the explicit paths below.
 A separate SQLite command-line installation and `SQLITE_HOME` setting are not
 required for MTW database initialization.
 
+### Run standalone Jena tools
+
+For the optional source-preparation commands in the [RDF guide](rdf.md),
+select Java and Jena in the current PowerShell session. Replace the example paths:
+
+```powershell
+$env:JAVA_HOME = 'C:\Programs\Java\jdk-21'
+$env:Path = "$env:JAVA_HOME\bin;C:\Programs\apache-jena-5.6.0\bat;$env:Path"
+```
+
+Use PowerShell 7 for RDF output redirection. Do not use Windows PowerShell 5.1's
+default file redirection for RDF text. Preserve UTF-8 encoding.
+For an example 8 GiB maximum Java heap in this session, set:
+
+```powershell
+$env:JDK_JAVA_OPTIONS = '-Xmx8g'
+```
+
+Retain other required Java options. For services, configure the service environment
+as described in [Windows service setup](#install-windows-services).
+
 ## Prepare a new installation
 
 1. Complete [Java, Jena, Fuseki, and CLI setup](#install-java-jena-and-fuseki).
-2. For a new package installation, copy `instance/conf/mtw-dist.ini` to
-   `instance/conf/mtw.ini` if the latter does not exist. Review `mtw.ini`.
+2. Prepare the new instance:
+
+   ```text
+   mtw instance prepare --instance-dir C:/Programs/MTW/instance
+   ```
+
+   Review `instance/conf/mtw.ini`.
+   See [configuration file roles and selection](cli.md#select-configuration).
    Set the public hostname in
    `[appconf] SERVER_NAME`. Set the target year and year history for the selected
    data. Set language and namespaces in `[sparqlconf]`.
@@ -87,17 +125,11 @@ required for MTW database initialization.
    section. See [database configuration](database.md) for server database settings.
 5. Check that `instance/conf/mesh_tree_top_<language>.json` exists for `TARGET_LANG`.
    Keep the package's resources and `norm_chars_table.tsv.txt` file.
-6. Prepare runtime directories with the matching management CLI:
-
-   ```text
-   mtw instance prepare --instance-dir C:/Programs/MTW/instance --config C:/Programs/MTW/instance/conf/mtw.ini
-   ```
-
-7. Load the selected RDF with [initial RDF preparation](rdf.md#initial-load).
+6. Load the selected RDF with [initial RDF preparation](rdf.md#initial-load).
    Use the package instance and the same absolute main INI path for the RDF commands.
    Set the app's SPARQL host and dataset to that prepared service.
 
-8. For a new SQLite installation, initialize the instance:
+7. For a new SQLite installation, initialize the instance:
 
    ```text
    mtw instance init --instance-dir C:/Programs/MTW/instance --config C:/Programs/MTW/instance/conf/mtw.ini
@@ -132,8 +164,8 @@ credentials and authentication keys.
 
 For package commands, relative `--config` values are relative to `instance/`.
 Use the same selected INI in both app and worker commands.
-The examples explicitly select `conf/mtw.ini`. Packaged app and worker launchers
-use `conf/mtw-dist.ini` when `--config` is omitted.
+The examples explicitly select `conf/mtw.ini`.
+See [configuration file roles and selection](cli.md#select-configuration) for defaults.
 
 ## Start and validate
 
@@ -196,10 +228,10 @@ Keep `--debug` and `--relax` disabled in production service definitions.
 
 For Fuseki, use `C:\Programs\MTW\mtw.exe` as the
 application path. Use `rdf serve --instance-dir C:/Programs/MTW/instance --config
-C:/Programs/MTW/instance/conf/mtw.ini --data-dir D:/MTW/rdf-2026` as its
+C:/Programs/MTW/instance/conf/mtw.ini --fuseki-base D:/MTW/rdf-2026` as its
 arguments. Replace the data directory with the completed preparation directory.
 Set its startup directory to `C:\Programs\MTW`.
-Set Java and Jena locations as described in [native RDF configuration](rdf.md#prerequisites).
+Set Java and Jena locations as described in [Java, Jena, and Fuseki setup](#install-java-jena-and-fuseki).
 Use the same values for preparation, backup, and serving.
 
 For a Fuseki heap limit, add `JDK_JAVA_OPTIONS=-Xmx8g` in NSSM's **Environment**

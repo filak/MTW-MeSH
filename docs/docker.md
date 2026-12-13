@@ -51,6 +51,7 @@ docker compose -f compose.install.yaml run --rm app-prepare
 ### 2. Configure
 
 Edit `instance/conf/mtw.ini`. Match the year, language, and namespaces to the RDF.
+See [configuration file roles and selection](cli.md#select-configuration).
 For local input, put the file in `instance/_data/imports/rdf/` and set:
 
 ```ini
@@ -88,6 +89,14 @@ for the health check.
 Fuseki uses <http://127.0.0.1:3030/mesh/> without a GUI. The worker stays internal.
 
 ## Storage and preparation rules
+
+Containers use `FUSEKI_BASE=/data`. The default assembler uses
+`databases/mesh` for the triplestore and `indexes/mesh` for its text index.
+The Fuseki service and management commands read the same host
+`instance/conf/mesh.ttl`. Configure different storage paths in that file.
+For volumes from the previous generated storage layout, restore a matching backup
+into a fresh volume before switching to this layout. Keep the old volume for recovery.
+The CLI refuses to initialize a different triplestore beside legacy preparation metadata.
 
 Both Compose installations use these defaults:
 
@@ -199,7 +208,7 @@ Review namespace changes separately; use `--source-ns` for a versioned source na
 Before enabling writes, review the missing-source report:
 
 ```text
-docker compose -f compose.install.yaml exec fuseki cat /data/missing-source.tsv
+docker compose -f compose.install.yaml exec fuseki cat /data/databases/mesh/missing-source.tsv
 ```
 
 For rollback, stop writers and restore matching instance, SQLite, and RDF snapshots

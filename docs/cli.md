@@ -34,12 +34,29 @@ Java, Jena, Fuseki, and external database drivers remain separate prerequisites.
 
 ## Select configuration
 
+| File in `INSTANCE/conf/` | Role | Operator action |
+| --- | --- | --- |
+| `mtw-dist.ini` | Public installation template supplied with the Windows package | Keep the supplied file unchanged. |
+| `mtw.ini` | Active instance configuration for the MTW app, worker, and management commands | Review and edit this file for the deployment. |
+
+Run `mtw instance prepare --instance-dir PATH` before configuring a new instance.
+Preparation creates a missing `conf/mtw.ini` from the supplied defaults.
+It preserves an existing `conf/mtw.ini`. After an upgrade, review new template
+settings and apply the required changes to the active configuration.
+
 Use `--instance-dir PATH` or `MTW_INSTANCE_DIR`. The default is `instance` in the
 current directory. Use an absolute path for scheduled tasks and production services.
 Use `--config PATH` or `MTW_CONFIG` to select the main INI. The default is
 `INSTANCE/conf/mtw.ini`. `MTW_INSTALL_CONFIG` remains a compatibility alias.
-Explicit CLI paths are relative to the current directory. Paths from INI settings
+The packaged `mtw-server.exe` and `mtw-worker.exe` use the same default and
+configuration environment variables. They do not select `mtw-dist.ini` automatically.
+If the selected INI is missing, app and worker startup fails with a preparation
+instruction. Use `--config` to select an alternative INI explicitly.
+Explicit CLI paths are relative to the current directory, except for RDF input
+filenames without a directory (see [RDF input filenames](#rdf-input-filenames)). Paths from INI settings
 are relative to the selected INI directory. Common options can follow a subcommand.
+Compatibility executables retain instance-relative paths for explicit `--config`
+arguments, such as `--config conf/mtw.ini`.
 
 Resolve values in this order: CLI argument, environment variable, INI value, default.
 Use `--set SECTION.OPTION=VALUE` to override a public INI setting for one command.
@@ -50,58 +67,82 @@ For native commands, use the INI or environment variables instead of `.env`.
 
 | CLI option | Environment | INI `[management]` | Default |
 | --- | --- | --- | --- |
-| `--data-dir` | `MTW_DATA_DIR` | `DATA_DIR` | `INSTANCE/rdf` |
 | `--backup-dir` | `MTW_BACKUP_DIR` | `BACKUP_DIR` | `INSTANCE/_data/backups` |
 | `--management-dir` | `MTW_MANAGEMENT_DIR` | `MANAGEMENT_DIR` | `INSTANCE/db` |
 | `--jena-home` | `JENA_HOME` | `JENA_HOME` | `./jena` |
 | `--fuseki-home` | `FUSEKI_HOME` | `FUSEKI_HOME` | `./fuseki` |
-| `--fuseki-base` | `FUSEKI_BASE` | `FUSEKI_BASE` | Fuseki default runtime directory |
-| `--assembler` | `MTW_ASSEMBLER` | `ASSEMBLER` | Packaged Jena 5 assembler |
-| `--java` | `MTW_JAVA` | `JAVA` | `java` on `PATH` |
+| `--fuseki-base` | `FUSEKI_BASE` | `FUSEKI_BASE` | Command's working directory |
+| `--assembler` | `MTW_ASSEMBLER` | `ASSEMBLER` | `INSTANCE/conf/mesh.ttl` |
+| `--java` | `MTW_JAVA` | `JAVA` | `JAVA_HOME`, then `java` on `PATH` |
+
+Select Java in this order: `--java`, `MTW_JAVA`, `[management] JAVA`,
+`JAVA_HOME`, then `java` on `PATH`. For the first three settings, specify an
+executable name or path without option arguments. Set `JAVA_HOME` to the JDK
+directory. With `JAVA_HOME`, the CLI selects `bin/java.exe` on Windows or
+`bin/java` on Linux. If the selected executable cannot run, the command fails.
+It does not try a lower-priority setting.
+Environment settings do not need matching entries in `[management]`.
 
 `JENA_HOME` selects the Jena distribution that contains `lib/`.
 `FUSEKI_HOME` selects the Fuseki distribution that contains `fuseki-server.jar`.
-`FUSEKI_BASE` selects the Fuseki runtime directory.
-The CLI passes the selected runtime directory to the server process.
+`FUSEKI_BASE` selects the Fuseki runtime directory and the base for relative
+triplestore and text index paths. All Jena commands use this directory as their
+working directory and receive it through `FUSEKI_BASE`.
 For `rdf serve --ui`, it uses a separate `mtw-dev/` directory under the selected
-base. Without an explicit base, the development UI uses `DATA_DIR/fuseki-dev`.
+base, including when the base defaults to the command's working directory.
 The service's `shiro.ini` remains unchanged.
+The UI uses a generated assembler with absolute storage paths to retain the
+selected triplestore and text index while using its separate runtime directory.
 The CLI does not use `MTW_JENA_HOME` or `JENAROOT`.
-Select RDF database and index paths through the assembler as described below.
+Select the dataset with `[sparqlconf] SPARQL_DATASET` in the main INI.
 
-For standalone Fuseki, select the service's assembler in the main INI:
+The default assembler is `INSTANCE/conf/mesh.ttl` in every deployment.
+Explicit assembler overrides remain supported.
+
+For standalone Fuseki, configure the main INI:
 
 ```ini
 [management]
 
 ### Uncomment these if running Fuseki as standalone service (Windows)
 ASSEMBLER = mesh.ttl
-ASSEMBLER_PATHS = true
+FUSEKI_BASE = ../fuseki
 ```
 
-`ASSEMBLER` is relative to the selected INI directory. Database and index paths
-inside the assembler are relative to the command's working directory.
-Prefer absolute storage paths for services.
-`ASSEMBLER_PATHS` also accepts `MTW_ASSEMBLER_PATHS`, `--assembler-paths`, and
-`--no-assembler-paths`, with the standard configuration precedence.
-`--set management.ASSEMBLER_PATHS=true` overrides the environment for one command.
-The setting applies to `mtw rdf` commands and `mtw backup`.
-Other commands do not require access to the assembler.
-Standalone mode overrides `DATA_DIR` and `MTW_DATA_DIR`. Do not combine it with
-`--data-dir`. Without this mode, `--assembler` selects a template and
-`--data-dir` selects the storage root.
+`ASSEMBLER` and the INI value of `FUSEKI_BASE` are relative to the selected INI
+directory. Relative triplestore and text index paths inside the assembler use
+`FUSEKI_BASE`. `SPARQL_DATASET` is authoritative. The assembler must contain
+`tdb2:location "databases/<SPARQL_DATASET>"`,
+`text:directory "indexes/<SPARQL_DATASET>"`, and a matching `fuseki:name`.
+For `SPARQL_DATASET = mesh`, use `databases/mesh`, `indexes/mesh`, and `mesh`.
+The CLI rejects mismatches before accessing storage. It does not edit the assembler.
+Dataset names must start with an ASCII letter or digit. Remaining characters
+can be ASCII letters, digits, underscores, hyphens, or periods.
+Configure native services and maintenance commands with the same base directory.
+CLI input and output paths remain relative to the command's original working directory,
+except for [RDF input filenames](#rdf-input-filenames) without a directory.
+All `mtw rdf` commands and `mtw backup` validate the selected assembler against
+`SPARQL_DATASET` and use the matching storage paths.
+For example, `mtw --assembler instance/conf/mesh-custom.ttl rdf serve` selects a
+custom assembler. Select one file for each operation. Wildcard selection is not supported.
+Application, worker, health, and database commands do not require the assembler.
+
+An assembler with year-specific or custom storage paths must match this layout
+before use. For storage replacement and rollback, follow
+[native RDF tasks](rdf.md) or [Docker operations](docker.md).
 
 `mtw rdf serve`, `mtw rdf backup`, and `mtw backup` accept an existing standalone
-TDB2 store without `ready.json`. The CLI does not add preparation metadata to
-that store. Bundle metadata records an unknown year and source namespace when
-preparation metadata is unavailable. Jena validates the database when it opens it.
+TDB2 triplestore without `ready.json`. The CLI does not add preparation metadata to
+that triplestore. Bundle metadata records an unknown year and source namespace when
+preparation metadata is unavailable. Jena validates the triplestore when it opens it.
 Serving also requires an existing Lucene index at `text:directory`.
 A `preparing` marker blocks these commands until the incomplete preparation is
 resolved. `mtw rdf ensure` requires recorded year and source-namespace metadata
-to retain an existing store. It does not reload an unmarked standalone store.
-New preparation still requires unused database and index directories.
+to retain an existing triplestore. It does not reload an unmarked standalone triplestore.
+New preparation requires unused triplestore and text index directories.
+The CLI refuses nonempty storage and does not remove existing data automatically.
 The CLI preserves the source assembler and existing data.
-Use PowerShell or the service manager to stop and start standalone services.
+For the replacement procedure, follow [Annual update](rdf.md#annual-update).
 
 Use `MANAGEMENT_DIR` only when RDF tools need a separate SQLite mount.
 Instance and database commands use the configured SQLite filename in `INSTANCE/db`.
@@ -134,9 +175,8 @@ Public environment overrides also include `MTW_CSRF_COOKIE_SECURE`,
 `MTW_API_STATUS`, `MTW_SPARQL_HOST`, and `MTW_SPARQL_DATASET`.
 The native Fuseki serve command accepts a port but no bind-address option.
 Restrict its network access with host or container networking rules.
-For native Java options, set the standard `JDK_JAVA_OPTIONS` environment variable
-before starting the command. Keep `[management] JAVA` as the executable path,
-without option arguments. See [native Java memory](rdf.md#native-java-memory)
+Native Java commands accept JVM options through the standard `JDK_JAVA_OPTIONS`
+environment variable. See [native Java memory](rdf.md#native-java-memory)
 for the heap setting and [Windows services](windows.md#install-windows-services)
 for service environments.
 
@@ -157,17 +197,22 @@ for service environments.
 | `mtw rdf clean --year YEAR --mesh FILE` | Load English RDF into unused storage and build the index. |
 | `mtw rdf restore --backup FILE` | Restore all RDF graphs into unused storage. |
 | `mtw rdf ensure` | Keep a matching prepared dataset; otherwise initialize unused RDF storage. |
-| `mtw rdf backup [--name NAME.nq.gz]` | Dump all graphs from a stopped RDF store. |
+| `mtw rdf backup [--name NAME.nq.gz]` | Dump all graphs from a stopped triplestore. |
 | `mtw rdf update --year YEAR --mesh FILE --translations FILE` | Combine new English RDF with retained translations. |
 | `mtw rdf serve [--ui]` | Serve completed RDF storage. Use the anonymous UI only on loopback. |
 | `mtw app`, `mtw worker` | Start separate existing Flask/Waitress services. |
 | `mtw app-health`, `mtw worker-health`, `mtw fuseki-health` | Check existing service endpoints. Fuseki uses `/$/ping`. |
 | `mtw backup [--name NAME]` | Create a matching SQLite, RDF, configuration, resource, and key bundle. |
 
+`mtw instance init` reports the private file that contains the initial password.
+An existing installation retains the legacy filename `docker-initial-admin-password.txt`.
+
+### RDF input formats
+
 `mtw backup` includes the full dataset as `fuseki.nq.gz` and default-graph
-translation triples as `translation.nt.gz`. For MTW 1.8.0 annual updates, pass
-that translation file to `mtw rdf update --translations`. Separate execution
-of the legacy `mesh-nt2trx.py` tool is not required.
+translation triples as `translation.nt.gz`. The translation file is accepted by
+`mtw rdf update --translations`. For its use in MTW 1.8.0, follow
+[Annual update](rdf.md#annual-update).
 
 `mtw rdf update --backup FILE` extracts translations from a full Fuseki backup.
 It accepts `.nq`, `.nq.gz`, `.nt`, and `.nt.gz` files and selects only
@@ -179,6 +224,8 @@ Use N-Quads backups to preserve named graphs. Use native backend backup and rest
 procedures for MSSQL and PostgreSQL. Portable bundles currently require SQLite.
 Do not treat backend selection as data conversion.
 
+### Instance restore and administrator options
+
 For explicit instance restore, use `--database FILE --config FILE --admin FILE --counter FILE`.
 This operation uses the selected `--config` path as both the source and output INI.
 First copy the source INI to `NEW-INSTANCE/conf/restore.ini` and select that copy.
@@ -189,24 +236,30 @@ Keep selecting `restore.ini` in subsequent commands. For bundle restore, omit
 `--password-file FILE` can supply a private administrator password for `set-admin`
 without placing it in the command line.
 
-## Native workflow
+### RDF input filenames
 
-Use the same commands in PowerShell and a Linux shell. Replace example absolute paths.
+For `mtw rdf` commands, a filename without a directory in `--mesh`,
+`--translations`, or `--backup` selects a file in the selected instance's
+`_data/imports/rdf` directory. The CLI does not search the current directory.
+Supply each filename explicitly. The CLI does not select files automatically.
+
+Paths with a directory, such as `imports/mesh2027.nt.gz`, remain relative to the
+current directory. Absolute paths remain supported. To select a file in the
+current directory, use its absolute path. `MESH_FILE` in the INI remains relative
+to the selected INI directory. `--management-db` keeps its existing path rules.
+
+For example, put both files in `instance/_data/imports/rdf`, then run:
 
 ```text
-mtw instance prepare --instance-dir INSTANCE
-mtw instance validate --instance-dir INSTANCE
-mtw rdf clean --instance-dir INSTANCE --year 2027 --mesh INPUT.nt.gz --jena-home JENA --fuseki-home FUSEKI
-mtw instance init --instance-dir INSTANCE
+mtw rdf update --year 2027 --mesh mesh2027.nt.gz --backup mesh-full.nq.gz
 ```
 
-Review `INSTANCE/conf/mtw.ini` after preparation and before validation.
-Read the generated initial password from the private file reported by initialization.
-An existing installation retains the legacy filename `docker-initial-admin-password.txt`.
-Start `mtw rdf serve`, `mtw worker`, and `mtw app` in separate processes.
-Use a service manager for native production. For local HTTP evaluation only, use
-`mtw app --relax`. Keep worker authentication enabled. Use a trusted HTTPS proxy
-and secure cookies for production.
+## Native workflow
+
+Follow [Windows deployment](windows.md) for installation and service setup.
+Follow [native RDF tasks](rdf.md) for source preparation, loading, serving,
+restoring, and annual updates. Follow [maintenance and recovery](operations.md)
+for complete installation backups and recovery.
 
 ## Docker and remote workflow
 

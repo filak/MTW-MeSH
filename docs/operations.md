@@ -26,7 +26,7 @@ For SQLite installations with RDF prepared by the management CLI:
 2. Select the live RDF directory and an unused backup name:
 
    ```text
-   mtw backup --instance-dir C:/MTW/instance --data-dir D:/MTW/rdf-2026 --backup-dir D:/MTW/backups --name before-update
+   mtw backup --instance-dir C:/MTW/instance --fuseki-base D:/MTW/rdf-2026 --backup-dir D:/MTW/backups --name before-update
    ```
 
 3. Keep `D:/MTW/backups/sets/before-update/` private. Retain the complete directory.
@@ -43,7 +43,7 @@ For separate SQLite and RDF backups, with the same services stopped:
 
 ```text
 mtw instance backup-sqlite --instance-dir C:/MTW/instance --backup-dir D:/MTW/backups --name before-update.bak
-mtw rdf backup --instance-dir C:/MTW/instance --data-dir D:/MTW/rdf-2026 --backup-dir D:/MTW/backups --name before-update.nq.gz
+mtw rdf backup --instance-dir C:/MTW/instance --fuseki-base D:/MTW/rdf-2026 --backup-dir D:/MTW/backups --name before-update.nq.gz
 ```
 
 Keep matching instance configuration, resources, private settings,
@@ -58,7 +58,7 @@ Check native database backups by restoring to a separate database.
 For legacy Jena storage without management CLI preparation metadata, export a full
 RDF dump with the compatible legacy Jena/Fuseki tools. Keep the original data.
 Use that dump as input to the new restore procedure. Do not copy raw TDB files
-between Jena versions or expect `mtw backup` to adopt an unprepared legacy store.
+between Jena versions or expect `mtw backup` to adopt an unprepared legacy triplestore.
 
 ## Restore a native installation
 
@@ -79,7 +79,7 @@ and retain that selection in the destination configuration.
 Restore RDF separately:
 
 ```text
-mtw rdf restore --instance-dir C:/MTW/restored-instance --data-dir D:/MTW/rdf-restored --backup D:/MTW/backups/sets/before-update/fuseki.nq.gz
+mtw rdf restore --instance-dir C:/MTW/restored-instance --fuseki-base D:/MTW/rdf-restored --backup D:/MTW/backups/sets/before-update/fuseki.nq.gz
 ```
 
 For historical databases, follow [UTC migration](database.md#utc-database-migration)
@@ -134,7 +134,7 @@ update handoff. For other native upgrades, use this general checklist:
 
 For a Jena upgrade, export with the compatible old tools and restore with the
 matching new tools into unused RDF storage. Rebuild through `mtw rdf restore`.
-Retain the old store and matching backups until validation is complete.
+Retain the old triplestore and matching backups until validation is complete.
 
 ## Validate before enabling writes
 
@@ -156,7 +156,7 @@ management database, RDF, and application version into unused destinations.
 Switch service paths only after validation.
 If writes occurred after the upgrade, preserve the current state and review how
 to retain those edits before restoring an older snapshot.
-Do not combine a previous RDF store with a newer management database or counter.
+Do not combine a previous triplestore with a newer management database or counter.
 Historical UTC migration has no automatic downgrade.
 
 ## Troubleshooting

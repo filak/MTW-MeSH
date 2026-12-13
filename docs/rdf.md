@@ -1,73 +1,56 @@
 # Native RDF tasks
 
-These procedures use the management CLI on Windows
-or Linux. For containers, follow [complete Docker operations](docker.md) or
+These procedures use the management CLI. For containers, follow
+[complete Docker operations](docker.md) or
 [Fuseki for host development](docker-development.md).
 For dataset choices, see [Loading MeSH datasets](https://github.com/filak/MTW-MeSH/wiki/Loading-MeSH-datasets).
 
 ## Prerequisites
 
-Use the [Windows executable](cli.md#use-the-windows-executable), or install
-the CLI with [pip](cli.md#install-with-pip). Install Java 21 and matching Apache Jena and
-Fuseki 5.6.0. Get distributions from [Apache Jena](https://jena.apache.org/download/).
+Complete [CLI installation and runtime prerequisites](cli.md) for your environment.
+Get Jena and Fuseki distributions from [Apache Jena](https://jena.apache.org/download/).
 Keep the Jena command distribution and the Fuseki server distribution separate.
 Keep the full Jena distribution, including its `lib/` directory.
 
-The examples use absolute paths. Replace them for your installation.
+Replace `MTW_ROOT` in the examples with the absolute path to your installation's
+working directory. Replace input, backup, and storage paths as needed.
 Run native commands with the same configuration and storage settings.
-Add this section to the selected main INI file. Paths are relative to that INI
-unless absolute:
-
-```ini
-[management]
-JENA_HOME = C:/Programs/apache-jena-5.6.0
-FUSEKI_HOME = C:/Programs/apache-jena-fuseki-5.6.0
-FUSEKI_BASE = D:/MTW/fuseki-runtime
-JAVA = C:/Programs/Java/jdk-21/bin/java.exe
-DATA_DIR = D:/MTW/rdf-2026
-BACKUP_DIR = D:/MTW/backups
-```
-
-On Linux, use the corresponding absolute paths and Java executable.
+Use [CLI configuration](cli.md#select-configuration) to select the main INI,
+Java runtime, Jena and Fuseki distributions, runtime base, and assembler.
 Keep RDF storage on a local disk. Prevent external access to the Fuseki port
-with host firewall rules. `mtw rdf serve` does not provide a bind-address option.
+with host firewall rules.
 Do not expose an unauthenticated SPARQL update endpoint publicly.
 
 For a new Python installation, prepare the instance:
 
 ```text
-mtw instance prepare --instance-dir C:/MTW/instance
+mtw instance prepare --instance-dir MTW_ROOT/instance
 ```
 
-Review `C:/MTW/instance/conf/mtw.ini`. Keep `[appconf] TARGET_YEAR`, its year
+Review `MTW_ROOT/instance/conf/mtw.ini`. Keep `[appconf] TARGET_YEAR`, its year
 history, and `[sparqlconf] TARGET_LANG`, `SOURCE_NS`, and `TARGET_NS` consistent
 with the selected data. Set `[worker] API_STATUS = private` explicitly.
 Do not run preparation before restoring a full backup into an unused instance.
 
-The default assembler is the packaged Jena 5 MTW assembler. For a reviewed custom
-assembler, use `--assembler FILE`. It must define one `tdb2:location` and one
-`text:directory`. Preserve the MTW search fields and analyzers.
-See [CLI configuration](cli.md#select-configuration) for all overrides.
+Check the assembler against the requirements in
+[CLI configuration](cli.md#select-configuration).
+If the instance's assembler is missing, run `mtw instance prepare` for that instance.
+If you use a reviewed custom assembler, preserve the MTW search fields and analyzers.
 
 ### Native Java memory
 
 Select a heap limit for the dataset and available host memory. Leave memory for
-the MTW app, worker, operating system, and other processes. For example, an
-8 GiB maximum heap can be selected in the current PowerShell session:
-
-```powershell
-$env:JDK_JAVA_OPTIONS = '-Xmx8g'
-```
+the MTW app, worker, operating system, and other processes.
+For example, set `JDK_JAVA_OPTIONS` to `-Xmx8g` for an 8 GiB maximum heap.
 
 Set this before starting native RDF preparation or serving. Retain any other
 required Java options when setting the value. The setting applies to Java
-processes launched from that session; restart an existing process to apply a change.
+processes launched with that environment; restart an existing process to apply a change.
 See the Java reference for [JDK_JAVA_OPTIONS and heap options](https://docs.oracle.com/en/java/javase/21/docs/specs/man/java.html).
 
-For a Windows service, set the value in its service environment as described in
-[Windows service setup](windows.md#install-windows-services). The 8 GiB value is
-an example, not a required allocation. For Docker, use the memory settings in the
-matching deployment guide.
+For a service, set the value in its service environment. The 8 GiB value is
+an example, not a required allocation. Use your deployment guide for environment
+configuration.
 
 ## Initial load
 
@@ -80,20 +63,16 @@ For translated input, use [Load English and translation data](#load-english-and-
 3. Validate the selected instance configuration:
 
    ```text
-   mtw instance validate --instance-dir C:/MTW/instance
+   mtw instance validate --instance-dir MTW_ROOT/instance
    ```
 
 4. Load the input:
 
    ```text
-   mtw rdf clean --instance-dir C:/MTW/instance --data-dir D:/MTW/rdf-2026 --year 2026 --mesh D:/MTW/imports/mesh2026.nt.gz
+   mtw rdf clean --instance-dir MTW_ROOT/instance --fuseki-base MTW_ROOT/rdf-2026 --year 2026 --mesh MTW_ROOT/imports/mesh2026.nt.gz
    ```
 
 5. Continue with [Serve and check](#serve-and-check).
-
-For packaged Windows installations, add the absolute `--config` path to every
-`mtw` command, such as `C:/Programs/MTW/instance/conf/mtw.ini`, and select the
-package's instance directory. See [Windows installation](windows.md).
 
 ## Prepare optional source and translation inputs
 
@@ -106,43 +85,31 @@ formats, output naming, and limitations.
 
 ### 1. Stage the inputs
 
-Create an unused staging directory, such as `D:/MTW/imports/source-2026`.
+Create an unused staging directory, such as `MTW_ROOT/imports/source-2026`.
 Retain the downloaded originals and the matching old backup and change reports.
 Use a different directory for each preparation attempt. The tools can overwrite
 existing outputs.
 
-The examples use the English file `D:/MTW/downloads/mesh2026.nt.gz`.
+The examples use the English file `MTW_ROOT/downloads/mesh2026.nt.gz`.
 Replace its year and paths for your selected data. Run source tools from the
 matching repository root with its Python environment active.
 
-For standalone Jena commands on Windows, select Java and Jena in the current
-PowerShell session. Use your actual installation paths:
-
-```powershell
-$env:JAVA_HOME = 'C:\Programs\Java\jdk-21'
-$env:Path = "$env:JAVA_HOME\bin;C:\Programs\apache-jena-5.6.0\bat;$env:Path"
-```
-
-Use PowerShell 7 for the redirection examples below. On Linux, use Bash and
-replace the Windows paths and file-copy command with their local equivalents.
-The `riot` command must be on `PATH`. Do not use Windows PowerShell 5.1's default
-file redirection for RDF text.
+For standalone Jena commands, make Java and `riot` available on `PATH`.
+When redirecting RDF output to a file, preserve UTF-8 encoding.
+Use your deployment guide for shell setup.
 
 ### 2. Prepare the English source
 
 Select exactly one of these branches for the working English file.
 
-If the downloaded namespace is the intended namespace, copy the file unchanged:
-
-```powershell
-Copy-Item -LiteralPath 'D:\MTW\downloads\mesh2026.nt.gz' -Destination 'D:\MTW\imports\source-2026\mesh-english.nt.gz'
-```
+If the downloaded namespace is the intended namespace, copy the file unchanged
+to `MTW_ROOT/imports/source-2026/mesh-english.nt.gz`.
 
 If a reviewed mapping requires changing the versioned source namespace to the
 unversioned namespace, create the working file with that mapping instead:
 
 ```text
-python src/tools/update-ns.py D:/MTW/downloads/mesh2026.nt.gz http://id.nlm.nih.gov/mesh/2026/ http://id.nlm.nih.gov/mesh/ D:/MTW/imports/source-2026/mesh-english.nt.gz
+python src/tools/update-ns.py MTW_ROOT/downloads/mesh2026.nt.gz http://id.nlm.nih.gov/mesh/2026/ http://id.nlm.nih.gov/mesh/ MTW_ROOT/imports/source-2026/mesh-english.nt.gz
 ```
 
 Use the actual old and new namespaces. Set `[sparqlconf] SOURCE_NS` to match the
@@ -150,7 +117,7 @@ result. For a retained versioned source, select the matching `SOURCE_NS` or use
 `--source-ns` during preparation. Validate the working file:
 
 ```text
-riot --validate D:/MTW/imports/source-2026/mesh-english.nt.gz
+riot --validate MTW_ROOT/imports/source-2026/mesh-english.nt.gz
 ```
 
 ### 3. Prepare optional inactive records
@@ -165,11 +132,8 @@ For inactive records from the NLM endpoint, preserve any earlier
 python src/tools/mesh-get-inactive.py
 ```
 
-Confirm the prompt. After the download completes, copy the output to staging:
-
-```powershell
-Copy-Item -LiteralPath 'src\tools\mesh_inactive.ttl' -Destination 'D:\MTW\imports\source-2026\mesh_inactive.ttl'
-```
+Confirm the prompt. After the download completes, copy `src/tools/mesh_inactive.ttl`
+to `MTW_ROOT/imports/source-2026/mesh_inactive.ttl`.
 
 The downloader queries the live endpoint without selecting the staged data year.
 Check record coverage and namespace compatibility with the chosen source.
@@ -179,7 +143,7 @@ For newly deleted records, supply a matching gzip-compressed N-Triples backup
 and the annual `deleted_mh.txt` report:
 
 ```text
-python src/tools/mesh-extract-deleted.py D:/MTW/backups/old-mesh.nt.gz D:/MTW/downloads/deleted_mh.txt --out D:/MTW/imports/source-2026/mesh_inactive_new.nt
+python src/tools/mesh-extract-deleted.py MTW_ROOT/backups/old-mesh.nt.gz MTW_ROOT/downloads/deleted_mh.txt --out MTW_ROOT/imports/source-2026/mesh_inactive_new.nt
 ```
 
 This extractor requires the unversioned NLM source namespace. For other source
@@ -191,8 +155,8 @@ Keep the complete original backup for recovery.
 Validate each generated supplement and review representative deleted records:
 
 ```text
-riot --validate D:/MTW/imports/source-2026/mesh_inactive.ttl
-riot --validate D:/MTW/imports/source-2026/mesh_inactive_new.nt
+riot --validate MTW_ROOT/imports/source-2026/mesh_inactive.ttl
+riot --validate MTW_ROOT/imports/source-2026/mesh_inactive_new.nt
 ```
 
 Run only the validation commands for files you generated. Confirm that supplement
@@ -205,9 +169,9 @@ Otherwise combine the reviewed English source and supplements. This example
 includes both optional files; remove any skipped file from both input lists:
 
 ```text
-riot --validate D:/MTW/imports/source-2026/mesh-english.nt.gz D:/MTW/imports/source-2026/mesh_inactive.ttl D:/MTW/imports/source-2026/mesh_inactive_new.nt
-riot --output=NT D:/MTW/imports/source-2026/mesh-english.nt.gz D:/MTW/imports/source-2026/mesh_inactive.ttl D:/MTW/imports/source-2026/mesh_inactive_new.nt > D:/MTW/imports/source-2026/mesh-complete.nt
-riot --validate D:/MTW/imports/source-2026/mesh-complete.nt
+riot --validate MTW_ROOT/imports/source-2026/mesh-english.nt.gz MTW_ROOT/imports/source-2026/mesh_inactive.ttl MTW_ROOT/imports/source-2026/mesh_inactive_new.nt
+riot --output=NT MTW_ROOT/imports/source-2026/mesh-english.nt.gz MTW_ROOT/imports/source-2026/mesh_inactive.ttl MTW_ROOT/imports/source-2026/mesh_inactive_new.nt > MTW_ROOT/imports/source-2026/mesh-complete.nt
+riot --validate MTW_ROOT/imports/source-2026/mesh-complete.nt
 ```
 
 Stop if any command fails. Retain the input files. Check the combined source's
@@ -224,7 +188,7 @@ Convert it with the intended target language and namespace. This example uses
 French; replace both values with those selected in the main INI:
 
 ```text
-python src/tools/mesh-trx2nt.py D:/MTW/downloads/trans_only_2026_extended.txt fr http://id.mesh.fr/ --out D:/MTW/imports/source-2026/translation
+python src/tools/mesh-trx2nt.py MTW_ROOT/downloads/trans_only_2026_extended.txt fr http://id.mesh.fr/ --out MTW_ROOT/imports/source-2026/translation
 ```
 
 Validate the exact output filename reported by the tool. Its date suffix is the
@@ -241,8 +205,8 @@ dataset restore when recovering an installation.
 Keep a record of the source year, namespaces, original inputs, and accepted output
 paths. Use the actual prepared English file as `--mesh`:
 
-- Without supplements: `D:/MTW/imports/source-2026/mesh-english.nt.gz`.
-- With supplements: `D:/MTW/imports/source-2026/mesh-complete.nt`.
+- Without supplements: `MTW_ROOT/imports/source-2026/mesh-english.nt.gz`.
+- With supplements: `MTW_ROOT/imports/source-2026/mesh-complete.nt`.
 
 For a new English-only dataset, continue with [Initial load](#initial-load).
 For reviewed translation input, continue with
@@ -257,10 +221,11 @@ Use `update` with reviewed translation RDF for a new translated installation or
 an annual replacement. Use an unused RDF directory:
 
 ```text
-mtw rdf update --instance-dir C:/MTW/instance --data-dir D:/MTW/rdf-2026 --year 2026 --mesh D:/MTW/imports/mesh2026.nt.gz --translations D:/MTW/imports/translation.nt.gz
+mtw rdf update --instance-dir MTW_ROOT/instance --fuseki-base MTW_ROOT/rdf-2026 --year 2026 --mesh MTW_ROOT/imports/mesh2026.nt.gz --translations MTW_ROOT/imports/translation.nt.gz
 ```
 
-Use the actual input filenames. Review `D:/MTW/rdf-2026/missing-source.tsv` before
+Use the actual input filenames. Review
+`MTW_ROOT/rdf-2026/databases/mesh/missing-source.tsv` before
 enabling writes. For an existing installation, first follow the backup and year
 change steps in [Annual update](#annual-update).
 
@@ -269,7 +234,7 @@ change steps in [Annual update](#annual-update).
 Start the prepared dataset in its own terminal or service:
 
 ```text
-mtw rdf serve --instance-dir C:/MTW/instance --data-dir D:/MTW/rdf-2026 --port 3030
+mtw rdf serve --instance-dir MTW_ROOT/instance --fuseki-base MTW_ROOT/rdf-2026 --port 3030
 ```
 
 Check readiness from another terminal:
@@ -293,12 +258,12 @@ checks before enabling writes. A successful health check alone does not validate
 the dataset or its search index.
 Then check the [post-operation checklist](operations.md#validate-before-enabling-writes).
 For a new Python SQLite installation, run
-`mtw instance init --instance-dir C:/MTW/instance` before starting the worker and
+`mtw instance init --instance-dir MTW_ROOT/instance` before starting the worker and
 app. Read the initial password from the private file reported by initialization.
-For packaged Windows or server database initialization, follow
-[Windows installation](windows.md#prepare-a-new-installation).
+For other installation types, follow your deployment guide for database initialization.
 For development only, `mtw rdf serve --ui` enables an anonymous administration UI.
-Restrict it to local access. Do not use the UI to delete prepared storage.
+Follow the [serve command restrictions](cli.md#commands).
+Do not use the UI to delete prepared storage.
 
 ## Restore RDF
 
@@ -306,17 +271,19 @@ Stop all writers and Fuseki. Keep the failed or previous storage unchanged.
 Use an unused RDF directory and the complete backup:
 
 ```text
-mtw rdf restore --instance-dir C:/MTW/instance --data-dir D:/MTW/rdf-restored --backup D:/MTW/backups/rdf/before-update.nq.gz
+mtw rdf restore --instance-dir MTW_ROOT/instance --fuseki-base MTW_ROOT/rdf-restored --backup MTW_ROOT/backups/rdf/before-update.nq.gz
 ```
 
-Use N-Quads to preserve named graphs. Restore management data and instance files
-from the matching snapshot when recovering a complete installation.
+Select a complete backup with the required graph coverage; see
+[RDF backup and restore input limits](cli.md#rdf-input-formats).
+Restore management data and instance files from the matching snapshot when
+recovering a complete installation.
 See [Restore a native installation](operations.md#restore-a-native-installation).
 Serve the new directory only after restore succeeds.
 
 ## Annual update
 
-For a legacy Windows installation, complete [the application upgrade](windows-legacy-upgrade.md)
+Complete any required [application upgrade](operations.md#upgrade-an-installation)
 before updating the MeSH year.
 
 Complete the [annual editorial preparation](https://github.com/filak/MTW-MeSH/wiki/MeSH-Annual-Updates#umls-data-exports)
@@ -324,24 +291,31 @@ before the maintenance window.
 
 1. Stop writers and Fuseki. Take a matching [backup](operations.md#back-up-a-native-installation).
    Keep services stopped.
-2. Select a fresh RDF directory. Keep the current instance and management database.
+2. With all services stopped, retain the full backup. Move the contents of the
+   configured triplestore and text index directories to separate rollback
+   directories, or clear both directories after verifying the backup.
+   Keep `SPARQL_DATASET`, `FUSEKI_BASE`, and `instance/conf/mesh.ttl` unchanged.
+   Both storage directories must be empty or absent.
+   Keep the current instance and management database.
 3. Use reviewed `translation.nt.gz` from the `mtw backup` set.
    Do not run the legacy `mesh-nt2trx.py` tool for MTW 1.8.0 annual updates.
    Load the new English RDF with this translation file:
 
    ```text
-   mtw rdf update --instance-dir C:/MTW/instance --data-dir D:/MTW/rdf-2027 --year 2027 --mesh D:/MTW/imports/mesh2027.nt.gz --translations D:/MTW/backups/sets/before-update/translation.nt.gz
+   mtw rdf update --instance-dir MTW_ROOT/instance --year 2027 --mesh mesh2027.nt.gz --translations MTW_ROOT/backups/sets/before-update/translation.nt.gz
    ```
 
-4. Review the missing-source report in the new RDF directory. Resolve unexpected
+   Put `mesh2027.nt.gz` in the selected instance's `_data/imports/rdf` directory.
+
+4. Review `missing-source.tsv` in the configured triplestore directory. Resolve unexpected
    references with the editorial team. Check custom concepts and inactive records.
 5. Apply the year change:
 
    ```text
-   mtw instance update-year --instance-dir C:/MTW/instance --year 2027
+   mtw instance update-year --instance-dir MTW_ROOT/instance --year 2027
    ```
 
-6. Update the service's `DATA_DIR` or `--data-dir` to the new directory.
+6. Keep the service's dataset name, storage paths, and `FUSEKI_BASE` unchanged.
    Review source namespace changes separately. Keep the target namespace and
    language unchanged unless a separate migration was approved.
 7. Start Fuseki, the worker, and the app. Complete
@@ -350,29 +324,24 @@ before the maintenance window.
    After confirming the new dataset and year, have a manager or administrator
    reset the initial statistics in the Manage dashboard.
 
-For legacy N-Triples inputs, see [CLI input limits](cli.md#commands).
-A full Fuseki `.nq.gz` backup can supply translations with `--backup FILE` instead
-of `--translations FILE`. See the standalone procedure below.
+If you have a full Fuseki backup instead of a translation file, use
+[Standalone Fuseki update from a full backup](#standalone-fuseki-update-from-a-full-backup).
+For accepted formats, see [CLI input limits](cli.md#rdf-input-formats).
 On failure, retain the previous storage. Follow [rollback](operations.md#rollback).
 
 ## Standalone Fuseki update from a full backup
 
-1. Stop the MTW app, worker, and Fuseki. Keep the full Fuseki backup and the new
-   English MeSH dataset available.
-2. Copy the service's assembler to `mesh2027.ttl`. Set `tdb2:location` and
-   `text:directory` to separate unused directories. Use absolute paths.
-   Preserve the dataset name, MTW search fields, and analyzers.
-3. Run the update with the full backup:
+Follow [Annual update](#annual-update). In step 3, use the full backup instead
+of the translation file:
+
+1. Put both input files in the selected instance's `_data/imports/rdf` directory.
+2. Run the update:
 
    ```text
-   mtw rdf update --year 2027 --mesh D:/MTW/imports/mesh2027.nt.gz --backup D:/MTW/backups/mesh-full.nq.gz --assembler D:/MTW/conf/mesh2027.ttl --assembler-paths
+   mtw rdf update --instance-dir MTW_ROOT/instance --year 2027 --mesh mesh2027.nt.gz --backup mesh-full.nq.gz
    ```
 
-4. Review `missing-source.tsv` in the selected database directory with the
-   editorial team. Complete the year change and validation steps in the annual
-   update procedure above.
-5. Configure the standalone Fuseki service to use `mesh2027.ttl`. Start Fuseki,
-   the worker, and the MTW app. Validate before enabling writes.
+3. Continue with step 4 of [Annual update](#annual-update).
 
-For accepted inputs and path selection, see [CLI input limits](cli.md#commands)
-and [CLI configuration](cli.md#select-configuration).
+For accepted inputs and path selection, see [CLI input limits](cli.md#rdf-input-formats)
+and [RDF input filenames](cli.md#rdf-input-filenames).

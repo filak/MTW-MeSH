@@ -1,82 +1,147 @@
-# Upgrade the old Docker installation from MTW 1.7.* to MTW 1.8.*
+# Move legacy data to the MTW 1.8.0 Docker installation
 
-Use matching application and Compose revisions.
-For a native Windows installation, use [the legacy Windows upgrade guide](windows-legacy-upgrade.md).
-After startup, complete [post-operation validation](operations.md#validate-before-enabling-writes)
-before allowing editorial changes.
+Use this procedure to move SQLite and RDF data from the legacy
+[MTW-MeSH-Docker installation](https://github.com/Inserm-IST/MTW-MeSH-Docker)
+to the complete MTW 1.8.0 installation. Use matching application and Compose revisions.
+Keep the existing MeSH year during migration.
+For native Windows data already backed up, start at step 2.
+For a native Windows destination, use [Windows upgrade](windows-legacy-upgrade.md).
 
-This checklist defines the required upgrade workflow from
-[MTW-MeSH-Docker](https://github.com/Inserm-IST/MTW-MeSH-Docker)
-to the new complete Docker installation.
-It uses a SQLite backup and a full Fuseki dataset backup in `*.nq.gz` format.
-Set new administrator credentials and application keys in the new installation.
+Use the shared [data transfer checklist](legacy-data-migration.md) for the required
+files, configuration values, and acceptance checks. Keep the original
+`pid_counter.json`. If it is unavailable, stop for counter recovery.
+This procedure sets new administrator credentials and application keys.
 
-## Prerequisite
+## 1. Collect the old data
 
-Keep the original `pid_counter.json`. If it is unavailable, stop and review
-counter recovery before upgrading. This checklist does not cover that case.
+1. Block public changes. Stop scheduled jobs and external writers.
+2. Record the old selected INI, database filename, year, namespaces, timezone,
+   ports, prefix, service arguments, and environment overrides.
+3. From the old Compose directory, stop the old app and worker. In the upstream
+   legacy configuration, both run in the `server` service:
 
-## Upgrade steps checklist
+   ```text
+   docker compose stop server
+   ```
 
-1. [ ] Stop changes in the old MTW 1.7.7 installation.
-    Create backup of SQLite database and backup the complete mesh dataset.
-    Use the Fuseki dataset backup in `*.nq.gz` format.
-2. [ ] Stop the old Docker stack after the backups completion.
-3. [ ] Obtain the new MTW 1.8.0 Docker image and its matching Compose configuration.
-    Use the new installation directory and new storage volumes.
-4. [ ] Prepare the new host instance and its import directories.
-    Follow [Complete installation](docker.md#complete-installation) for preparation only.
-    Keep the application stopped.
-5. [ ] Put the SQLite backup in `instance/_data/imports/db/`.
-    Put the full Fuseki `*.nq.gz` backup in `instance/_data/imports/rdf/`.
-    These paths use the default `MTW_INSTANCE_DIR` and `MTW_INPUT_DIR` settings.
-6. [ ] Configure the new `instance/conf/mtw.ini` to match the imported data.
-    Preserve the target year, year history, target language, namespaces, and workflow settings.
-    Copy the matching `pid_counter.json` to `instance/conf/pid_counter.json`.
-    Create `instance/conf/cred/mtw.secrets.ini` from the new installation's
-    `instance/conf/cred/mtw.secrets.example.ini` template.
-    Move applicable private settings from the legacy configuration into the new file.
-    Put optional worker basic-authentication credentials in `[worker]`.
-    If used, set both `API_AUTH_BASIC_USER` and `API_AUTH_BASIC_PWD`.
-    Otherwise, leave both unset.
-    Remove migrated private settings from the new `instance/conf/mtw.ini`.
-    If the counter is unavailable, stop and review counter recovery before continuing.
-    Set `[appconf] TIMEZONE` to the timezone used for historical database timestamps.
-    Use an explicit IANA timezone instead of relying on the container timezone.
-7. [ ] Import SQLite into the new live SQLite volume.
-    Do not initialize an empty replacement database.
-    Run this command from the new Compose directory with services stopped.
-    Replace `mtw.bak` with the imported SQLite backup filename.
+4. Create a private `legacy-transfer/` directory outside the new instance.
+   Create its `instance/`, `db/`, and `rdf/` subdirectories.
+   Copy the stopped container's complete instance to the host. For PowerShell:
 
-    ```text
-    docker compose -f compose.install.yaml run --rm --no-deps mtw instance restore-sqlite --database /input/db/mtw.bak
-    ```
+   ```powershell
+   $oldServer = docker compose ps --all --quiet server
+   docker cp "${oldServer}:/app/instance/." ./legacy-transfer/instance/
+   ```
 
-8. [ ] Import the full Fuseki `*.nq.gz` dataset into the new RDF volume.
-    Run this command from the new Compose directory with services stopped.
-    Use an empty RDF volume.
-    Replace `mesh-backup.nq.gz` with the imported backup filename.
+   Confirm that exactly one container was selected. Use the actual service and
+   instance path if your legacy Compose differs. Keep the database and any
+   `-wal` and `-shm` files together. Keep the copied configuration and counter.
 
-    ```text
-    docker compose -f compose.install.yaml run --rm --no-deps mtw rdf restore --backup /input/rdf/mesh-backup.nq.gz
-    ```
+5. Follow [full Fuseki backup](legacy-data-migration.md#full-fuseki-backup).
+   Wait for successful completion. In the upstream legacy configuration, the
+   Fuseki service is `jena_fuseki` and backups are under `/fuseki/backups/`.
+   Copy the completed file to the host. Replace the example timestamp filename:
 
-9. [ ] Create new administrator credentials.
-    Run this command from the new Compose directory with services stopped.
-    Enter the new administrator password at the prompt.
-    This explicit operation replaces the administrator and worker keys.
+   ```powershell
+   $oldFuseki = docker compose ps --all --quiet jena_fuseki
+   docker cp "${oldFuseki}:/fuseki/backups/mesh_TIMESTAMP.nq.gz" ./legacy-transfer/rdf/mesh-full.nq.gz
+   ```
 
-    ```text
-    docker compose -f compose.install.yaml run --rm --no-deps mtw instance set-admin --login admin
-    ```
+6. Stop the old stack after backup completion:
 
-10. [ ] Validate the historical SQLite database and apply the required UTC migration.
-    Follow [UTC database migration](database.md#utc-database-migration).
+   ```text
+   docker compose stop
+   ```
 
-    ```text
-    docker compose -f compose.install.yaml run --rm --no-deps mtw database migrate
-    docker compose -f compose.install.yaml run --rm --no-deps mtw database migrate --upgrade --vacuum
-    ```
-    Keep the MTW app and worker stopped until migration succeeds.
-11. [ ] Start Fuseki, the worker, and the MTW app.
-    Log in with the new administrator credentials.
+   Keep its volumes and containers. Save the old Compose, private deployment
+   files, and Fuseki assembler with the transfer set. Keep all writers stopped.
+
+## 2. Prepare the new installation
+
+1. Follow [download and build](docker.md#1-download-and-build) in a new directory.
+   Select unused `MTW_INSTANCE_DIR`, `MTW_SQLITE_VOLUME`, and `MTW_DATA_VOLUME`
+   values. Keep the old storage separate. Run preparation only. Do not start
+   the complete stack before restoring the data.
+2. Copy the `legacy-transfer/` directory beside the new Compose file.
+   Keep it separate from the new `instance/`.
+3. If the source is the stopped Docker instance copied in step 1, create its
+   SQLite backup with the new management image:
+
+   ```text
+   docker compose -f compose.install.yaml run --rm --no-deps --volume ./legacy-transfer/instance:/legacy --volume ./legacy-transfer:/transfer mtw instance backup-sqlite --instance-dir /legacy --config /legacy/conf/mtw.ini --backup-dir /transfer --name management.bak --set appconf.SQLITE_DB=mtw.db
+   ```
+
+   Replace `/legacy/conf/mtw.ini` with the copied selected INI path.
+   Replace `mtw.db` with the actual old filename under the copied `db/` directory.
+   The explicit filename selects the source database despite Compose defaults.
+   Stop if the backup reports an error. Keep `legacy-transfer/db/management.bak`.
+   For a Windows source, use its existing checked SQLite backup instead.
+4. Put `management.bak` in `instance/_data/imports/db/`.
+   Put `mesh-full.nq.gz` in `instance/_data/imports/rdf/`.
+   Use the configured host import directory if `MTW_INPUT_DIR` differs.
+5. Complete the [configuration transfer table](legacy-data-migration.md#3-transfer-configuration-into-the-new-defaults).
+   Edit the newly prepared `instance/conf/mtw.ini`.
+   Create `instance/conf/cred/mtw.secrets.ini` from the new private template.
+   Copy the original counter to `instance/conf/pid_counter.json`.
+   Set `TIMEZONE` explicitly for the historical database timestamps.
+   Keep the year and RDF namespaces unchanged.
+6. Validate the new configuration:
+
+   ```text
+   docker compose -f compose.install.yaml run --rm --no-deps mtw instance validate
+   ```
+
+## 3. Restore and migrate
+
+Run these commands from the new Compose directory. Keep services stopped.
+Confirm that the destination SQLite file, triplestore, and text index do not exist.
+
+1. Restore the database:
+
+   ```text
+   docker compose -f compose.install.yaml run --rm --no-deps mtw instance restore-sqlite --database /input/db/management.bak
+   ```
+
+2. Restore the full Fuseki dataset:
+
+   ```text
+   docker compose -f compose.install.yaml run --rm --no-deps mtw rdf restore --backup /input/rdf/mesh-full.nq.gz
+   ```
+
+3. Create new administrator credentials. Enter the password at the prompt:
+
+   ```text
+   docker compose -f compose.install.yaml run --rm --no-deps mtw instance set-admin --login admin
+   ```
+
+4. Validate the historical database, then apply the migration:
+
+   ```text
+   docker compose -f compose.install.yaml run --rm --no-deps mtw database migrate
+   docker compose -f compose.install.yaml run --rm --no-deps mtw database migrate --upgrade --vacuum
+   ```
+
+   Continue only if validation succeeds. Keep the reported pre-migration backup.
+   See [UTC migration](database.md#utc-database-migration) for validation failures.
+
+5. Validate the restored instance:
+
+   ```text
+   docker compose -f compose.install.yaml run --rm --no-deps mtw instance init
+   ```
+
+   Confirm that the restored database and original counter remain present.
+
+## 4. Start and accept the migrated installation
+
+Keep public writes blocked. Start the new services:
+
+```text
+docker compose -f compose.install.yaml up -d --wait --wait-timeout 1800
+```
+
+Log in with the new administrator credentials. Complete
+[migration acceptance](legacy-data-migration.md#4-restore-migrate-and-check)
+before enabling editorial changes. Configure [HTTPS](reverse-proxy.md) for production.
+Take a new [complete backup](docker.md#back-up-and-restore-the-complete-installation)
+after acceptance. Perform any annual RDF update in a separate operation.

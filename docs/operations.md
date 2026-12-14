@@ -174,5 +174,7 @@ Historical UTC migration has no automatic downgrade.
 | SQLite compaction fails after migration | The migration remains applied. Review the failure separately or restore matching backups for rollback. |
 
 See [the CLI reference](cli.md#database-upgrades-and-recovery) for exit codes and
-command-specific limitations. Normal logs go to stdout and stderr. Inspect the
-service manager's captured output for native services and Compose logs for containers.
+command-specific limitations. Normal logs go to stdout and stderr. The app,
+worker, and management CLI also write rotating logs under `instance/logs` as
+`mtw_server.log`, `mtw_worker.log`, and `mtw_cli.log`. Inspect the service
+manager's captured output for native services and Compose logs for containers.

@@ -15,6 +15,7 @@ from mtw.config import Settings, rdf_arguments, resolve
 from mtw.instance import InstanceManager
 from mtw.locking import exclusive, maintenance
 from mtw.rdf import RdfManager
+from shared.logger import configure_cli_log
 
 LOG = logging.getLogger("mtw")
 
@@ -356,7 +357,9 @@ def main(argv: list[str] | None = None) -> int:
     options, remaining = common.parse_known_args(argv)
     args = command.parse_args(remaining, namespace=options)
     try:
-        dispatch(resolve(args), args)
+        settings = resolve(args)
+        configure_cli_log(settings.instance_dir)
+        dispatch(settings, args)
         return 0
     except KeyboardInterrupt:
         LOG.error(

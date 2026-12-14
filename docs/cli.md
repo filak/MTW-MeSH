@@ -98,6 +98,7 @@ including Fuseki serving. For example:
 
 ```ini
 [management]
+#JAVA = c:/Programs/java/jdk21.0.13_1/bin/java.exe
 JAVA_OPTIONS = --add-modules=jdk.incubator.vector -Xmx8g
 ```
 

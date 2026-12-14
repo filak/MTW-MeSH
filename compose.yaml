@@ -6,7 +6,7 @@ x-fuseki: &fuseki
     context: .
     dockerfile: docker/Dockerfile
   environment: &rdf-environment
-    JAVA_TOOL_OPTIONS: --add-modules=jdk.incubator.vector ${MTW_JAVA_OPTIONS:--Xms256m -Xmx2g}
+    JAVA_TOOL_OPTIONS: --add-modules=jdk.incubator.vector ${MTW_JAVA_OPTIONS:--Xms256m -Xmx8g}
   volumes:
     - fuseki-data:/data
     - ${MTW_INSTANCE_DIR:-./instance}:/app/instance:ro

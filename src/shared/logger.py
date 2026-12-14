@@ -1,5 +1,6 @@
 import logging
 from pathlib import Path
+from logging.handlers import RotatingFileHandler
 from flask import g, has_request_context, request
 from shared.utils import get_instance_dir
 
@@ -31,6 +32,24 @@ class RequestIPFilter(logging.Filter):
         return True
 
 
+LOG_MAX_BYTES = 10 * 1024 * 1024
+LOG_BACKUP_COUNT = 5
+
+
+def _file_handler(log_file: Path, level: int, formatter: logging.Formatter):
+    log_file.parent.mkdir(parents=True, exist_ok=True)
+    handler = RotatingFileHandler(
+        log_file,
+        maxBytes=LOG_MAX_BYTES,
+        backupCount=LOG_BACKUP_COUNT,
+        encoding="utf-8",
+    )
+    handler.setLevel(level)
+    handler.setFormatter(formatter)
+    handler.addFilter(RequestIPFilter())
+    return handler
+
+
 def configure_log(app, logname: str = "app"):
 
     # Avoid duplicate setup
@@ -54,15 +73,38 @@ def configure_log(app, logname: str = "app"):
     console_handler.addFilter(RequestIPFilter())
     app.logger.addHandler(console_handler)
 
+    # Keep an operational log in production as well as on stdout/stderr.
+    app.logger.addHandler(
+        _file_handler(
+            Path(get_instance_dir(app, f"logs/{logname}.log")), level, formatter
+        )
+    )
+
     # Debug mode also keeps a separate diagnostic file.
     if is_dev:
-        log_file = Path(get_instance_dir(app, f"logs/{logname}_debug.log"))
-        log_file.parent.mkdir(parents=True, exist_ok=True)
-        file_handler = logging.FileHandler(log_file, encoding="utf-8")
-        file_handler.setLevel(level)
-        file_handler.setFormatter(formatter)
-        file_handler.addFilter(RequestIPFilter())
-        app.logger.addHandler(file_handler)
+        app.logger.addHandler(
+            _file_handler(
+                Path(get_instance_dir(app, f"logs/{logname}_debug.log")),
+                level,
+                formatter,
+            )
+        )
 
     # Set overall logger level
     app.logger.setLevel(level)
+
+
+def configure_cli_log(instance_dir: Path):
+    """Add the CLI rotating operational log handler."""
+    logger = logging.getLogger("mtw")
+    for handler in logger.handlers[:]:
+        logger.removeHandler(handler)
+        handler.close()
+    formatter = SafeFormatter(
+        "%(asctime)s - %(levelname)s - %(processName)s - %(name)s "
+        "[%(ip)s] [%(correlation_id)s] %(message)s"
+    )
+    logger.addHandler(
+        _file_handler(instance_dir / "logs" / "mtw_cli.log", logging.INFO, formatter)
+    )
+    logger.setLevel(logging.INFO)

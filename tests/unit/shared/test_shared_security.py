@@ -9,7 +9,7 @@ from flask import Flask, g
 from werkzeug.exceptions import Forbidden
 
 from shared.auth import genApiToken, get_headers_log
-from shared.logger import configure_log
+from shared.logger import configure_cli_log, configure_log
 from shared.utils import safe_join, writeTempLock
 
 
@@ -60,12 +60,12 @@ def test_worker_host_failure_does_not_log_credentials(worker_factory, caplog):
         assert get_headers_log() == "method=GET"
 
 
-def test_production_logs_to_console_with_process_and_correlation(tmp_path, capsys):
+def test_production_logs_to_console_and_file_with_process_and_correlation(
+    tmp_path, capsys
+):
     app = Flask("review-production-logger", instance_path=str(tmp_path))
     configure_log(app)
-    assert not any(
-        isinstance(handler, logging.FileHandler) for handler in app.logger.handlers
-    )
+    assert (tmp_path / "logs" / "app.log").exists()
     with app.test_request_context("/", environ_overrides={"REMOTE_ADDR": "192.0.2.1"}):
         g.correlation_id = "review-correlation"
         app.logger.info("Operational event")
@@ -79,7 +79,9 @@ def test_production_logs_to_console_with_process_and_correlation(tmp_path, capsy
         "Operational event",
     ):
         assert value in output
-    assert not (tmp_path / "logs").exists()
+    assert "Operational event" in (tmp_path / "logs" / "app.log").read_text(
+        encoding="utf-8"
+    )
 
 
 def test_debug_logging_adds_file_without_duplicate_handlers(tmp_path):
@@ -93,9 +95,21 @@ def test_debug_logging_adds_file_without_duplicate_handlers(tmp_path):
         for handler in app.logger.handlers
         if isinstance(handler, logging.FileHandler)
     ]
-    assert len(files) == 1
-    assert len(app.logger.handlers) == 2
+    assert len(files) == 2
+    assert len(app.logger.handlers) == 3
     assert "Diagnostic event" in Path(files[0].baseFilename).read_text(encoding="utf-8")
     for handler in app.logger.handlers[:]:
         app.logger.removeHandler(handler)
+        handler.close()
+
+
+def test_cli_logging_writes_rotating_operational_file(tmp_path):
+    configure_cli_log(tmp_path)
+    logger = logging.getLogger("mtw")
+    logger.info("CLI operational event")
+    assert "CLI operational event" in (tmp_path / "logs" / "mtw_cli.log").read_text(
+        encoding="utf-8"
+    )
+    for handler in logger.handlers[:]:
+        logger.removeHandler(handler)
         handler.close()

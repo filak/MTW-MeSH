@@ -184,7 +184,10 @@ Do not use the relaxed app command as a production service.
 
 Check login, tree browsing, English and translated search, users, audit records,
 statistics, and an export. Review both process logs for startup errors.
-Normal logs go to standard output and standard error.
+Normal logs go to standard output and standard error. The app and worker also
+write rotating operational logs to `instance/logs/mtw_server.log` and
+`instance/logs/mtw_worker.log`. The management CLI writes
+`instance/logs/mtw_cli.log`.
 
 ## Install Windows services
 

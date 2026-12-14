@@ -78,6 +78,8 @@ copy /Y "instance\conf\norm_chars_table.tsv.txt" "%targetDir%\instance\conf\norm
 if errorlevel 1 exit /b 1
 copy /Y "instance\conf\mtw-dist.ini" "%targetDir%\instance\conf\mtw-dist.ini" >nul
 if errorlevel 1 exit /b 1
+copy /Y "instance\conf\mesh.ttl" "%targetDir%\instance\conf\mesh.ttl" >nul
+if errorlevel 1 exit /b 1
 copy /Y "instance\conf\mesh_tree_top_*.json" "%targetDir%\instance\conf\" >nul
 if errorlevel 1 exit /b 1
 if not exist %targetDir%\instance\db mkdir %targetDir%\instance\db

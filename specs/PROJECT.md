@@ -1,8 +1,12 @@
 # MTW-MeSH project constraints
 
-This specification defines development and operations constraints.
+This specification defines internal architecture and implementation constraints
+for the 1.8.0 major release baseline.
 Follow [AGENTS.md](../AGENTS.md) for change policy and quality checks.
 Use [README.md](../README.md) for developer setup and links to operator guides.
+Use [docs/cli.md](../docs/cli.md) for the public CLI and configuration reference.
+Keep operating procedures in `docs/` and conceptual workflows in the
+[wiki](https://github.com/filak/MTW-MeSH/wiki).
 
 ## Storage terminology
 
@@ -21,8 +25,7 @@ Use `SOURCE_NS` for source MeSH resources and `TARGET_NS` for target resources.
 Keep translation processing, validation, views, and exports independent of a
 specific target language. Use the configured target language for RDF language tags.
 Keep the user interface language separate from the MeSH target language.
-Treat Czech configuration values and legacy identifiers as compatibility cases,
-not as requirements for other translations.
+Preserve stored resource identifiers during updates.
 
 ## Runtime and source layout
 
@@ -44,81 +47,54 @@ Keep worker-only processing in `worker/services.py`.
 
 ## Docker
 
-### Development RDF service
+Use `compose.yaml` for development Fuseki and `compose.install.yaml` for a complete
+installation on Docker Desktop or Linux Docker Engine.
+Keep app, worker, and Fuseki in separate services.
+Build one versioned complete-installation image on `app`; other services reuse it.
+Use a remote Git tag or full commit, defaulting empty `MTW_VERSION` to `1.8.0`.
+Permit explicit local source contexts for unpublished changes.
 
-Use `compose.yaml` to run Fuseki in Linux containers on Docker Desktop or Linux
-Docker Engine. Build the `mtw-mesh` image with matching Jena and Fuseki versions.
-Keep the relational management database separate from Fuseki.
-Keep development SQLite in the host `instance/db` directory.
-Bind the published development endpoint to the host loopback address.
-Enable the Fuseki administration UI with a separate runtime directory.
-Allow anonymous UI access only in this local development mode.
+Share one optional `.env` and safe `.env.example` between Compose installations.
+Keep only build, storage, ports, and numeric runtime identity settings there.
+Require instance preparation and mount the host `instance/conf/mtw.ini`.
+Read preparation year, source namespace, and optional `[rdf] MESH_FILE` from this INI.
+Validate configuration and preparation metadata before loading RDF.
+Supply overrides through the shared CLI configuration resolver.
 
-### Complete installation
+Keep development SQLite on the host. Complete installations use a named SQLite volume
+overlaid at `instance/db` and no separate SQL server service.
+Bind-mount instance files, read-only RDF inputs, and portable backups.
+Share exports and temporary locks between app and worker.
+Publish development Fuseki on loopback with an isolated anonymous administration UI.
+Keep the complete-installation Fuseki administration UI disabled.
+Keep CSRF enabled and mount private configuration.
+Use loopback HTTP with app `--relax` only for local evaluation.
 
-Use `compose.install.yaml` for the complete local Docker installation.
-Build one versioned image for application, worker, Fuseki, and management services.
-Define the shared image build only on the `app` service. Other services reuse its
-image tag. The complete installation smoke test removes its unique image tag after
-removing its containers. Retain the shared build cache.
-Use a remote Git tag or full commit. Default an absent or empty `MTW_VERSION` to
-`1.8.0`. Allow an explicit local source context for unpublished changes.
-Use separate MTW app, worker, and Fuseki services.
-Use SQLite in a named volume.
-Do not add a separate SQL server service. Use configurable numeric runtime user
-and group IDs. Use host bind mounts for instance files, read-only RDF inputs,
-and portable backups. Overlay the live SQLite volume at `instance/db`.
-Keep exports and temporary locks shared between the MTW app and worker containers.
+Run initialization dependencies and readiness checks before app startup.
+Preserve configuration, credentials, keys, and the concept counter across restarts.
+Create an empty counter only for a new database when no counter exists.
+Write the initial administrator password to a private file without printing it.
+Refuse replacement initialization when an existing instance loses its SQLite file.
+Use a fresh RDF volume for annual preparation and retain the previous volume.
+Invalidate derived caches when the RDF generation changes.
 
-Use one optional `.env` and root `.env.example` for both Compose installations.
-Keep only Docker build, storage, ports, and runtime identity settings in `.env`.
-Require explicit instance preparation before a new complete installation.
-Always use the host `instance/conf/mtw.ini` in the complete installation.
-Read RDF preparation year and source namespace from this INI.
-Use its optional `[rdf] MESH_FILE` value for the local RDF input file.
-Accept `[docker]` aliases for existing installations. Reject conflicting values.
-Validate configuration before loading RDF. Reject mismatched prepared RDF metadata.
-Supply Docker overrides through the shared CLI configuration resolver.
-Keep CSRF protection enabled. Mount the private configuration file.
-Keep the default Fuseki server without the administration UI.
+### Backup storage
 
-### Storage and startup
+| Instance directory | Purpose |
+| --- | --- |
+| `_data/imports/db`, `_data/imports/rdf` | Read-only inputs, mounted under `/input` |
+| `_data/backups/db` | Standalone SQLite `.bak` files |
+| `_data/backups/rdf` | Full RDF dumps |
+| `_data/backups/sets` | Matching portable backup sets |
 
-Use host `instance/_data/imports/db` and `instance/_data/imports/rdf` for inputs.
-Mount their parent at `/input` read-only in container tools.
-Write standalone SQLite `.bak` files to `instance/_data/backups/db`.
-Write full RDF dumps to `instance/_data/backups/rdf`.
-Write matching portable backup sets to `instance/_data/backups/sets`.
-Use these defaults in both Compose installations. Create the directories during preparation.
-Mount the backup parent at `/backups`. Refuse existing backup destinations.
-
-Run initialization as Compose dependencies before application startup.
-Apply the shared instance and database initialization rules below.
-Retain configuration, administrator credentials,
-session keys, worker keys, and the custom concept counter on restart.
-Create an empty custom concept counter only for a new database when no counter exists.
-Generate a private initial administrator password file. Do not print its value.
-Wait for dependency readiness before starting application services.
-Use loopback HTTP with MTW app `--relax` only for local evaluation.
-Refuse replacement database initialization when an existing instance loses its SQLite file.
-
-### Backup and RDF preparation
-
-Take a portable backup with writers and Fuseki stopped. Include an integrity-checked
-SQLite copy, a full RDF dump, extracted default-graph translation triples, configuration,
-resources, administrator keys, the counter, version metadata, and checksums.
+Create these directories during preparation. Mount the backup parent at `/backups`.
+Refuse existing backup destinations. Take portable backups with writers and Fuseki stopped.
+Include an integrity-checked SQLite copy, full RDF dump, default-graph translations,
+configuration, resources, administrator keys, counter, version metadata, and checksums.
 Exclude sessions, caches, stale locks, and generated exports.
-Publish completed backups into the host backup directory without overwriting existing sets.
-Restore into unused storage. Verify checksums before restoring data.
-Apply the SQLite restore validation rules below.
+Verify checksums and SQLite schema before restoring into unused storage.
 Use native backend procedures for MSSQL and PostgreSQL restores.
 Keep matching snapshots for rollback.
-Invalidate derived application caches when the RDF generation changes.
-Apply annual configuration changes only through an explicit operation.
-
-Use the shared RDF preparation and storage rules below.
-For Docker preparation, select a fresh named volume and retain the previous volume
-for rollback.
 
 ## Processing boundary
 
@@ -145,8 +121,6 @@ the optional worker basic-authentication credentials.
 ### SQLite
 
 For SQLite, use `SQLITE_DB` (default `mtw`) in `instance/db/`.
-Accept `DATABASE_NAME` as a compatibility fallback.
-Reject conflicting explicit SQLite names.
 
 ### MSSQL
 
@@ -199,39 +173,12 @@ Build report aggregates from the models instead of depending on database views.
 Group resolved reports by `resolvedby`, event, state, month, and target year.
 Preserve missing-user groups and historical audit records.
 
-### Historical UTC migration
+### Schema revisions
 
-Use Alembic for the explicit historical local-time to UTC migration.
-Never migrate during startup or instance or RDF preparation.
-Read the historical source timezone from `[appconf] TIMEZONE` in each main INI.
-Use an IANA name such as `Europe/Prague`. If absent or empty, use the local machine
-timezone. On Windows, use `dateutil.tz.tzwinlocal()` and the local registry rules.
-Use an explicit IANA timezone when historical rules differ from the local rules.
-This setting does not change UTC storage or display.
-Reject invalid names, NULL or malformed historical timestamps,
-ambiguous local times, and nonexistent local times before changing the database.
-Use Alembic through the shared management CLI. Validation is the default;
-require `--upgrade` to apply revisions. Discover the supported Alembic head.
-Future revisions must include their own validation and backend constraints.
-Stop writers and verify a database backup before applying the migration.
-For SQLite, the migration creates a unique `.pre-utc-*.bak` file beside the
-database after preflight and before any changes. In Docker, use
-`MTW_SQLITE_BACKUP_DIR=/backups/db` to write it directly to the host backup directory.
-Use the SQLite backup API while holding the write lock.
-Check the backup with `PRAGMA integrity_check`.
-If backup creation or validation fails, stop without applying the migration.
-Keep the backup if migration fails. Do not create backups during validation-only
-runs or when the database already has the UTC revision.
-Do not create automatic backups for other database backends.
-Support optional SQLite compaction with `--upgrade --vacuum`. Run `VACUUM` after
-the migration commits, outside a transaction. Allow this operation on databases
-already at the UTC revision. Reject `--vacuum` without `--upgrade` and for other
-backends. If compaction fails, report that the migration remains committed.
-Preserve all other row values, including password hashes and audit snapshots.
-Record the current Alembic revision in `alembic_version`. Reject unmigrated databases at normal
-startup. Never stamp an existing local-time database as UTC without conversion.
-Do not automatically downgrade UTC timestamps. Restore the backup for rollback.
-Test the migration on a restored copy before production use.
+Use Alembic for explicit schema changes through the management CLI.
+Never migrate during startup, instance preparation, or RDF preparation.
+Validate the supported Alembic head at normal startup.
+Each revision must define its validation and backend constraints.
 
 ### Initialization
 
@@ -241,9 +188,6 @@ New database initialization creates the UTC schema and records its revision.
 Use model metadata and bounded indexes for new databases on all backends.
 Create UTC update triggers for new SQLite databases.
 Create server tables, indexes, and the UTC revision in one transaction.
-PostgreSQL support starts with new UTC databases. The historical local-time
-migration supports only SQLite and MSSQL. Data transfer to PostgreSQL requires
-a separate reviewed procedure that preserves identifiers and resets ID sequences.
 Do not migrate an existing database during initialization.
 Changing the backend selects a different database. It does not transfer data.
 
@@ -255,8 +199,6 @@ Reject missing, empty, older, unknown, or multiple revisions before creating the
 destination database. For RDF restore with management data, validate the revision
 before loading RDF or creating the preparation marker.
 Do not infer compatibility from filenames or bundle metadata.
-Keep legacy SQLite backup operations available. Migrate a separate legacy transfer
-copy before CLI restore.
 
 ## Private configuration and worker authentication
 
@@ -289,80 +231,46 @@ Preserve template names such as `sparql/stats/descriptor.sparql`.
 For frozen executables, load templates from `templates/` beside the executable.
 The Windows build copies both source template directories to this directory.
 
-The descriptor view modal includes the structured `adview` as YAML text.
-Use `sparql/descriptor_view_ag.sparql` to retrieve its concept and term rows.
-Group rows in `application/modules/descriptor_view.py`.
-Keep full concept URIs as IDs. Use `preferredConceptId` for the descriptor link.
-Collect `preferredTerm` labels by language within each concept.
-Collect `nonPreferredTerms` as separate English and configured target-language lists.
-Do not infer translation pairs between nonpreferred terms.
-Use YAML `null` for missing labels and notes. Use `[]` for empty term lists.
-Keep concepts without terms. Return formatted text from `parse_adview`.
-Use folded blocks for notes when folding preserves the text.
-Read English notes from `meshv:scopeNote`, with English `mesht:scopeNote` as a fallback.
-Read target-language notes and labels with the configured `TARGET_LANG` tag.
-Show preferred concepts and terms first. Sort each remaining group by URI.
-If a scalar has multiple values, use the first value in query order.
-Fetch this view without a separate cache entry so edits do not leave stale data.
+Build the descriptor modal's YAML `adview` from `sparql/descriptor_view_ag.sparql`
+in `application/modules/descriptor_view.py`. Return formatted text from `parse_adview`.
+Keep full concept URIs, `preferredConceptId`, labels by language, and separate English
+and target `nonPreferredTerms` lists. Do not infer translation pairs.
+Preserve concepts without terms, YAML `null` values, and empty lists.
+Read English `meshv:scopeNote` with English `mesht:scopeNote` fallback.
+Use `TARGET_LANG` for target labels and notes. Order preferred resources first,
+then by URI. Select the first query value for scalars. Fold notes only when text
+is preserved. Do not cache this view separately.
 
 Keep configuration and runtime data in the project-root `instance/` directory.
 For frozen executables, use `instance/` beside the executable.
 Both processes use the instance `_data/out/` directory for exports.
-Do not read an `EXP_DIR` configuration override. Use the same temporary directory
-in both processes.
+Use the same temporary directory in both processes.
 Preserve output filenames, compression formats, refresh intervals, and file locks.
 
 ## New translation listings
 
-Read optional `[appconf] NEW_AFTER` from the main INI as a strict `YYYY-MM-DD`
-date. Reject invalid dates during configuration loading. Load a configured date
-as timezone-aware midnight UTC. An absent or empty value disables the date limit.
-Apply `Audit.created >= NEW_AFTER` to all new-listing queries before grouping or
-deduplication. Retain the `TARGET_YEAR` filter. Later edits and approvals must
-not include additions from before this date. Keep the statistics unchanged.
-
-The MTW app lists newly translated preferred concepts at `/new/list:Preferred`.
-Require login. Read distinct descriptor IDs from concept audit records for
-`TARGET_YEAR`, event `update_concept`, and the `NEW => ` detail prefix.
+Require login. Select audit additions for `TARGET_YEAR` in the MTW app.
+The worker must not read audit data.
+Parse optional `[appconf] NEW_AFTER` as strict `YYYY-MM-DD` at midnight UTC.
+Reject invalid dates at configuration load. An absent or empty value disables the limit.
+Apply `Audit.created >= NEW_AFTER` before grouping or deduplication.
 Include `updated`, `pending`, and `approved` states. Exclude rejected records.
-Sort by the latest qualifying `Audit.created` timestamp for each descriptor,
-newest first. Use the descriptor ID to order equal timestamps. Keep this order
-after the RDF lookup. Edits and approval timestamps do not affect this order.
-Resolve the IDs against current RDF preferred concepts and preferred terms.
-Use the configured target language. Do not retain entries without a current
-preferred translation or apply the ToDo result limit to this listing.
-Keep the relational lookup in the MTW app. The worker must not read audit data.
+Order by the latest qualifying addition, newest first, then descriptor ID.
+Preserve this order after RDF lookup. Later edits and approvals do not change selection dates.
 
-List new preferred terms of nonpreferred source concepts at
-`/new/list:nonPreferred`. Use the title `Non-Preferred concepts: preferred terms`.
-Apply the same year, event, state, and newest-first rules. Use audit snapshots
-because nonpreferred edits do not use the `NEW => ` detail prefix.
-Require a target-language preferred term in the new snapshot and none in the
-old snapshot. Skip missing or malformed snapshots and custom target concepts.
-Deduplicate descriptor and concept pairs by their latest qualifying addition.
-Use the exact pairs for the RDF lookup. Require a current source nonpreferred
-concept with a target-language preferred term and no not-translatable flag.
-Show each matching concept and its current translation under its descriptor.
+| Route | Selection contract |
+| --- | --- |
+| `/new/list:Preferred` | `update_concept` with `NEW => ` detail; distinct descriptors with a current preferred translation; no ToDo result limit |
+| `/new/list:nonPreferred` | `update_concept` snapshots contain a target preferred term only in the new snapshot; exact source nonpreferred descriptor/concept pairs; no not-translatable flag |
+| `/new/list:ScopeNote` | `insert_scopeNoteTrx`; exact source preferred descriptor/concept pairs with a current target scope note |
+| `/new/list:nonPrefScopeNote` | Same note events; exact source nonpreferred descriptor/concept pairs with a current target scope note |
 
-List new translated scope notes of preferred source concepts at
-`/new/list:ScopeNote`. Use the title `Preferred concepts: scope notes`.
-Read `insert_scopeNoteTrx` audit events. Apply the same year, date, state,
-deduplication, and newest-first rules to descriptor and concept pairs.
-Exclude later note edits, English-note events, and custom target concept IDs.
-Require the exact concept to be preferred in the current RDF and to have a
-current scope note with the configured target-language tag. A translated
-preferred term is optional. Reuse the descriptor result links and current labels.
-
-List new translated scope notes of nonpreferred source concepts at
-`/new/list:nonPrefScopeNote`. Use the title `Non-Preferred concepts: scope notes`.
-Reuse the scope-note audit selection and ordering rules. Require the exact
-descriptor and concept pair to have a current `meshv:concept` relation and no
-`meshv:preferredConcept` relation. Require a current target-language scope note.
-A translated preferred term is optional.
-
-The statistics show a net change from the initial totals. The listing shows
-recorded additions that still have translations. Imports, removals, repeated
-additions, and the statistics refresh interval can produce different counts.
+Deduplicate descriptor/concept pairs by their latest qualifying addition.
+Skip missing or malformed snapshots and custom target concepts in snapshot and
+scope-note selections. Resolve current RDF values with `TARGET_LANG`.
+Scope-note listings do not require a translated preferred term.
+Statistics measure net change from initial totals. Listings measure recorded additions
+that still have translations. Their counts can differ.
 
 ## Concept proposal rejection
 
@@ -379,17 +287,11 @@ Restore their saved identifiers, relationships, and metadata.
 
 ## Concept source notes
 
-Store Concept source notes in `mesht:sourceNote` with the configured `TARGET_LANG`
-language tag. Edit the value below the translated scope note in the scope note
-modal. Use a two-row field with a 2000-character limit.
-
-Save source notes independently from scope notes. An empty changed value deletes
-only the source note with that language tag. Preserve other language values.
-An unchanged field does not cause an update.
-
-Use the existing note permissions, descriptor locks, and audit workflow.
-Record insert, update, and delete events. Restore the previous value when a
-source note proposal is rejected.
+Store concept source notes in `mesht:sourceNote` with `TARGET_LANG`.
+Save them independently from scope notes. Limit input to 2000 characters.
+An empty changed field deletes only that language value. An unchanged field writes nothing.
+Use note permissions, descriptor locks, and audit insert, update, and delete events.
+Restore the previous value when a source note proposal is rejected.
 
 ## Security and operations
 
@@ -400,6 +302,9 @@ Rate limit counters reset when the process restarts.
 Before adding MTW app server processes, configure a shared rate limit backend.
 Allow access to the MTW app server only through the trusted reverse proxy in production.
 The proxy must replace forwarded client address and scheme headers.
+When `SERVER_NAME` is set, the app uses `ProxyFix` to trust one forwarded
+client address and scheme. The app launcher preserves these headers through
+Waitress. Request logs use the resulting `request.remote_addr`.
 
 Production startup rejects disabled CSRF protection and insecure session or CSRF cookies.
 Development settings require debug mode or the explicit `--relax` option.
@@ -410,17 +315,13 @@ Invalidate the session if the account is removed, disabled, or locked.
 Invalidate the session if the username, password hash, or role changes.
 Revalidate the configured administrator credentials in the same way.
 
-Allow descriptor lock changes for contributors, editors, managers, and administrators.
-Allow managers and administrators to override another user's descriptor lock.
-Descriptor locks are advisory flags that show who is working on a translation.
-The server does not reject concept or note edits, proposals, or proposal resolution
-because another user owns the descriptor flag. The edit modals retain ownership
-conditions on proposal and save controls. They also hide and disable an editor's
-concept deletion control when another user owns the flag.
-Keep the flag visible and retain the ownership rules for changing the flag itself.
-While the database maintenance lock exists, reject descriptor lock changes,
-concept and note edits, custom concept identifier allocation, and audit approval
-or rejection. Enforce this lock on the server before changing RDF or audit status.
+Descriptor locks are advisory for server-side edits and proposal resolution.
+Contributors, editors, managers, and administrators can change locks.
+Managers and administrators can override another user's lock.
+Keep the flag visible and ownership conditions on modal proposal, save, and editor
+deletion controls. The database maintenance lock must reject descriptor lock changes,
+concept and note edits, custom identifier allocation, and audit approval or rejection
+on the server before changing RDF or audit status.
 
 Serialize custom concept identifier allocation with exclusive creation of
 `_cpid.lock` in the configured temporary directory. Keep the lock through the
@@ -438,9 +339,6 @@ Do not log request headers or request environments.
 Validate SPARQL structural inputs before sending a query or update.
 Allow source MeSH identifiers in `SOURCE_NS`.
 Allow custom UUIDs in the configured `TARGET_NS` for each target language.
-Retain support for legacy Czech identifiers in `TARGET_NS` for compatibility.
-Legacy Czech identifiers use `cze` followed by seven ASCII digits, such as
-`cze0074248`. Preserve existing identifier values during updates.
 Allow only the supported predicate names, relationships, operations, languages,
 and object types. Reject invalid structural inputs with HTTP 400.
 Use the shared SPARQL Jinja filters to serialize complete RDF literals and resources.
@@ -453,7 +351,6 @@ Preserve Lucene search syntax inside the serialized SPARQL search literal.
 
 Register `mtw` through `[project.scripts]` with setuptools packaging.
 Use `app` for the Flask GUI and `worker` for its separate processing service.
-Keep existing source entry scripts as compatibility entrypoints.
 
 Use the same management services on native Windows, Linux, and in Docker.
 Keep Docker build, lifecycle, remote contexts, and transport outside `mtw`.
@@ -466,42 +363,32 @@ Use explicit instance paths outside the source checkout.
 ### RDF storage and lifecycle
 
 Resolve the server JAR as `FUSEKI_HOME/fuseki-server.jar`.
-Use the selected instance's `conf/mesh.ttl` as the default assembler in every
-deployment. Package this file and copy it during instance preparation without
-replacing an existing file. Preserve explicit assembler overrides.
-Keep the assembler filename and dataset storage paths unchanged during annual updates.
-Treat the effective `[sparqlconf] SPARQL_DATASET` as authoritative. Require the
-assembler's `tdb2:location` to equal `databases/<SPARQL_DATASET>` and its
-`text:directory` to equal `indexes/<SPARQL_DATASET>`. Require a matching
-`fuseki:name`. Reject mismatches without editing the assembler or accessing storage.
-Accept a dataset name that starts with an ASCII letter or digit and contains
-only ASCII letters, digits, underscores, hyphens, and periods.
-Generated runtime assemblers are derived files. They do not replace the maintained
-`instance/conf/mesh.ttl`.
-Pass `FUSEKI_BASE` through the server child's environment without mutating the
-parent environment. Keep the distribution and runtime directories separate.
-Resolve `FUSEKI_BASE` before assembler storage paths. Default an unset base to the
-command's original working directory. Run every Jena child with its runtime base
-as both `FUSEKI_BASE` and its working directory. Create that directory when needed.
-Resolve CLI input and output paths before starting children. Resolve explicit
-RDF input filenames from the selected instance's `_data/imports/rdf`
-directory. Apply this rule to `--mesh`, `--translations`, and RDF `--backup`
-when the argument has no directory component. Do not search the current directory.
-Keep paths with directory components relative to the caller. Keep configured
-`MESH_FILE` relative to the selected INI directory.
-Keep relative paths in the maintained assembler platform agnostic, such as `databases/mesh` and
-`indexes/mesh`. Native service definitions must use the same storage base.
-For anonymous development UI mode, use a separate `mtw-dev` directory under the
-resolved base. Preserve service security files.
-Generate a separate UI assembler with absolute resolved storage paths so that the
-isolated UI runtime directory does not change the selected triplestore or text index.
+Use the instance `conf/mesh.ttl` as the default assembler. Package it and copy it
+only when missing. Preserve explicit overrides and stable paths during annual updates.
+Require `fuseki:name`, `tdb2:location`, and `text:directory` to match the effective
+`SPARQL_DATASET`, `databases/<SPARQL_DATASET>`, and `indexes/<SPARQL_DATASET>`.
+Reject mismatches before storage access without editing the assembler.
+Dataset names start with an ASCII letter or digit and contain only ASCII letters,
+digits, underscores, hyphens, and periods.
+Generated assemblers must not replace the maintained assembler.
+
+Resolve `FUSEKI_BASE` before storage paths. Default it to the original working directory.
+Create it when needed. Use it as each Jena child's working directory and environment
+value without changing the parent environment. Keep runtime and distribution separate.
+Resolve input and output paths before starting children.
+Bare `--mesh`, `--translations`, and RDF `--backup` filenames resolve under the
+instance `_data/imports/rdf/`. Other relative input paths resolve from the caller.
+Configured `MESH_FILE` is relative to the selected INI directory.
+Keep assembler paths platform independent and native services on the same storage base.
+Development UI mode uses an isolated `mtw-dev` runtime and an assembler with absolute
+storage paths. Preserve service security files.
 
 Use operating-system file locks for local storage on Windows and POSIX systems.
 Hold RDF locks through loading, indexing, dumps, and the complete server lifetime.
 Acquire RDF locks before instance locks when both are needed.
 Stop all writers before offline maintenance. CLI app and worker processes hold
 instance lifetime locks. Maintenance also exposes the existing `_lockdb.lock` flag.
-Do not treat that flag as a replacement for stopping legacy or external writers.
+Do not treat that flag as a replacement for stopping external writers.
 Before offline RDF commands and full backup, check the existing Fuseki health
 endpoint before taking storage locks or preparing inputs. Refuse a responding
 endpoint and inconclusive checks. Continue only on connection refusal. Preserve
@@ -542,91 +429,57 @@ Restore must not normalize namespaces. Turtle and N-Triples represent a single
 default graph; retain N-Quads support for datasets with named graphs.
 Keep existing backup output formats unchanged.
 
-For N-Triples `rdf update --backup` input, use `mtw.splitter` to extract
-`http://www.medvik.cz/schema/mesh/vocab/#` predicates from N-Triples.
-Reject N-Quads in the legacy splitter before creating output.
-The management CLI also accepts full Fuseki `.nq` and `.nq.gz` backups through
-`rdf update --backup`. Use the existing RDFLib dependency with a streaming store
-to extract only default-graph translation predicates. Do not retain the complete
-dataset in memory or import old English triples or named graphs into the update.
+For `rdf update --backup`, extract default-graph translation predicates in
+`http://www.medvik.cz/schema/mesh/vocab/#`.
+Use `mtw.splitter` for N-Triples, streaming RDFLib storage for N-Quads, and streamed
+Jena conversion to temporary gzip N-Triples for Turtle.
+The standalone splitter accepts only N-Triples. Reject other formats before output.
 Reject malformed inputs and backups without default-graph translations.
-For Turtle `rdf update --backup` input, stream Jena RIOT output to temporary
-gzip-compressed N-Triples and use the existing translation splitter.
-Remove temporary conversion files on success or failure. Do not retain the
-complete graph in memory. Do not extend the standalone splitter's input formats.
-Keep `src/tools/mesh-nt2trx.py` as a compatibility entrypoint to this splitter.
-Reject inputs without translation triples. Accept reviewed translation exports
-and standalone splitter output through `--translations`.
-The triplestore's `missing-source.tsv` report lists translation references without
-English statements in the default graph. Do not delete these references or change
-the management database during annual RDF updates. Review namespace changes separately.
-The explicit `update-year` operation updates the host INI and retains year history.
+Do not retain complete graphs in memory or import previous English triples or named graphs.
+Remove temporary conversions on success or failure.
+Accept reviewed exports and splitter output through `--translations`.
+Report missing English references in `missing-source.tsv`; preserve those translations.
+Do not change management data during RDF updates. Review namespace changes separately.
+Only explicit `update-year` changes the host INI and retains year history.
 
 ### CLI configuration and lifecycle
 
-Resolve CLI settings in this order: explicit arguments, environment, selected INI,
-then defaults. Keep credentials in the existing private INI.
-Do not read `.env` in native commands.
-Use `INSTANCE/conf/mtw.ini` as the default active configuration for management,
-app, and worker commands, including packaged compatibility launchers.
-Compatibility launchers retain instance-relative explicit `--config` paths.
-When `--config` is omitted, use the shared resolver and its environment precedence.
-Treat `mtw-dist.ini` as an installation template only. Do not select it implicitly
-at startup. Reject a missing selected INI before starting the app or worker.
-Report its path and an `mtw instance prepare` instruction.
-Instance preparation copies missing defaults, preserves existing files, and assigns
-runtime ownership. It does not initialize databases or create credentials.
+Resolve settings from explicit arguments, environment, selected INI, then defaults.
+Keep credentials in the private INI. Native commands do not read `.env`.
+Use `INSTANCE/conf/mtw.ini` by default for management, app, and worker commands.
+Treat `mtw-dist.ini` as an installation template only.
+Reject a missing selected INI before startup. Report its path and an
+`mtw instance prepare` instruction.
+Preparation copies missing defaults and assigns ownership. It preserves files
+and does not initialize databases or create credentials.
+Use a private temporary INI for overrides and remove it after completion.
+Modify the selected INI only during explicit restore or `update-year`.
+Support the same explicit INI overrides for Compose and native execution.
 
-Create a private temporary INI when command overrides require it. Remove it after
-completion. Preserve the selected INI except during explicit restore or `update-year`.
-Compose supplies `MTW_WORKER_HOST_URL`, `MTW_SPARQL_HOST`, `MTW_SPARQL_DATASET`,
-`MTW_DATABASE_TYPE`, `MTW_SQLITE_DB`, `MTW_API_STATUS`, `MTW_CSRF_COOKIE_SECURE`,
-and `MTW_SESSIONS` as explicit INI overrides.
-Also support these settings for native execution.
-
-Use the maintained RDF assembler for normal operations. Invoke Java
-directly without Windows batch scripts or a shell. Resolve JVM options from
-`--java-options`, then `[management] JAVA_OPTIONS`, then an empty value.
-The command-line value replaces the INI value, including an explicit empty value.
-Split options with `shlex.split` and insert them after the Java executable for
-Jena tools and direct Jena JAR calls. Do not expand shell expressions.
-The supplied INI template documents `--add-modules=jdk.incubator.vector` as an
-optional setting.
-Resolve the Java executable in this order: `--java`, `MTW_JAVA`,
-`[management] JAVA`, `JAVA_HOME`, then
-`java` on `PATH`. Resolve `JAVA_HOME` to `bin/java.exe` on Windows or `bin/java`
-on Linux. If the selected executable fails, do not try a lower-priority setting.
-During normal termination,
-forward termination to Java and wait for shutdown before releasing the triplestore lock.
+Invoke Java directly without a shell. Resolve it from `--java`, `MTW_JAVA`,
+`[management] JAVA`, `JAVA_HOME`, then `PATH`. Do not fall back on execution failure.
+Resolve JVM options from `--java-options`, `[management] JAVA_OPTIONS`, then empty.
+An explicit CLI value replaces the INI value, including an empty value.
+Use `shlex.split` without shell expansion. Apply options to all Jena Java calls.
+Forward termination and wait for Java before releasing storage locks.
 Remove partial output after interrupted streamed dumps.
 
-### Existing RDF storage
+### RDF storage validation
 
 Require separate, non-nested triplestore and text index paths.
 Keep the operation lock, preparation markers, and `missing-source.tsv` in the
 selected triplestore directory. Use the same resolved storage for loading,
 indexing, serving, and backups. Select one assembler file; do not expand wildcard paths.
-Reject obsolete `ASSEMBLER_PATHS` and `DATA_DIR` settings.
-Reject incomplete legacy preparation at the runtime base. If legacy preparation
-metadata and storage exist there, refuse to initialize a different triplestore
-beside them. Retain the old storage for recovery. Restore a full backup into the
-required dataset layout before using storage from a different legacy layout.
 
-Resolve assembler storage for RDF commands and full backups. Instance initialization
-may read an existing assembler to check RDF generation metadata for cache invalidation.
-Other instance, application, worker, database, and health commands must not require
-a local assembler. In every deployment, serve and backup accept existing
-`Data-NNNN` TDB2 generations
-without `ready.json`. This layout check does not replace Jena's triplestore validation
-or lock. Reject a `preparing` marker even when a generation is present.
-Serving requires an existing Lucene segments file. Do not initialize a missing
-triplestore or text index during serve or backup. Do not create preparation metadata
-in an existing unmarked triplestore. Full backup records unknown RDF year and source
-namespace when no preparation metadata exists. `ensure` must refuse to assert a
-year or source-namespace match for an unmarked triplestore. Keep standalone service
-control in PowerShell or the operating system service manager.
-
-Use the `mtw` CLI directly for Docker management and service commands.
+Only RDF commands and full backups require an assembler. Instance initialization may
+read one to check RDF generation metadata for cache invalidation.
+Serve and backup accept existing `Data-NNNN` generations without `ready.json`.
+Jena validation and locks still apply. Reject a `preparing` marker.
+Serving requires Lucene segments. Never initialize missing storage during serve or backup
+or add preparation metadata to unmarked storage.
+For unmarked storage, backup records unknown RDF year and namespace; `ensure` cannot
+assert a match. Keep native service control in PowerShell or the operating system
+service manager. Use `mtw` directly for Docker service commands.
 
 ## Packaging
 
@@ -645,12 +498,12 @@ files listed by the build and the `resources/pyuca` and `resources/mtw` data. Ex
 databases, and runtime counters.
 CLI application contexts set `MTW_INSTANCE_DIR` in the Flask configuration so
 shared path resolution honors the selected instance in frozen executables.
-Retain executable-relative paths for legacy contexts without this setting.
 Copy resources, templates, and static files. Copy these configuration resources
 to `dist/instance/conf/`:
 
 - `instance/conf/norm_chars_table.tsv.txt`
 - `instance/conf/mtw-dist.ini`
+- `instance/conf/mesh.ttl`
 - All `instance/conf/mesh_tree_top_*.json` files
 
 Require at least one `mesh_tree_top_*.json` source file. Stop the build if a required
@@ -673,3 +526,5 @@ Use synthetic data and disposable storage for Docker smoke tests.
 Cover preparation, search, persistence, locking, and SQLite preservation.
 For complete installations, also cover credentials, restart, backup, restore,
 and annual updates.
+Complete-installation smoke tests remove their unique image tag after container
+cleanup and retain the shared build cache.

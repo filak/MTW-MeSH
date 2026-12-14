@@ -32,6 +32,8 @@ The app trusts one forwarded client address and scheme when `SERVER_NAME` is set
 Restrict app access to the trusted proxy. Replace incoming forwarding headers at
 that proxy. Keep the public host and app hostname consistent.
 The prefix is selected by the app command; `X-Forwarded-Prefix` does not select it.
+App log entries made during a request include the forwarded client IP address.
+Entries outside a request use `N/A` for the client address.
 
 ## Apache example
 

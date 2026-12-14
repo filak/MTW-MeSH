@@ -114,7 +114,7 @@ def parser() -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]:
         if name.startswith("app"):
             p.add_argument("--prefix")
         if name in {"app", "worker"}:
-            p.add_argument("--threads", type=int, default=4)
+            p.add_argument("--threads", type=int, default=2)
             p.add_argument("--debug", action="store_true")
             p.add_argument(
                 "--relax",
@@ -170,6 +170,9 @@ def launch(
     server_options = dict(host=host, port=port, threads=args.threads)
     if args.command == "app":
         server_options["url_prefix"] = prefix.rstrip("/")
+        if app.config.get("SERVER_NAME"):
+            # ProxyFix owns forwarded headers behind the restricted app endpoint.
+            server_options["clear_untrusted_proxy_headers"] = False
         if not (args.debug or args.relax):
             server_options.update(
                 url_scheme="https", ident=None, server_name=app.config["SERVER_NAME"]

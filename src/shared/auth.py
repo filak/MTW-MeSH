@@ -12,7 +12,10 @@ def public_api_only():
         @wraps(f)
         def check_public(*args, **kwargs):
 
-            if app.config.get("API_STATUS") == "private":
+            status = app.config.get("API_STATUS")
+            if status not in ("public", "private"):
+                abort(403)
+            if status == "private":
                 if not app.config.get("APP_RELAXED"):
 
                     if not validateBasicAuth():

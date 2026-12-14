@@ -19,6 +19,7 @@ from flask import current_app as app
 
 from application.main import cache, limiter
 from application.modules import database as mdb
+from application.modules import rollback
 from application.modules import sparql as sparql
 from application.modules import utils as mtu
 from application.modules.descriptor_view import parse_adview
@@ -378,9 +379,7 @@ def update_clipboard(dui):
                 cache=cache,
             )
             if resp_ok:
-                mdb.addAudit(
-                    session["uname"],
-                    userid=session["userid"],
+                _record_rdf_change(
                     otype="descriptor",
                     opid=dui,
                     dui=dui,
@@ -395,13 +394,14 @@ def update_clipboard(dui):
             )
             if resp_ok:
                 audit = mdb.getAuditLocked(dui)
-                if audit:
-                    if audit.get("apid"):
-                        mdb.updateAuditResolved(
-                            audit["apid"],
-                            tstate="unlocked",
-                            resolvedby=session["uname"],
-                        )
+                if audit and audit.get("apid"):
+                    error = mdb.updateAuditResolved(
+                        audit["apid"],
+                        tstate="unlocked",
+                        resolvedby=session["uname"],
+                    )
+                    if error:
+                        _report_audit_failure(dui, "unlock")
 
     else:
         flash("Bad request !", "danger")
@@ -422,9 +422,37 @@ def _require_descriptor_edit(dui: str) -> None:
         abort(404)
 
 
-def _flash_change(message: str, category: str, propose: str | None) -> None:
+def _report_audit_failure(dui: str, event: str) -> None:
+    app.logger.error("RDF changed but audit write failed for %s (%s)", dui, event)
+    flash(
+        f"RDF changed for {dui} ({event}), but the audit record was not saved. "
+        "Contact an administrator.",
+        "danger",
+    )
+
+
+def _record_rdf_change(*, dui: str, event: str, **fields) -> bool:
+    """Report a failed audit insert after a successful RDF write."""
+    result = mdb.addAudit(
+        session["uname"], userid=session["userid"], dui=dui, event=event, **fields
+    )
+    if result["status"] != "success":
+        _report_audit_failure(dui, event)
+        return False
+    return True
+
+
+def _is_proposal(*, default: bool) -> bool:
+    """Only editors, managers and administrators can save these edits directly."""
+    if session["ugroup"] not in ("admin", "manager", "editor"):
+        return True
+    value = request.form.get("propose")
+    return value == "true" if value else default
+
+
+def _flash_change(message: str, category: str, propose: bool) -> None:
     """Show successful proposals with a consistent prefix and alert category."""
-    if propose == "true":
+    if propose:
         flash("Proposed: " + message, "info")
     else:
         flash(message, category)
@@ -464,16 +492,13 @@ def update_concept(dui, pref):
         if concept == "NEW":
             concept = app.config["TARGET_NS"] + cui
 
-        # cpid = request.form['cpid'].strip()
+    else:
+        return redirect(url_for("search", dui=dui))
+
+    with mtu.concept_edit_lock(concept):
 
         form_changed = request.form["form_changed"].strip()
-        propose = request.form.get("propose")
-
-        if not propose:
-            if action == "purge":
-                propose = "false"
-            else:
-                propose = "true"
+        propose = _is_proposal(default=action != "purge")
 
         params = {}
         params["cui"] = cui
@@ -559,7 +584,7 @@ def update_concept(dui, pref):
                 except:  # noqa: E722
                     detail = event
 
-                if propose == "true":
+                if propose:
                     tstate = "pending"
                 elif action == "delete":
                     tstate = "deleted"
@@ -568,9 +593,7 @@ def update_concept(dui, pref):
                 else:
                     tstate = "updated"
 
-                mdb.addAudit(
-                    session["uname"],
-                    userid=session["userid"],
+                if not _record_rdf_change(
                     label=label,
                     detail=detail,
                     opid=cui,
@@ -578,7 +601,8 @@ def update_concept(dui, pref):
                     event=event,
                     tstate=tstate,
                     params=json.dumps(params),
-                )
+                ):
+                    return redirect(url_for("search", dui=dui))
 
             if result_ok and event == "insert_concept":
                 msg = "Concept CREATED : " + label
@@ -625,7 +649,10 @@ def add_cpid(dui, cui):
         flash(msg, "danger")
         return redirect(url_for("search"))
 
-    with mtu.concept_identifier_lock():
+    with (
+        mtu.concept_identifier_lock(),
+        mtu.concept_edit_lock(app.config["TARGET_NS"] + cui),
+    ):
         return _allocate_cpid(dui, cui)
 
 
@@ -648,35 +675,36 @@ def _allocate_cpid(dui: str, cui: str):
         pid_counter["issued_for"] = issued_for
         curi = app.config["TARGET_NS"] + cui
 
-        check = True
-        updated = False
         cpid_result = shared_sparql.getSparqlData("get_cpid", query=cpid, concept=curi)
-
-        if cpid_result:
-            if cpid_result.get("results"):
-                if cpid_result["results"]["bindings"]:
-                    check = False
-                    msg = "CUI already exist !"
-                    flash(msg, "danger")
-                    app.logger.error(f"[add_cpid] {msg} : {cpid} for {curi}")
-                    return redirect(ref_redirect())
-        if check:
-            updated = sparql.updateTriple(
-                template="set_cpid",
-                insert=True,
-                uri=curi,
-                predicate="mesht:identifier",
-                value=cpid,
-                lang=None,
-                dui=dui,
-                cache=cache,
+        if not (
+            isinstance(cpid_result, dict)
+            and isinstance(cpid_result.get("results"), dict)
+            and isinstance(cpid_result["results"].get("bindings"), list)
+        ):
+            app.logger.error("Cannot verify identifier uniqueness for %s", cpid)
+            abort(
+                503, description="Cannot verify identifier uniqueness. Try again later."
             )
+        if cpid_result["results"]["bindings"]:
+            msg = "CUI already exist !"
+            flash(msg, "danger")
+            app.logger.error(f"[add_cpid] {msg} : {cpid} for {curi}")
+            return redirect(ref_redirect())
+
+        updated = sparql.updateTriple(
+            template="set_cpid",
+            insert=True,
+            uri=curi,
+            predicate="mesht:identifier",
+            value=cpid,
+            lang=None,
+            dui=dui,
+            cache=cache,
+        )
 
         if updated:
             shared_utils.writeJsonFile(fpath, pid_counter)
-            mdb.addAudit(
-                session["uname"],
-                userid=session["userid"],
+            if not _record_rdf_change(
                 otype="concept",
                 detail=dui,
                 label=cpid,
@@ -684,7 +712,8 @@ def _allocate_cpid(dui: str, cui: str):
                 dui=dui,
                 event="create_pid",
                 tstate="updated",
-            )
+            ):
+                return redirect(ref_redirect())
             msg = "CUI generated: " + cpid
             flash(msg, "info")
             app.logger.info(f"[add_cpid] {msg} : {cpid} for {curi}")
@@ -762,11 +791,7 @@ def update_note(dui):
                     detail = predicate
                     params["old"] = tnoteo
 
-                msg = predicate + " UPDATED : " + dui
-                flash(msg, "success")
-                mdb.addAudit(
-                    session["uname"],
-                    userid=session["userid"],
+                if _record_rdf_change(
                     otype="descriptor",
                     opid=dui,
                     dui=dui,
@@ -774,17 +799,14 @@ def update_note(dui):
                     detail=detail,
                     event=event,
                     params=json.dumps(params),
-                )
+                ):
+                    flash(predicate + " UPDATED : " + dui, "success")
             elif resp_ok:
                 detail = predicate + " DELETE"
                 params["old"] = tnoteo
                 params["new"] = ""
 
-                msg = predicate + " DELETED : " + dui
-                flash(msg, "secondary")
-                mdb.addAudit(
-                    session["uname"],
-                    userid=session["userid"],
+                if _record_rdf_change(
                     otype="descriptor",
                     opid=dui,
                     dui=dui,
@@ -793,7 +815,8 @@ def update_note(dui):
                     event="delete_note",
                     tstate="deleted",
                     params=json.dumps(params),
-                )
+                ):
+                    flash(predicate + " DELETED : " + dui, "secondary")
             else:
                 msg = "Update note FAILED for : " + dui + " - " + predicate
                 flash(msg, "warning")
@@ -817,232 +840,92 @@ def update_scopenote(dui):
         concept = request.form["concept"].replace("?", "").strip()
         cui = mtu.getCui(concept)
         label = request.form["label"].replace("?", "").strip()
-        propose = request.form.get("propose")
+        propose = _is_proposal(default=False)
 
-        if propose == "true":
-            tstate = "pending"
-        else:
-            tstate = "updated"
-
-        source_note = mtu.sanitize_input(request.form.get("source_note", ""))
-        source_old = mtu.sanitize_input(
-            request.form.get("source_note_original", ""), normalize=False
-        )
-        if (
-            request.form.get("source_note_changed") == "true"
-            and source_note != source_old
-        ):
-            source_lang = app.config["TARGET_LANG"]
-            source_ok = sparql.updateTriple(
-                template="note",
-                insert=bool(source_note),
-                uri=concept,
-                predicate="sourceNote",
-                value=source_note,
-                lang=source_lang,
-                dui=dui,
-                cache=cache,
-            )
-            if source_ok:
-                operation = (
-                    "delete"
-                    if not source_note
-                    else "update" if source_old else "insert"
-                )
-                mdb.addAudit(
-                    session["uname"],
-                    userid=session["userid"],
-                    label=label,
-                    detail="sourceNote",
-                    opid=cui,
-                    dui=dui,
-                    event=operation + "_sourceNote",
-                    tstate=(
-                        "deleted" if not source_note and propose != "true" else tstate
-                    ),
-                    params=json.dumps(
-                        {
-                            "cui": cui,
-                            "curi": concept,
-                            "predicate": "sourceNote",
-                            "lang": source_lang,
-                            "old": source_old,
-                            "new": source_note,
-                        }
-                    ),
-                )
-                _flash_change(
-                    "Source note UPDATED" if source_note else "Source note DELETED",
-                    "success" if source_note else "secondary",
-                    propose,
-                )
-            else:
-                flash("Update sourceNote FAILED for : " + concept, "warning")
-                app.logger.warning("Update sourceNote FAILED for : %s", concept)
-
-        predicate = "scopeNote"
-
-        if (
-            request.form["scnt_changed"] == "true"
-            or request.form.get("scnt_update_force") == "on"
-        ):
-            scnt = mtu.sanitize_input(request.form["scnt"])
-            scnto = mtu.sanitize_input(request.form["scnt_original"], normalize=False)
-
-            insert = True
-            if scnt == "":
-                insert = False
-
-            resp_ok = False
-            resp_ok = sparql.updateTriple(
-                template="note",
-                insert=insert,
-                uri=concept,
-                predicate=predicate,
-                value=scnt,
-                dui=dui,
-                cache=cache,
-            )
-            params = {}
-            params["cui"] = cui
-            params["curi"] = concept
-            params["predicate"] = predicate
-
-            if resp_ok and insert is True:
-                params["new"] = scnt
-
-                if not scnto:
-                    detail = "scopeNoteTrx NEW"
-                    event = "insert_scopeNoteTrx"
-                    params["old"] = mtu.sanitize_input(request.form["scn_def"])
-                else:
-                    detail = "scopeNoteTrx"
-                    event = "update_scopeNoteTrx"
-                    params["old"] = scnto
-
-                msg = "ScopeNoteTrx UPDATED"
-                _flash_change(msg, "success", propose)
-                mdb.addAudit(
-                    session["uname"],
-                    userid=session["userid"],
-                    label=label,
-                    detail=detail,
-                    opid=cui,
-                    dui=dui,
-                    event=event,
-                    tstate=tstate,
-                    params=json.dumps(params),
-                )
-
-            elif resp_ok:
-                detail = "scopeNoteTrx DELETE"
-                params["old"] = scnto
-                params["new"] = ""
-
-                if propose != "true":
-                    tstate = "deleted"
-
-                msg = "ScopeNoteTrx DELETED"
-                _flash_change(msg, "secondary", propose)
-                mdb.addAudit(
-                    session["uname"],
-                    userid=session["userid"],
-                    label=label,
-                    detail=detail,
-                    opid=cui,
-                    dui=dui,
-                    event="delete_scopeNoteTrx",
-                    tstate=tstate,
-                    params=json.dumps(params),
-                )
-
-            else:
-                msg = "Update ScopeNoteTrx FAILED for : " + concept
-                flash(msg, "warning")
-                app.logger.warning(msg)
-
-            # pp.pprint(params)
-
-        if request.form["scne_changed"] == "true":
-            scne = mtu.sanitize_input(request.form["scne"])
-            scneo = mtu.sanitize_input(request.form["scne_original"], normalize=False)
-
-            insert = True
-            if scne == "":
-                insert = False
-
-            resp_ok = False
-            resp_ok = sparql.updateTriple(
-                template="note",
-                insert=insert,
-                predicate=predicate,
-                uri=concept,
-                value=scne,
-                lang="en",
-                dui=dui,
-                cache=cache,
-            )
-            params = {}
-            params["cui"] = cui
-            params["curi"] = concept
-            params["lang"] = "en"
-            params["predicate"] = predicate
-
-            if resp_ok and insert is True:
-                params["old"] = scneo
-                params["new"] = scne
-
-                if not scneo:
-                    detail = "scopeNote NEW"
-                    event = "insert_scopeNote"
-                else:
-                    detail = "scopeNote"
-                    event = "update_scopeNote"
-
-                msg = "English ScopeNote UPDATED"
-                _flash_change(msg, "success", propose)
-                mdb.addAudit(
-                    session["uname"],
-                    userid=session["userid"],
-                    label=label,
-                    detail=detail,
-                    opid=cui,
-                    dui=dui,
-                    event=event,
-                    tstate=tstate,
-                    params=json.dumps(params),
-                )
-
-            elif resp_ok:
-                detail = "scopeNote DELETE"
-                params["old"] = scneo
-                params["new"] = ""
-
-                if propose != "true":
-                    tstate = "deleted"
-
-                msg = "English ScopeNote DELETED"
-                _flash_change(msg, "secondary", propose)
-                mdb.addAudit(
-                    session["uname"],
-                    userid=session["userid"],
-                    label=label,
-                    detail=detail,
-                    opid=cui,
-                    dui=dui,
-                    event="delete_scopeNote",
-                    tstate=tstate,
-                    params=json.dumps(params),
-                )
-
-            else:
-                msg = "Update EngScopeNote FAILED : " + concept
-                flash(msg, "warning")
-                app.logger.warning(msg)
-
-            # pp.pprint(params)
+        with mtu.concept_edit_lock(concept):
+            _save_concept_notes(dui, concept, cui, label, propose)
 
     return redirect(url_for("search", dui=dui))
+
+
+def _save_concept_notes(
+    dui: str, concept: str, cui: str, label: str, propose: bool
+) -> None:
+    target = app.config["TARGET_LANG"]
+    fields = (
+        ("source_note", "sourceNote", target, "Source note"),
+        ("scnt", "scopeNoteTrx", target, "ScopeNoteTrx"),
+        ("scne", "scopeNote", "en", "English ScopeNote"),
+    )
+    changes = []
+    for field, kind, lang, title in fields:
+        force = field == "scnt" and request.form.get("scnt_update_force") == "on"
+        if not force and request.form.get(field + "_changed") != "true":
+            continue
+        predicate = "sourceNote" if kind == "sourceNote" else "scopeNote"
+        value = mtu.sanitize_input(request.form[field])
+        original = request.form.get(field + "_original", "")
+        old = sparql.note_value(concept, predicate, lang)
+        if old is None:
+            flash(
+                "Cannot read the current note from RDF. No changes were saved.",
+                "warning",
+            )
+            return
+        if original.replace("\r\n", "\n") != old.replace("\r\n", "\n"):
+            flash(
+                f"{title} changed since you opened the form. Reload the page. No changes were saved.",
+                "warning",
+            )
+            return
+        if kind == "sourceNote" and value == mtu.sanitize_input(old, normalize=False):
+            continue
+        changes.append((kind, title, predicate, lang, old, value))
+
+    for kind, title, predicate, lang, old, value in changes:
+        if not sparql.updateTriple(
+            template="note",
+            insert=bool(value),
+            uri=concept,
+            predicate=predicate,
+            value=value,
+            lang=lang,
+            dui=dui,
+            cache=cache,
+            expected=old,
+        ):
+            flash(
+                f"Cannot confirm the change to {title}. Reload the page and check the note.",
+                "warning",
+            )
+            return
+        operation = "delete" if not value else "update" if old else "insert"
+        detail = kind
+        if kind != "sourceNote":
+            detail += {"insert": " NEW", "delete": " DELETE", "update": ""}[operation]
+        params = dict(
+            cui=cui,
+            curi=concept,
+            predicate=predicate,
+            lang=lang,
+            old=old,
+            new=value,
+            rdf_verified=True,
+        )
+        if _record_rdf_change(
+            label=label,
+            detail=detail,
+            opid=cui,
+            dui=dui,
+            event=operation + "_" + kind,
+            tstate="pending" if propose else "updated" if value else "deleted",
+            params=json.dumps(params),
+        ):
+            _flash_change(
+                title + (" UPDATED" if value else " DELETED"),
+                "success" if value else "secondary",
+                propose,
+            )
 
 
 @app.route("/update_audit/", methods=["POST"])
@@ -1055,20 +938,23 @@ def update_audit():
     if shared_utils.getLockFpath("lockdb").is_file():
         abort(403)
 
-    if (
-        request.form.get("dui")
-        and request.form.get("apid")
-        and request.form.get("approved")
-    ):
-        dui = request.form["dui"].replace("?", "").strip()
-        apid = request.form["apid"].replace("?", "").strip()
-        appr = request.form["approved"].strip()
-        event = request.form["event"].strip()
-        cui = request.form.get("cui", "").strip()
-        note = request.form.get("anote", "").strip()
-        backlink = request.form.get("backlink", "").strip()
+    dui = request.form["dui"].replace("?", "").strip()
+    apid = request.form["apid"].strip()
+    appr = request.form["approved"].strip()
+    if not dui or appr not in ("true", "false"):
+        abort(400)
+    cui = request.form.get("cui", "").strip()
+    note = request.form.get("anote", "").strip()
+    backlink = request.form.get("backlink", "").strip()
 
-        audit = mdb.getAuditRecord(apid)
+    with mtu.proposal_lock(apid):
+        try:
+            audit = mdb.getAuditRecord(apid)
+        except mdb.AuditConflict:
+            abort(
+                409,
+                "Multiple audit records have this identifier. Contact an administrator.",
+            )
 
         if not audit:
             msg = "Update FAILED : No Audit record found for : " + apid
@@ -1076,11 +962,13 @@ def update_audit():
             app.logger.error(msg)
             return redirect(url_for("search", dui=dui))
 
+        if (
+            audit["tstate"] != "pending"
+            or audit.get("resolvedby")
+            or audit["otype"] not in ("concept", "descriptor")
+        ):
+            abort(409, "This record is not a pending translation proposal.")
         event = audit["event"]
-        if audit.get("resolvedby"):
-            msg = "Update CANCELLED : Audit already updated for : " + event
-            flash(msg, "warning")
-            return redirect(url_for("search", dui=dui))
 
         if appr == "true":
             tstate = "approved"
@@ -1088,94 +976,33 @@ def update_audit():
             tstate = "rejected"
 
         rollback_message = None
-        result_ok = True
-        if tstate == "rejected" and audit.get("event") == "set_notrx":
-            params = json.loads(audit["params"])
-            curi = params.get("curi")
-            old = params.get("old", {})
-            if not curi or "terms" not in old:
+        if tstate == "rejected" and event in rollback.AUTOMATIC_EVENTS:
+            try:
+                rollback_message = rollback.reverse_proposal(audit, cache)
+            except rollback.RollbackCancelled as error:
                 flash(
-                    "Rollback FAILED: The previous concept terms are missing.", "danger"
+                    f"Automatic rollback cancelled. {error} The proposal remains pending.",
+                    "warning",
                 )
-                return redirect(url_for("search", dui=dui, tab="history"))
-            term_list = [
-                dict(
-                    term,
-                    operation="restore",
-                    concept=curi,
-                    turi=term["rt"],
-                    rel="preferredTerm" if term["ttype"] == "B" else "term",
-                )
-                for term in old["terms"]
-            ]
-            result_ok = sparql.updateSparqlBatch(
-                "concept",
-                concept_list=[dict(operation="clear_notrx", concept=curi, notrx="ok")],
-                term_list=term_list,
-                dui=audit["dui"],
-                cache=cache,
+                return redirect(url_for("search", dui=audit["dui"], tab="history"))
+
+        try:
+            upd_err = mdb.updateAuditResolved(
+                apid, tstate=tstate, resolvedby=session["uname"], note=note
             )
-            rollback_message = "Concept terms RESTORED and concept SET as Translatable"
-
-        elif tstate == "rejected" and event in (
-            "delete_concept",
-            "insert_concept",
-            "delete_scopeNote",
-            "delete_scopeNoteTrx",
-            "insert_sourceNote",
-            "update_sourceNote",
-            "delete_sourceNote",
-        ):
-            params = json.loads(audit.get("params") or "{}")
-            curi = params.get("curi")
-            if not curi:
-                flash("Rollback FAILED: The concept snapshot is missing.", "danger")
-                return redirect(url_for("search", dui=dui, tab="history"))
-            if event in ("delete_concept", "insert_concept"):
-                operation = "restore" if event == "delete_concept" else "delete"
-                result_ok = sparql.updateSparqlBatch(
-                    "concept",
-                    concept_list=[dict(concept=curi, operation=operation)],
-                    term_list=[],
-                    dui=audit["dui"],
-                    cache=cache,
+        except mdb.AuditConflict:
+            if rollback_message:
+                _report_audit_failure(audit["dui"], event)
+                abort(
+                    409,
+                    "RDF changed but the audit decision conflicted. Contact an administrator.",
                 )
-                rollback_message = (
-                    "Concept RESTORED : " + cui
-                    if event == "delete_concept"
-                    else "Concept proposal REJECTED : " + cui
-                )
-            else:
-                predicate = params.get("predicate")
-                old = params.get("old")
-                if not predicate or not isinstance(old, str):
-                    flash("Rollback FAILED: The previous note is missing.", "danger")
-                    return redirect(url_for("search", dui=dui, tab="history"))
-                result_ok = sparql.updateTriple(
-                    template="note",
-                    insert=bool(old),
-                    uri=curi,
-                    predicate=predicate,
-                    value=old,
-                    lang=params.get("lang") or app.config["TARGET_LANG"],
-                    dui=audit["dui"],
-                    cache=cache,
-                )
-                rollback_message = "Concept note changes REVERTED : " + cui
-
-        if not result_ok:
-            flash(
-                "Rollback FAILED: The proposal remains pending. Try again later.",
-                "danger",
-            )
-            return redirect(url_for("search", dui=dui, tab="history"))
-
-        upd_err = None
-        upd_err = mdb.updateAuditResolved(
-            apid, tstate=tstate, resolvedby=session["uname"], note=note
-        )
+            abort(409, "The proposal changed. Reload the page.")
 
         if upd_err:
+            if rollback_message:
+                _report_audit_failure(audit["dui"], event)
+                return redirect(url_for("search", dui=dui))
             msg = (
                 "Audit FAILED for : "
                 + event
@@ -1267,11 +1094,9 @@ def audit(dui, cui):
     audit = {}
     target_years = mdb.getTargetYears()
 
-    year = None
-    if request.args.get("year"):
-        yr = int(request.args.get("year"))
-        if yr in target_years:
-            year = yr
+    year = request.args.get("year", type=int)
+    if year not in target_years:
+        year = None
 
     if dui:
         if cui:
@@ -1377,12 +1202,9 @@ def approve(status, event, userid, username):
     statuses = []
     users = []
 
-    year = None
-    if request.args.get("year"):
-        target_years = mdb.getTargetYears()
-        yr = int(request.args.get("year"))
-        if yr in target_years:
-            year = yr
+    year = request.args.get("year", type=int)
+    if year is not None and year not in mdb.getTargetYears():
+        year = None
 
     if event:
         if session["ugroup"] not in ["admin", "manager", "editor"]:
@@ -1400,7 +1222,7 @@ def approve(status, event, userid, username):
 
     pending = {}
     if userid:
-        pending = mdb.getAuditPending(userid=userid, event=event)
+        pending = mdb.getAuditPending(userid=userid, event=event, targetyear=year)
         mtu.getAuditDict(pending)
 
     resolved = {}
@@ -1776,13 +1598,8 @@ def report(userid, year):
 
     target_years = mdb.getTargetYears()
 
-    if not year:
-        if request.args.get("year"):
-            year = request.args.get("year")
-        else:
-            year = app.config["TARGET_YEAR"]
-
-    if int(year) not in target_years:
+    year = year or request.args.get("year")
+    if year not in {str(yr) for yr in target_years}:
         year = app.config["TARGET_YEAR"]
 
     months = mdb.getReportMonth(targetyear=year)
@@ -2356,7 +2173,8 @@ def login():
     return render_template("login.html")
 
 
-@app.route("/logout/")
+@app.route("/logout/", methods=["POST"])
+@login_required
 def logout():
 
     if session.get("logged_user") and session["ugroup"]:

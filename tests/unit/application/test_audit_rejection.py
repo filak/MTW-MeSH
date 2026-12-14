@@ -28,8 +28,29 @@ def test_automatic_rejection_resolves_only_after_success(
         "curi": "http://id.nlm.nih.gov/mesh/M000001",
         "predicate": "sourceNote" if "sourceNote" in event else "scopeNote",
         "old": "" if event == "insert_sourceNote" else "Previous note",
+        "new": "" if event.startswith("delete") else "New note",
+        "rdf_verified": True,
         "lang": "en" if event == "delete_scopeNote" else "fr",
     }
+    if event.endswith("_concept"):
+        params["curi"] = "http://example.test/mesh/00000000-0000-0000-0000-000000000001"
+        params["new"] = {
+            "cui": params["curi"].rsplit("/", 1)[1],
+            "sourceNote": "",
+            "active": "true",
+            "rel": "relatedConcept",
+            "ntx": False,
+            "terms": [{"prefLabel": "Label"}],
+        }
+        params["old"] = {}
+        if event == "delete_concept":
+            params["old"] = dict(params["new"])
+            params["new"].update(active="false", dateDeleted="2026-01-01")
+        monkeypatch.setattr(
+            routes.mtu, "getParamsForAudit", lambda *args: params["new"]
+        )
+    else:
+        monkeypatch.setattr(routes.sparql, "note_value", lambda *args: params["new"])
     with web_app.app_context():
         apid = routes.mdb.addAudit(
             "reviewer",

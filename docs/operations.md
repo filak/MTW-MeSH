@@ -176,6 +176,18 @@ Historical UTC migration has no automatic downgrade.
 
 ## Troubleshooting
 
+All web processes that review the same proposals must share the same temporary
+directory. If a review returns HTTP 409, reload the page and check the decision.
+If the conflict persists after an unexpected shutdown, stop all web processes
+before you remove a stale `_proposal_<apid>.lock` file. Check the RDF data and
+the audit history before you retry the decision.
+
+If automatic rollback is cancelled, review the current RDF data and the audit
+history. The proposal stays pending. Older records can lack a verified copy of
+the previous value. Review these records manually. If an edit remains blocked
+after a shutdown, stop all web processes before removing a stale
+`_concept_<hash>.lock` file.
+
 | Symptom | Check or action |
 | --- | --- |
 | Configuration validation fails | Check the selected instance and INI. Use absolute paths in services. Check year history, language, namespace, and required workflow settings. |

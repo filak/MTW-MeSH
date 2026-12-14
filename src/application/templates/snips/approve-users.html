@@ -7,7 +7,7 @@
         {% if user_icon %}
             <i class="fas fa-chevron-circle-right"></i>
         {% endif %}
-        <a href="{{ url_for('approve', status=status, userid=user.userid, username=uname, event=event) }}"
+        <a href="{{ url_for('approve', status=status, userid=user.userid, username=uname, event=event, year=year) }}"
            class="{{ user_selected }}">
             {{ uname }}
             <span class="badge badge-{{ get_userBadgeRep(group) }}">{{ group }}</span>

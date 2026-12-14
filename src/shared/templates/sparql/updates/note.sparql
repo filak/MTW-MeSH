@@ -4,6 +4,25 @@
 
 {% include "sparql/_namespaces.sparql" %}
 
+{% if expected is defined and expected is not none %}
+  {% set subject = uri|sparql_resource %}
+  {% set prop = predicate|sparql_predicate %}
+  DELETE { {{ subject }} {{ prop }} ?old }
+  {% if insert and value %}
+  INSERT { {{ subject }} {{ prop }} {{ value|sparql_literal(lang) }} }
+  {% endif %}
+  WHERE {
+    {% if expected %}
+    {{ subject }} {{ prop }} ?old .
+    FILTER (sameTerm(?old, {{ expected|sparql_literal(lang) }}))
+    {% endif %}
+    FILTER NOT EXISTS {
+      {{ subject }} {{ prop }} ?other .
+      FILTER (LANG(?other) = {{ lang|sparql_literal }}
+              {% if expected %} && !sameTerm(?other, {{ expected|sparql_literal(lang) }}) {% endif %})
+    }
+  }
+{% else %}
 {% if predicate != '' %}
 
   DELETE {
@@ -25,5 +44,6 @@
 
   {% endif %}
 
+{% endif %}
 {% endif %}
 {# djlint:on #}

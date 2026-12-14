@@ -209,6 +209,8 @@ for service environments.
 
 ### Worker authentication
 
+Set `[worker] API_STATUS` to `public` or `private`. Both processes reject an empty
+or unknown value at startup.
 If `[worker] API_STATUS` is absent, the worker API uses `public` mode.
 This mode bypasses worker token and basic authentication. Use it only for local development.
 For production, set `API_STATUS = private` in the selected main INI files for both processes.

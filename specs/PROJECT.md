@@ -214,6 +214,8 @@ If only one value is present, reject the configuration.
 Set `[worker] API_STATUS = private` in the selected main INI files for both processes
 to enforce worker token authentication. The loader defaults to `public` when this
 setting is absent. Public mode bypasses both token and basic authentication checks.
+Reject empty and unknown values at startup. Accept `public` and `private` without
+regard to case. Reject requests if the runtime mode is invalid.
 Do not start the worker with `--relax`, which also bypasses these checks.
 
 ## Shared resources
@@ -272,9 +274,45 @@ Scope-note listings do not require a translated preferred term.
 Statistics measure net change from initial totals. Listings measure recorded additions
 that still have translations. Their counts can differ.
 
+## Proposal permissions
+
+Record contributor edits to concepts, scope notes and source notes as `pending`
+regardless of the submitted `propose` value. Only editors, managers and
+administrators can save these edits directly. Contributors can still save
+descriptor notes directly.
+
 ## Concept proposal rejection
 
+Serialize approval and rejection by proposal UUID. All web processes that
+resolve the same proposals must share the temporary directory. Exclusively
+create `_proposal_<apid>.lock` with the lowercase UUID before reading the audit
+record. Hold the lock through RDF rollback and the audit commit. Release it
+on all exit paths, including exceptions.
+
+Require one pending concept or descriptor record with no resolver. Check the
+state and resolver again in the SQL update. Roll back the SQL transaction if
+the update does not affect exactly one row. Return HTTP 409 for contention,
+ambiguous identifiers, or conflicting decisions. Keep descriptor unlocking
+separate from proposal resolution.
+
+For scope and source notes, compare each submitted original with the uncached
+RDF literal for that concept, predicate and language before the first write.
+Use the exact RDF value as `old`. Store the proposed value as `new`, the
+language as `lang`, and `rdf_verified: true` in the audit parameters.
+Use a conditional SPARQL update and confirm the result with a fresh read.
+
 Use the event stored in the audit record to select the automatic rollback.
+Compare current RDF with the proposed state before restoring the previous
+state. Require verified note snapshots. Compare concept relationships, notes,
+deletion state and terms without relying on term order. For `set_notrx`,
+require the flag, no target term links and no reuse of the previous term URIs.
+If the state differs, the previous value is already present, or verification
+fails, warn the reviewer and leave the proposal pending for review.
+
+Serialize concept edits and automatic rollback with a shared temporary
+`_concept_<hash>.lock` file. Use the SHA-256 digest of the concept URI.
+Acquire this lock after the proposal or identifier lock when both are needed.
+This lock covers MTW writers that share the same temporary directory.
 Supported rollbacks cover `set_notrx`, concept insertions and deletions, scope
 note deletions, and source note insertions, updates, and deletions.
 Resolve the audit only after the rollback succeeds. If it fails or a required
@@ -323,10 +361,16 @@ deletion controls. The database maintenance lock must reject descriptor lock cha
 concept and note edits, custom identifier allocation, and audit approval or rejection
 on the server before changing RDF or audit status.
 
+If an audit write fails after an RDF change, log the descriptor and event.
+Tell the user that the RDF changed and the audit write failed.
+Do not show a success message for that change.
+
 Serialize custom concept identifier allocation with exclusive creation of
 `_cpid.lock` in the configured temporary directory. Keep the lock through the
 counter read, SPARQL lookup, SPARQL update, and counter write. Return HTTP 409
-if another allocation holds the lock.
+if another allocation holds the lock. Allocate only when the uniqueness lookup
+returns an empty bindings list. Return HTTP 503 for a missing or malformed
+lookup result. Keep the counter unchanged in this case.
 
 Acquire worker processing locks with exclusive file creation.
 Keep the lock until statistics processing and export conversion finish.

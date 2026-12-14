@@ -137,8 +137,12 @@
                             </li>
                         {% endif %}
                         <li>
-                            <a class="nav-link" href="{{ url_for('logout') }}">
-                                <span class="badge badge-secondary">Log Out</span></a>
+                            <form action="{{ url_for('logout') }}" method="post">
+                                {% include "snips/_csrf_input.html" %}
+                                <button type="submit" class="nav-link bg-transparent border-0">
+                                    <span class="badge badge-secondary">Log Out</span>
+                                </button>
+                            </form>
                         </li>
                         <li class="nav-item">
                             <a class="nav-link"

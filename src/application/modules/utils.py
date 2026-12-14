@@ -2,6 +2,7 @@
 
 from shared import sparql as shared_sparql
 import datetime
+import hashlib
 import diff_match_patch as dmp_module
 import json
 import uuid
@@ -20,19 +21,50 @@ fsession = FuturesSession()
 
 
 @contextmanager
-def concept_identifier_lock() -> Iterator[None]:
-    """Keep one identifier allocation active across web threads and processes."""
-    path = getLockFpath("cpid")
+def _edit_lock(name: str, busy: str) -> Iterator[None]:
+    """Serialize a web edit across threads and processes sharing TEMP_DIR."""
+    path = getLockFpath(name)
     try:
-        with path.open("x", encoding="utf-8") as lock:
-            lock.write("cpid")
+        lock = path.open("x", encoding="utf-8")
     except FileExistsError:
-        abort(409, "Concept identifier allocation is busy. Try again later.")
-    else:
-        try:
-            yield
-        finally:
-            path.unlink()
+        abort(409, busy)
+    try:
+        with lock:
+            lock.write(name)
+        yield
+    finally:
+        path.unlink()
+
+
+@contextmanager
+def concept_identifier_lock() -> Iterator[None]:
+    with _edit_lock("cpid", "Concept identifier allocation is busy. Try again later."):
+        yield
+
+
+@contextmanager
+def proposal_lock(apid: str) -> Iterator[None]:
+    """Use one lock name for each valid proposal UUID."""
+    try:
+        identifier = str(uuid.UUID(apid))
+    except ValueError:
+        abort(400, "Invalid proposal identifier.")
+    if identifier != apid.lower():
+        abort(400, "Invalid proposal identifier.")
+    with _edit_lock(
+        f"proposal_{identifier}", "Another reviewer is processing this proposal."
+    ):
+        yield
+
+
+@contextmanager
+def concept_edit_lock(uri: str) -> Iterator[None]:
+    """Keep edits and automatic rollback of one concept from overlapping."""
+    key = hashlib.sha256(uri.encode("utf-8")).hexdigest()
+    with _edit_lock(
+        f"concept_{key}", "Another edit is in progress. Reload the concept."
+    ):
+        yield
 
 
 def getCookieDomain(server_name):
@@ -141,6 +173,8 @@ def getParamsForAudit(dui, concept, cui):
     con = con.replace(app.config["TARGET_NS"], "meshx:")
 
     concept_data = shared_sparql.getSparqlData("concepts_terms", query=dui, concept=con)
+    if not concept_data:
+        return {}
     concept_orig = sparql.parseConcept(concept_data)
 
     # pp.pprint(concept_orig)
@@ -152,8 +186,9 @@ def getParamsForAudit(dui, concept, cui):
     if citem:
         par["active"] = citem.get("active", True)
         par["label"] = citem["label"]
-        par["rel"] = citem["rel"]
+        par["rel"] = citem.get("rel", "")
         par["terms"] = citem["terms"]["target"]
+        par["sourceNote"] = citem.get("sourceNote", "")
 
         if citem.get("cpid"):
             par["cpid"] = citem["cpid"]

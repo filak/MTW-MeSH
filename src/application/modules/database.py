@@ -43,9 +43,16 @@ def _audit_select(fields=_AUDIT_FIELDS):
     return select(*(getattr(Audit, field) for field in fields))
 
 
-def _write(statement):
+class AuditConflict(Exception):
+    """A proposal decision requires exactly one pending audit record."""
+
+
+def _write(statement, *, require_one=False):
     try:
-        db.session.execute(statement)
+        result = db.session.execute(statement)
+        if require_one and result.rowcount != 1:
+            db.session.rollback()
+            raise AuditConflict
         db.session.commit()
     except SQLAlchemyError as error:
         db.session.rollback()
@@ -146,11 +153,19 @@ def updateUserParams(userid, params):
 
 
 def updateAuditResolved(apid, tstate="", resolvedby="", note=""):
-    return _write(
+    statement = (
         update(Audit)
         .where(Audit.apid == apid)
         .values(tstate=tstate, resolvedby=resolvedby, note=note)
     )
+    if tstate in ("approved", "rejected"):
+        statement = statement.where(
+            _translation_filter(),
+            Audit.tstate == "pending",
+            Audit.resolvedby.is_(None) | (Audit.resolvedby == ""),
+        )
+        return _write(statement, require_one=True)
+    return _write(statement)
 
 
 def getUserPwd(username):
@@ -468,12 +483,19 @@ def getAuditLocked(dui):
 
 
 def getAuditRecord(apid):
-    return _first(_audit_select().where(Audit.apid == apid).limit(1))
+    records = _rows(_audit_select().where(Audit.apid == apid).limit(2))
+    if len(records) > 1:
+        raise AuditConflict
+    return records[0] if records else None
 
 
-def getAuditPending(tstate="pending", userid=None, event=None, sort="asc", limit=500):
+def getAuditPending(
+    tstate="pending", userid=None, event=None, sort="asc", limit=500, targetyear=None
+):
     fields = tuple(field for field in _AUDIT_FIELDS if field != "resolvedby")
-    statement = _audit_select(fields).where(Audit.tstate == tstate)
+    statement = _audit_select(fields).where(
+        Audit.tstate == tstate, Audit.targetyear == _year(targetyear)
+    )
     if userid or userid == 0:
         statement = statement.where(Audit.userid == userid)
     if event:

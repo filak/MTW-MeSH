@@ -4,7 +4,7 @@
             Status <small class="text-{{ get_statusRep(status) }}">{{ status }}</small>
             {% if username %}
                 <a class="btn btn-primary btn-sm"
-                   href="{{ url_for('approve', status=status, event=event) }}"
+                   href="{{ url_for('approve', status=status, event=event, year=year) }}"
                    role="button"
                    title="Clear user"
                    aria-label="Clear user">
@@ -24,7 +24,7 @@
 <ul class="list-inline mb-4">
     {% for item in statuses %}
         <li class="list-inline-item align-middle">
-            <a href="{{ url_for('approve', status=item.tstate, userid=userid, username=username, event=event) }}">
+            <a href="{{ url_for('approve', status=item.tstate, userid=userid, username=username, event=event, year=year) }}">
                 <span class="badge badge-{{ get_statusRep(item.tstate) }} tree-view-badge mt-2 mb-2"> {{ item.tstate }}
                     <span class="badge badge-light badge-pill">{{ item.cnt }}</span>
                 </span>

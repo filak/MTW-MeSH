@@ -1,0 +1,8 @@
+{# djlint:off #}
+{% include "sparql/_namespaces.sparql" %}
+SELECT ?value WHERE {
+  {{ concept|sparql_resource }} {{ query|sparql_predicate }} ?value .
+  FILTER (LANG(?value) = {{ lang|sparql_literal }})
+}
+LIMIT 2
+{# djlint:on #}

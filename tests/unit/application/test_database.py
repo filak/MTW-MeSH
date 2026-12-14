@@ -272,6 +272,49 @@ def test_writes_passwords_timestamps_and_rollback(legacy_app, caplog):
         assert mdb.getAuditRecord(record["apid"]) == audit
 
 
+def test_approval_page_filters_pending_by_target_year(
+    web_client, web_app, account, monkeypatch
+):
+    assert web_client.post("/login/", data=account).status_code == 302
+    with web_client.session_transaction() as session:
+        userid, username = session["userid"], session["uname"]
+
+    pending = {}
+    with web_app.app_context():
+        for year in ("2025", "2026"):
+            monkeypatch.setitem(web_app.config, "TARGET_YEAR", year)
+            pending[year] = mdb.addAudit(
+                username,
+                userid=userid,
+                dui="D000001",
+                opid="M000001",
+                event="update_scopeNote",
+                tstate="pending",
+            )["apid"]
+
+    path = f"/approve/userid:{userid}/user:{username}/status:pending/event:update_scopeNote"
+    for query, selected, excluded in [
+        ("?year=2025", "2025", "2026"),
+        ("", "2026", "2025"),
+        ("?year=bad", "2026", "2025"),
+        ("?year=1999", "2026", "2025"),
+    ]:
+        response = web_client.get(path + query)
+        assert response.status_code == 200
+        assert pending[selected] in response.text
+        assert pending[excluded] not in response.text
+        if selected == "2025":
+            assert f'href="{path}?year=2025"' in response.text
+            assert (
+                f'href="/approve/userid:{userid}/user:{username}/status:pending?year=2025"'
+                in response.text
+            )
+            assert (
+                'href="/approve/status:pending/event:update_scopeNote?year=2025"'
+                in response.text
+            )
+
+
 def test_pending_limits_filters_and_fresh_authentication(legacy_app):
     with legacy_app.app_context():
         assert len(mdb.getAuditPending(userid=1, event="insert")) == 2

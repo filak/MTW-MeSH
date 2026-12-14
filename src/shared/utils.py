@@ -183,6 +183,8 @@ def getLocalConfValue(conf, fp=""):
         )
         d["API_SCOPE"] = conf.get(section, "API_SCOPE", fallback="mtw_api_worker")
         d["API_STATUS"] = conf.get(section, "API_STATUS", fallback="public").lower()
+        if d["API_STATUS"] not in ("public", "private"):
+            raise ValueError("[worker] API_STATUS must be public or private")
         d["API_MAX_AGE"] = int(conf.get(section, "API_TOKEN_MAX_AGE", fallback=10))
         d["API_TIMEOUT"] = int(conf.get(section, "API_TIMEOUT", fallback=10))
 

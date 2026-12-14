@@ -1,0 +1,21 @@
+{# djlint:off #}
+{% include "sparql/_namespaces.sparql" %}
+{% set uri = concept|sparql_resource %}
+ASK {
+  {{ uri }} mesht:notTranslatable true .
+  FILTER NOT EXISTS {
+    {{ uri }} mesht:notTranslatable ?other .
+    FILTER (!sameTerm(?other, true))
+  }
+  FILTER NOT EXISTS {
+    {{ uri }} ?p ?term .
+    FILTER (?p IN (mesht:preferredTerm, mesht:term))
+  }
+  {% if query %}
+  FILTER NOT EXISTS {
+    VALUES ?oldTerm { {% for term in query %}{{ term|sparql_resource }} {% endfor %} }
+    { ?oldTerm ?predicate ?value } UNION { ?owner ?relation ?oldTerm }
+  }
+  {% endif %}
+}
+{# djlint:on #}

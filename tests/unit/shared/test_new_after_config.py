@@ -1,4 +1,4 @@
-"""Validate the new-listing start date without instance files or services."""
+"""Validate local configuration without instance files or services."""
 
 import configparser
 from datetime import datetime, timezone
@@ -36,6 +36,28 @@ TRX_NOTES = translatorsNote
     monkeypatch.setattr(utils, "getCharMap", lambda *a, **k: {})
     with Flask(__name__).app_context():
         yield conf
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        (None, "public"),
+        ("public", "public"),
+        ("private", "private"),
+        ("PRIVATE", "private"),
+    ],
+)
+def test_worker_api_status(local_config, value, expected):
+    if value is not None:
+        local_config.set("worker", "API_STATUS", value)
+    assert utils.getLocalConfValue(local_config)["API_STATUS"] == expected
+
+
+@pytest.mark.parametrize("value", ["", "privte", "disabled"])
+def test_invalid_worker_api_status_rejects_configuration(local_config, capsys, value):
+    local_config.set("worker", "API_STATUS", value)
+    assert utils.getLocalConfValue(local_config) is None
+    assert "API_STATUS must be public or private" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(

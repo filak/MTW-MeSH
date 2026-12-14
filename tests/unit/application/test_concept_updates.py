@@ -5,7 +5,7 @@ import json
 
 import pytest
 from rdflib import Graph, Literal, Namespace
-from rdflib.plugins.sparql.parser import parseUpdate
+from rdflib.plugins.sparql.parser import parseQuery, parseUpdate
 
 
 @pytest.mark.parametrize(
@@ -154,6 +154,14 @@ def test_reject_notrx_restores_terms_before_resolving_audit(
 
     def post(url, **kwargs):
         update = kwargs["data"].decode("utf-8")
+        if "sparql-query" in kwargs["headers"]["Content-Type"]:
+            parseQuery(update)
+            return SimpleNamespace(
+                status_code=200,
+                close=lambda: None,
+                raise_for_status=lambda: None,
+                json=lambda: json.loads(graph.query(update).serialize(format="json")),
+            )
         parseUpdate(update)
         sent.append(update)
         if apid:

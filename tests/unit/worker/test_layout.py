@@ -16,6 +16,17 @@ from shared.utils import getLockFpath, getStatsFpath, getTempFpath
 from worker import services
 
 
+@pytest.mark.parametrize(
+    "status,expected", [("public", 200), ("private", 403), ("privte", 403)]
+)
+def test_worker_only_allows_anonymous_requests_in_public_mode(
+    worker_factory, status, expected
+):
+    app = worker_factory()
+    app.config["API_STATUS"] = status
+    assert app.test_client().get("/test").status_code == expected
+
+
 def test_factory_registers_routes_for_each_app(worker_factory):
     first = worker_factory()
     second = worker_factory()

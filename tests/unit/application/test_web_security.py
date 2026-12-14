@@ -1,5 +1,6 @@
 """Security regressions through the web application's real routes."""
 
+import re
 import sqlite3
 
 import pytest
@@ -80,6 +81,62 @@ def test_admin_credential_change_revokes_session(web_client, web_app, monkeypatc
     assert web_client.post("/login/", data=data).status_code == 302
     monkeypatch.setitem(web_app.config, "ADMINPASS", "changed-hash")
     assert web_client.post("/user/add", data={}).location.endswith("/login/")
+
+
+def test_logout_requires_post_and_csrf(web_client, web_app, account):
+    assert web_client.post("/login/", data=account).status_code == 302
+    web_client.environ_base.pop("HTTP_X_CSRFTOKEN")
+    assert web_client.get("/logout/").status_code == 405
+    assert web_client.post("/logout/").status_code == 403
+    with web_client.session_transaction() as session:
+        assert session["logged_in"]
+    with sqlite3.connect(web_app.config["DATABASE"]) as db:
+        assert not db.execute("select 1 from audit where event = 'logout'").fetchone()
+
+    page = web_client.get("/audit/")
+    assert page.status_code == 200
+    form = re.search(
+        r'<form action="/logout/" method="post">(.*?)</form>', page.text, re.S
+    )
+    assert form
+    name = web_app.config["CSRF_COOKIE_NAME"]
+    token = re.search(rf'name="{re.escape(name)}"\s+value="([^"]+)"', form[1])
+    assert token
+    response = web_client.post("/logout/", data={name: token[1]})
+    assert response.status_code == 302
+    assert response.location == "/login/"
+    with web_client.session_transaction() as session:
+        assert not session.get("logged_in")
+    with sqlite3.connect(web_app.config["DATABASE"]) as db:
+        assert db.execute(
+            "select tstate from audit where event = 'logout'"
+        ).fetchall() == [("success",)]
+
+
+@pytest.mark.parametrize(
+    "path,expected",
+    [
+        ("/audit/?year=bad", None),
+        ("/approve/?year=bad", None),
+        ("/report/?year=bad", "2026"),
+        ("/report/year:bad", "2026"),
+        ("/audit/?year=2025", 2025),
+        ("/approve/?year=2025", 2025),
+        ("/report/?year=2025", "2025"),
+        ("/report/year:2025?year=bad", "2025"),
+    ],
+)
+def test_year_filters(web_client, account, monkeypatch, path, expected):
+    from application.modules import routes
+
+    assert web_client.post("/login/", data=account).status_code == 302
+    monkeypatch.setattr(routes.mdb, "getTargetYears", lambda: [2025, 2026])
+    monkeypatch.setattr(
+        routes, "render_template", lambda template, **context: {"year": context["year"]}
+    )
+    response = web_client.get(path)
+    assert response.status_code == 200
+    assert response.json == {"year": expected}
 
 
 def test_login_rate_limit_counts_posts_per_client(web_client, monkeypatch):
@@ -319,6 +376,63 @@ def test_edit_fails_closed_when_descriptor_is_unavailable(
     assert web_client.post("/login/", data=account).status_code == 302
     monkeypatch.setattr(routes.shared_sparql, "getSparqlData", lambda *a, **k: result)
     assert web_client.post("/update_note/dui:D000001").status_code == status
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        None,
+        {},
+        {"results": {}},
+        {"results": {"bindings": None}},
+        {"results": {"bindings": {}}},
+    ],
+)
+def test_identifier_lookup_failure_blocks_allocation(
+    web_client, web_app, monkeypatch, result
+):
+    from pathlib import Path
+    from application.modules import routes
+    from shared.utils import getLockFpath
+
+    login = {"username": "admin", "password": "admin-test-password", "isadmin": "yes"}
+    assert web_client.post("/login/", data=login).status_code == 302
+    monkeypatch.setattr(routes.shared_sparql, "getSparqlData", lambda *a, **k: result)
+    monkeypatch.setattr(
+        routes.sparql,
+        "updateTriple",
+        lambda **kwargs: pytest.fail("Unexpected RDF write"),
+    )
+    path = "/add_cpid/dui:D000001/cui:00000000-0000-0000-0000-000000000001"
+    assert web_client.post(path).status_code == 503
+    assert not Path(web_app.config["pid_counter_file"]).exists()
+    with web_app.app_context():
+        assert not getLockFpath("cpid").exists()
+        assert not routes.mdb.getAuditForItem("D000001")
+
+
+def test_identifier_audit_failure_preserves_issued_counter(
+    web_client, web_app, monkeypatch
+):
+    from pathlib import Path
+    from application.modules import routes
+
+    login = {"username": "admin", "password": "admin-test-password", "isadmin": "yes"}
+    assert web_client.post("/login/", data=login).status_code == 302
+    monkeypatch.setattr(
+        routes.shared_sparql,
+        "getSparqlData",
+        lambda *a, **k: {"results": {"bindings": []}},
+    )
+    monkeypatch.setattr(routes.sparql, "updateTriple", lambda **kwargs: True)
+    monkeypatch.setattr(routes.mdb, "_write", lambda statement: "Database error")
+    path = "/add_cpid/dui:D000001/cui:00000000-0000-0000-0000-000000000001"
+    assert web_client.post(path).status_code == 302
+    assert "F20260001" in Path(web_app.config["pid_counter_file"]).read_text()
+    with web_client.session_transaction() as session:
+        [(category, message)] = session["_flashes"]
+        assert category == "danger"
+        assert "create_pid" in message
 
 
 def test_identifier_allocation_serializes_overlapping_requests(

@@ -6,7 +6,7 @@ from contextlib import closing
 from flask import render_template
 from flask import current_app as app
 from application.modules import utils as mtu
-from shared.sparql import clearPredicateUri
+from shared.sparql import clearPredicateUri, getSparqlData
 from shared.sparql_terms import choice, language, predicate as validate_predicate
 from shared.utils import getSparqlEndpoint
 
@@ -62,7 +62,7 @@ def getSparqlDataExt(dui, output, year="", key=None, cache=None, otype="Descript
                     return resp
 
     except requests.exceptions.RequestException as err:
-        app.logger.error("%s \n\n %s \n\n %s \n\n %s", endpoint, query, str(err))
+        app.logger.error(f"{endpoint} \n\n {query} \n\n {otype} \n\n {err}")
 
 
 def updateSparqlBatch(
@@ -137,6 +137,25 @@ def updateSparqlBatch(
         app.logger.error("%s \n\n %s \n\n %s", endpoint, template, str(err))
 
 
+def note_value(uri: str, predicate: str, lang: str) -> str | None:
+    """Return exact RDF text, an empty string for absence, or None for an unsafe read."""
+    data = getSparqlData("note_value", concept=uri, query=predicate, lang=lang)
+    try:
+        rows = data["results"]["bindings"]
+        if rows == []:
+            return ""
+        if not isinstance(rows, list) or len(rows) != 1:
+            return None
+        term = rows[0]["value"]
+        if term["type"] == "literal" and term["xml:lang"] == lang:
+            value = term["value"]
+            if isinstance(value, str) and value:
+                return value
+    except (KeyError, TypeError):
+        return None
+    return None
+
+
 def updateTriple(
     template="",
     insert=True,
@@ -146,6 +165,7 @@ def updateTriple(
     lang=None,
     dui=None,
     cache=None,
+    expected=None,
 ):
 
     if not template:
@@ -178,6 +198,7 @@ def updateTriple(
         predicate=predicate,
         value=value,
         lang=lang,
+        expected=expected,
     )
     # pp.pprint(sparql)
 
@@ -188,7 +209,8 @@ def updateTriple(
         "Connection": "close",
     }
 
-    app.logger.debug(sparql)
+    if expected is None:
+        app.logger.debug(sparql)
 
     try:
         with closing(
@@ -200,6 +222,8 @@ def updateTriple(
 
             if stat == 200 or stat == 204:
                 clear_cached(dui=dui, cache=cache)
+                if expected is not None:
+                    return note_value(uri, predicate, lang) == (value if insert else "")
                 return True
 
     except requests.exceptions.RequestException as err:

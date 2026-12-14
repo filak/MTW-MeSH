@@ -7,7 +7,7 @@
     <li class="list-inline-item align-middle ml-2">
         {% if event %}
             <a class="mt-1 btn btn-primary btn-sm"
-               href="{{ url_for('approve', status=status, userid=userid, username=username) }}"
+               href="{{ url_for('approve', status=status, userid=userid, username=username, year=year) }}"
                role="button"
                title="Clear event"
                aria-label="Clear event">

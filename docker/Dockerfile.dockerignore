@@ -9,7 +9,6 @@
 !instance/conf/
 !instance/conf/mtw.ini
 !instance/conf/mesh_Jena5.ttl
-!instance/conf/structure.json
 !instance/conf/mesh_tree_top_cs.json
 !instance/conf/mesh_tree_top_fr.json
 !instance/conf/norm_chars_table.tsv.txt

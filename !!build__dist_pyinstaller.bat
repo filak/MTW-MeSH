@@ -63,7 +63,12 @@ echo Copying files from: static, templates, resources ...
 xcopy %srcDir%\static %targetDir%\static /I /E /Q /Y
 xcopy %srcDir%\templates %targetDir%\templates /I /E /Q /Y
 xcopy %sharedTemplates% %targetDir%\templates /I /E /Q /Y
+if not exist "%resDir%\mtw\structure.json" (
+    echo ERROR: Missing %resDir%\mtw\structure.json >&2
+    exit /b 1
+)
 xcopy %resDir% %targetDir%\instance\resources /I /E /Q /Y
+if errorlevel 1 exit /b 1
 if not exist "instance\conf\norm_chars_table.tsv.txt" (
     echo ERROR: Missing instance\conf\norm_chars_table.tsv.txt >&2
     exit /b 1
@@ -80,7 +85,7 @@ if not exist %targetDir%\instance\db mkdir %targetDir%\instance\db
 echo. > %logFile%
 
 set fileHandle=mtw
-set extras=--paths src --add-data %resDir%/pyuca/*.txt;pyuca %migrationData% %postgresData% --add-data instance/conf/mtw-dist.ini;mtw/defaults/conf --add-data instance/conf/mesh.ttl;mtw/defaults/conf --add-data instance/conf/structure.json;mtw/defaults/conf --add-data instance/conf/mesh_tree_top_*.json;mtw/defaults/conf --add-data instance/conf/norm_chars_table.tsv.txt;mtw/defaults/conf --add-data %resDir%/pyuca;mtw/defaults/resources/pyuca
+set extras=--paths src --add-data %resDir%/pyuca/*.txt;pyuca %migrationData% %postgresData% --add-data instance/conf/mtw-dist.ini;mtw/defaults/conf --add-data instance/conf/mesh.ttl;mtw/defaults/conf --add-data instance/conf/mesh_tree_top_*.json;mtw/defaults/conf --add-data instance/conf/norm_chars_table.tsv.txt;mtw/defaults/conf --add-data %resDir%/pyuca;mtw/defaults/resources/pyuca --add-data %resDir%/mtw;mtw/defaults/resources/mtw
 set subdir=
 call:buildFiles
 if errorlevel 1 exit /b 1

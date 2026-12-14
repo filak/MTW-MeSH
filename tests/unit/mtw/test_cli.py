@@ -473,6 +473,30 @@ def test_prepare_preserves_files_and_excludes_private_source_defaults(tmp_path):
     assert (settings.instance_dir / "_data/backups/sets").is_dir()
 
 
+def test_prepare_copies_structure_resource_to_downloads(tmp_path):
+    settings, _ = settings_for(tmp_path / "instance", "instance", "prepare")
+    defaults = tmp_path / "defaults"
+    write_ini(defaults)
+    resource = defaults / "resources/mtw/structure.json"
+    resource.parent.mkdir(parents=True)
+    resource.write_text('{"descriptors": {}}', encoding="utf-8")
+    settings.defaults = defaults
+    manager = InstanceManager(settings)
+    manager.prepare()
+    selected = settings.instance_dir / "resources/mtw/structure.json"
+    output = settings.instance_dir / "_data/out/structure.json"
+    assert selected.read_bytes() == resource.read_bytes()
+    assert output.read_bytes() == resource.read_bytes()
+    assert not (settings.instance_dir / "conf/structure.json").exists()
+    output.write_text("retained download", encoding="utf-8")
+    manager.prepare()
+    assert output.read_text(encoding="utf-8") == "retained download"
+    output.unlink()
+    selected.write_text("custom instance structure", encoding="utf-8")
+    manager.prepare()
+    assert output.read_text(encoding="utf-8") == "custom instance structure"
+
+
 def test_prepare_uses_bundled_distribution_config(tmp_path):
     settings, _ = settings_for(tmp_path / "instance", "instance", "prepare")
     defaults = tmp_path / "defaults"

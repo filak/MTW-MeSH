@@ -15,7 +15,6 @@ class BuildWithDefaults(build_py):
         source = Path(__file__).parent / "instance"
         destination = Path(self.build_lib) / "mtw/defaults"
         for pattern in (
-            "conf/structure.json",
             "conf/mesh_tree_top_cs.json",
             "conf/mesh_tree_top_fr.json",
             "conf/mtw.ini",

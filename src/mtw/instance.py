@@ -148,7 +148,6 @@ class InstanceManager:
         patterns = (
             "conf/mtw.ini",
             "conf/mesh.ttl",
-            "conf/structure.json",
             "conf/mesh_tree_top_cs.json",
             "conf/mesh_tree_top_fr.json",
             "conf/norm_chars_table.tsv.txt",
@@ -175,6 +174,10 @@ class InstanceManager:
             "_data/backups/sets",
         ):
             (self.INSTANCE / directory).mkdir(parents=True, exist_ok=True)
+        structure = self.INSTANCE / "resources/mtw/structure.json"
+        output_structure = self.INSTANCE / "_data/out/structure.json"
+        if structure.is_file() and not output_structure.exists():
+            self.copy_new(structure, output_structure)
         self.own_files()
         LOG.info("Instance prepared. Review instance/conf/mtw.ini before installation")
 

@@ -641,7 +641,7 @@ PostgreSQL runtime modules, and public preparation defaults under `mtw/defaults`
 Bundle `mtw-dist.ini` instead of the local `mtw.ini`. During instance preparation,
 use this distribution configuration only when no packaged `mtw.ini` exists.
 Preserve an existing target configuration. Bundle only the public configuration
-files listed by the build and the `resources/pyuca` data. Exclude credentials,
+files listed by the build and the `resources/pyuca` and `resources/mtw` data. Exclude credentials,
 databases, and runtime counters.
 CLI application contexts set `MTW_INSTANCE_DIR` in the Flask configuration so
 shared path resolution honors the selected instance in frozen executables.
@@ -655,6 +655,13 @@ to `dist/instance/conf/`:
 
 Require at least one `mesh_tree_top_*.json` source file. Stop the build if a required
 source file is missing or a copy fails.
+
+Use `instance/resources/mtw/structure.json` as the authoritative JSON export
+structure example. Include `resources/mtw` in distribution resources and packaged
+preparation defaults. During instance preparation, copy the selected instance's
+`resources/mtw/structure.json` to `_data/out/structure.json` when the destination
+is missing. Preserve an existing destination. The management download link serves
+this output copy.
 
 ## Verification
 

@@ -312,6 +312,58 @@ Do not read an `EXP_DIR` configuration override. Use the same temporary director
 in both processes.
 Preserve output filenames, compression formats, refresh intervals, and file locks.
 
+## New translation listings
+
+Read optional `[appconf] NEW_AFTER` from the main INI as a strict `YYYY-MM-DD`
+date. Reject invalid dates during configuration loading. Load a configured date
+as timezone-aware midnight UTC. An absent or empty value disables the date limit.
+Apply `Audit.created >= NEW_AFTER` to all new-listing queries before grouping or
+deduplication. Retain the `TARGET_YEAR` filter. Later edits and approvals must
+not include additions from before this date. Keep the statistics unchanged.
+
+The MTW app lists newly translated preferred concepts at `/new/list:Preferred`.
+Require login. Read distinct descriptor IDs from concept audit records for
+`TARGET_YEAR`, event `update_concept`, and the `NEW => ` detail prefix.
+Include `updated`, `pending`, and `approved` states. Exclude rejected records.
+Sort by the latest qualifying `Audit.created` timestamp for each descriptor,
+newest first. Use the descriptor ID to order equal timestamps. Keep this order
+after the RDF lookup. Edits and approval timestamps do not affect this order.
+Resolve the IDs against current RDF preferred concepts and preferred terms.
+Use the configured target language. Do not retain entries without a current
+preferred translation or apply the ToDo result limit to this listing.
+Keep the relational lookup in the MTW app. The worker must not read audit data.
+
+List new preferred terms of nonpreferred source concepts at
+`/new/list:nonPreferred`. Use the title `Non-Preferred concepts: preferred terms`.
+Apply the same year, event, state, and newest-first rules. Use audit snapshots
+because nonpreferred edits do not use the `NEW => ` detail prefix.
+Require a target-language preferred term in the new snapshot and none in the
+old snapshot. Skip missing or malformed snapshots and custom target concepts.
+Deduplicate descriptor and concept pairs by their latest qualifying addition.
+Use the exact pairs for the RDF lookup. Require a current source nonpreferred
+concept with a target-language preferred term and no not-translatable flag.
+Show each matching concept and its current translation under its descriptor.
+
+List new translated scope notes of preferred source concepts at
+`/new/list:ScopeNote`. Use the title `Preferred concepts: scope notes`.
+Read `insert_scopeNoteTrx` audit events. Apply the same year, date, state,
+deduplication, and newest-first rules to descriptor and concept pairs.
+Exclude later note edits, English-note events, and custom target concept IDs.
+Require the exact concept to be preferred in the current RDF and to have a
+current scope note with the configured target-language tag. A translated
+preferred term is optional. Reuse the descriptor result links and current labels.
+
+List new translated scope notes of nonpreferred source concepts at
+`/new/list:nonPrefScopeNote`. Use the title `Non-Preferred concepts: scope notes`.
+Reuse the scope-note audit selection and ordering rules. Require the exact
+descriptor and concept pair to have a current `meshv:concept` relation and no
+`meshv:preferredConcept` relation. Require a current target-language scope note.
+A translated preferred term is optional.
+
+The statistics show a net change from the initial totals. The listing shows
+recorded additions that still have translations. Imports, removals, repeated
+additions, and the statistics refresh interval can produce different counts.
+
 ## Concept proposal rejection
 
 Use the event stored in the audit record to select the automatic rollback.

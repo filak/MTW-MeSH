@@ -1,5 +1,7 @@
 """MTW database services. Preserve existing function and result contracts."""
 
+import json
+import re
 import uuid
 from flask import current_app as app
 from sqlalchemy import delete, func, insert, literal_column, select, union, update
@@ -210,6 +212,125 @@ def getTargetYears():
             .order_by(Audit.targetyear)
         )
     )
+
+
+def getNewlyTranslatedPreferredDuis(targetyear: int | None = None) -> list[str]:
+    """Return descriptors by latest preferred translation addition, newest first."""
+    statement = (
+        select(Audit.dui)
+        .where(
+            Audit.targetyear == _year(targetyear),
+            Audit.otype == "concept",
+            Audit.event == "update_concept",
+            Audit.detail.like("NEW => %"),
+            Audit.tstate.in_(("updated", "pending", "approved")),
+            Audit.dui.is_not(None),
+            Audit.dui != "",
+        )
+        .group_by(Audit.dui)
+        .order_by(func.max(Audit.created).desc(), Audit.dui)
+    )
+    if app.config.get("NEW_AFTER") is not None:
+        statement = statement.where(Audit.created >= app.config["NEW_AFTER"])
+    return list(db.session.scalars(statement))
+
+
+def getNewlyTranslatedNonPreferredConcepts(
+    targetyear: int | None = None,
+) -> list[dict[str, str]]:
+    """Return source concept additions from audit snapshots, newest first."""
+    statement = (
+        select(Audit.dui, Audit.opid, Audit.params)
+        .where(
+            Audit.targetyear == _year(targetyear),
+            Audit.otype == "concept",
+            Audit.event == "update_concept",
+            Audit.tstate.in_(("updated", "pending", "approved")),
+            Audit.dui.is_not(None),
+            Audit.dui != "",
+            Audit.params.is_not(None),
+        )
+        .order_by(Audit.created.desc(), Audit.dui, Audit.opid, Audit.id.desc())
+    )
+    if app.config.get("NEW_AFTER") is not None:
+        statement = statement.where(Audit.created >= app.config["NEW_AFTER"])
+    target_lang = app.config["TARGET_LANG"].lower()
+
+    def has_preferred_term(terms: list) -> bool:
+        return any(
+            isinstance(term, dict)
+            and term.get("ttype") == "B"
+            and isinstance(term.get("prefLabel"), str)
+            and term["prefLabel"].strip()
+            and str(term.get("lang", "")).lower() == target_lang
+            for term in terms
+        )
+
+    result = []
+    seen = set()
+    for row in _rows(statement):
+        if not re.fullmatch(r"M[0-9]{6,9}", row["opid"] or ""):
+            continue
+        try:
+            params = json.loads(row["params"])
+        except (ValueError, TypeError):
+            continue
+        if not isinstance(params, dict):
+            continue
+        curi = app.config["SOURCE_NS"] + row["opid"]
+        if params.get("curi") != curi:
+            continue
+        old, new = params.get("old"), params.get("new")
+        if not isinstance(old, dict) or not isinstance(new, dict):
+            continue
+        if "preferredConcept" in (old.get("rel"), new.get("rel")):
+            continue
+        old_terms, new_terms = old.get("terms"), new.get("terms")
+        if not isinstance(old_terms, list) or not isinstance(new_terms, list):
+            continue
+        if not all(
+            isinstance(term, dict)
+            and term.get("ttype") in ("B", "N")
+            and isinstance(term.get("prefLabel"), str)
+            and isinstance(term.get("lang"), str)
+            for term in old_terms + new_terms
+        ):
+            continue
+        key = (row["dui"], curi)
+        if (
+            key not in seen
+            and not has_preferred_term(old_terms)
+            and has_preferred_term(new_terms)
+        ):
+            result.append({"dui": row["dui"], "curi": curi})
+            seen.add(key)
+    return result
+
+
+def getNewlyTranslatedScopeNoteConcepts(
+    targetyear: int | None = None,
+) -> list[dict[str, str]]:
+    """Return source concepts by latest translated scope-note addition."""
+    statement = (
+        select(Audit.dui, Audit.opid)
+        .where(
+            Audit.targetyear == _year(targetyear),
+            Audit.otype == "concept",
+            Audit.event == "insert_scopeNoteTrx",
+            Audit.tstate.in_(("updated", "pending", "approved")),
+            Audit.dui.is_not(None),
+            Audit.dui != "",
+        )
+        .group_by(Audit.dui, Audit.opid)
+        .order_by(func.max(Audit.created).desc(), Audit.dui, Audit.opid)
+    )
+    if app.config.get("NEW_AFTER") is not None:
+        statement = statement.where(Audit.created >= app.config["NEW_AFTER"])
+    return [
+        {"dui": row["dui"], "curi": app.config["SOURCE_NS"] + row["opid"]}
+        for row in _rows(statement)
+        if re.fullmatch(r"M[0-9]{6,9}", row["opid"] or "")
+    ]
 
 
 def _month(column):

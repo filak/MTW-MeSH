@@ -65,7 +65,15 @@
                 <span class="mtw-stats font-weight-light text-success">{{ in_desc_t_pterm | numberFormat }}</span>
             </li>
             <li class="text-right">
-                <span class="mtw-stats font-weight-light text-info mtw-stats-new">{{ nw_desc_t_pterm | numberFormat }}</span>
+                <span class="mtw-stats font-weight-light text-info mtw-stats-new">
+                    {% if nw_desc_t_pterm > 0 %}
+                        <a href="{{ url_for('new_translations', tlist='Preferred') }}"
+                           title="Show newly translated preferred terms"
+                           class="text-info">{{ nw_desc_t_pterm | numberFormat }}</a>
+                    {% else %}
+                        {{ nw_desc_t_pterm | numberFormat }}
+                    {% endif %}
+                </span>
             </li>
             <li class="text-right">
                 <span class="mtw-stats font-weight-light text-secondary">
@@ -96,7 +104,15 @@
                 <span class="mtw-stats font-weight-light text-success">{{ in_con_t_pterm | numberFormat }}</span>
             </li>
             <li class="text-right">
-                <span class="mtw-stats font-weight-light text-info mtw-stats-new">{{ nw_con_t_pterm | numberFormat }}</span>
+                <span class="mtw-stats font-weight-light text-info mtw-stats-new">
+                    {% if nw_con_t_pterm > 0 %}
+                        <a href="{{ url_for('new_translations', tlist='nonPreferred') }}"
+                           title="Show newly translated nonpreferred concepts"
+                           class="text-info">{{ nw_con_t_pterm | numberFormat }}</a>
+                    {% else %}
+                        {{ nw_con_t_pterm | numberFormat }}
+                    {% endif %}
+                </span>
             </li>
             <li class="text-right">
                 <span class="mtw-stats font-weight-light text-secondary">
@@ -178,7 +194,15 @@
                 <span class="mtw-stats font-weight-light text-success">{{ in_desc_t_scn | numberFormat }}</span>
             </li>
             <li class="text-right">
-                <span class="mtw-stats font-weight-light text-info mtw-stats-new">{{ nw_desc_t_scn | numberFormat }}</span>
+                <span class="mtw-stats font-weight-light text-info mtw-stats-new">
+                    {% if nw_desc_t_scn > 0 %}
+                        <a href="{{ url_for('new_translations', tlist='ScopeNote') }}"
+                           title="Show newly translated scope notes"
+                           class="text-info">{{ nw_desc_t_scn | numberFormat }}</a>
+                    {% else %}
+                        {{ nw_desc_t_scn | numberFormat }}
+                    {% endif %}
+                </span>
             </li>
             <li class="text-right">
                 <span class="mtw-stats font-weight-light text-secondary">
@@ -209,7 +233,15 @@
                 <span class="mtw-stats font-weight-light text-success">{{ in_desc_t_scnx | numberFormat }}</span>
             </li>
             <li class="text-right">
-                <span class="mtw-stats font-weight-light text-info mtw-stats-new">{{ nw_desc_t_scnx | numberFormat }}</span>
+                <span class="mtw-stats font-weight-light text-info mtw-stats-new">
+                    {% if nw_desc_t_scnx > 0 %}
+                        <a href="{{ url_for('new_translations', tlist='nonPrefScopeNote') }}"
+                           title="Show newly translated nonpreferred scope notes"
+                           class="text-info">{{ nw_desc_t_scnx | numberFormat }}</a>
+                    {% else %}
+                        {{ nw_desc_t_scnx | numberFormat }}
+                    {% endif %}
+                </span>
             </li>
             <li class="text-right">
                 <span class="mtw-stats font-weight-light text-secondary">

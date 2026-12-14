@@ -1,7 +1,11 @@
 {% extends "_layout.html" %}
 {% set state_search = "active" %}
 {% block title %}
-    Search
+    {% if dui %}
+        {{ dui }} - {{ descriptor.labels.en }}
+    {% else %}
+        Search
+    {% endif %}
 {% endblock %}
 {% block pagetitle %}
     <strong>Search | Translate</strong>

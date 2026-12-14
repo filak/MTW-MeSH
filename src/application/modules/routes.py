@@ -227,6 +227,55 @@ def todo(tlist):
     return render_template("todo.html", tlist_check=tlist_check, tlist=tlist, hits=hits)
 
 
+@app.route("/new/list:<tlist>", methods=["GET"])
+@login_required
+def new_translations(tlist: str) -> str:
+    """List current term and scope-note additions in the configured MeSH year."""
+    if tlist.lower() == "preferred":
+        query = mdb.getNewlyTranslatedPreferredDuis()
+        positions = {(dui, ""): index for index, dui in enumerate(query)}
+        template = "reports/new_Preferred"
+        list_title = "Preferred concepts: preferred terms"
+    elif tlist.lower() == "nonpreferred":
+        query = mdb.getNewlyTranslatedNonPreferredConcepts()
+        positions = {
+            (item["dui"], item["curi"]): index for index, item in enumerate(query)
+        }
+        template = "reports/new_nonPreferred"
+        list_title = "Non-Preferred concepts: preferred terms"
+    elif tlist.lower() == "scopenote":
+        query = mdb.getNewlyTranslatedScopeNoteConcepts()
+        positions = {
+            (item["dui"], item["curi"]): index for index, item in enumerate(query)
+        }
+        template = "reports/new_ScopeNote"
+        list_title = "Preferred concepts: scope notes"
+    elif tlist.lower() == "nonprefscopenote":
+        query = mdb.getNewlyTranslatedScopeNoteConcepts()
+        positions = {
+            (item["dui"], item["curi"]): index for index, item in enumerate(query)
+        }
+        template = "reports/new_nonPrefScopeNote"
+        list_title = "Non-Preferred concepts: scope notes"
+    else:
+        abort(404)
+
+    hits = None
+    if query:
+        data = shared_sparql.getSparqlData(template, query=query)
+        if data is None:
+            abort(503)
+        hits = sparql.parseSparqlData(data)
+        if hits:
+            hits["results"]["bindings"].sort(
+                key=lambda row: positions[
+                    (row["d"]["repr"], row.get("c", {}).get("value", ""))
+                ]
+            )
+
+    return render_template("new_translations.html", hits=hits, list_title=list_title)
+
+
 @app.route("/update_clipboard/", defaults={"dui": ""}, methods=["POST"])
 @app.route("/update_clipboard/dui:<dui>", methods=["POST"])
 @login_required

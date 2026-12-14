@@ -1,0 +1,26 @@
+{% include 'sparql/_namespaces.sparql' %}
+
+SELECT DISTINCT ?label ?d ?c ?type ?active ?val ?scnt ?lockedBy ?tui
+WHERE {
+  VALUES (?d ?c) {
+    {% for item in query %}
+      ({{ (config.SOURCE_NS ~ item.dui) | sparql_resource }} {{ item.curi | sparql_resource }})
+    {% endfor %}
+  }
+  ?d meshv:preferredConcept ?c ;
+     rdf:type ?type ;
+     rdfs:label ?label .
+  FILTER(?type IN(meshv:TopicalDescriptor,meshv:GeographicalDescriptor,meshv:PublicationType,meshv:CheckTag,meshv:Qualifier))
+  FILTER(lang(?label) = 'en')
+  ?c mesht:scopeNote ?scnt .
+  FILTER(lang(?scnt) = {{ lang | sparql_literal }})
+  OPTIONAL {
+    ?c mesht:preferredTerm ?term .
+    ?term mesht:prefLabel ?val .
+    FILTER(lang(?val) = {{ lang | sparql_literal }})
+  }
+  BIND(STRAFTER(STR(?c), {{ config.SOURCE_NS | sparql_literal }}) AS ?tui)
+  BIND(NOT EXISTS { ?d meshv:active false } AS ?active)
+  OPTIONAL { ?d mesht:lockedBy ?lockedBy }
+}
+ORDER BY ?label ?d ?c

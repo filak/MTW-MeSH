@@ -70,6 +70,18 @@ operational links and use a matching branch or tag when version-specific.
 
 ## Command execution
 
+- Use the project virtual environment for all repository Python commands.
+  Select `.venv` first, then `venv` if `.venv` does not exist.
+- Invoke the selected interpreter by its explicit path. On Windows, use
+  `.\.venv\Scripts\python.exe`; on Linux, use `.venv/bin/python`.
+  Substitute `venv` when that is the selected environment.
+- Before the first Python command in a session, verify the selected interpreter
+  with `-c "import sys; print(sys.executable); print(sys.version)"`.
+- Run Python tools and dependency commands through that interpreter with
+  `-m black`, `-m flake8`, `-m pytest`, `-m djlint`, or `-m pip` as applicable.
+- If the environment or a required tool is unavailable, report the exact
+  environment checked. Do not fall back to system Python or infer that a tool
+  is missing from the project because it is missing from another interpreter.
 - Execute each verification command as a separate tool invocation.
 - Avoid combining tests, linting, Git inspection, and searches into one
   PowerShell script.

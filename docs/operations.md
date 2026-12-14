@@ -5,6 +5,21 @@ For container commands, use [complete Docker backup and restore](docker.md#back-
 or [host development operations](docker-development.md).
 Use the [management CLI reference](cli.md) for options and input limits.
 
+## Set the new-translation start date
+
+In the selected `conf/mtw.ini`, set the English MeSH update date:
+
+```ini
+[appconf]
+NEW_AFTER = 2026-12-13
+```
+
+Use the `YYYY-MM-DD` format. New translation listings include additions from
+midnight UTC on this date. The MeSH year filter also applies.
+If the value is absent or empty, the listings have no date limit.
+This setting does not change the statistics.
+Restart the MTW app after a change.
+
 ## Before maintenance
 
 Record the application version, selected INI, instance directory, database backend,

@@ -7,6 +7,7 @@ import json
 import os
 import sys
 import time
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 from flask import abort
@@ -88,6 +89,18 @@ def getLocalConfValue(conf, fp=""):
 
         d["DEFAULT_THEME"] = conf.get(section, "DEFAULT_THEME", fallback="slate")
         d["TARGET_YEAR"] = conf.get(section, "TARGET_YEAR")
+        new_after = conf.get(section, "NEW_AFTER", fallback="").strip()
+        d["NEW_AFTER"] = None
+        if new_after:
+            try:
+                start_date = date.fromisoformat(new_after)
+                if start_date.isoformat() != new_after:
+                    raise ValueError
+            except ValueError as exc:
+                raise ValueError("NEW_AFTER must use a valid YYYY-MM-DD date") from exc
+            d["NEW_AFTER"] = datetime.combine(
+                start_date, datetime.min.time(), tzinfo=timezone.utc
+            )
         d["PREV_YEAR_DEF"] = conf.get(section, "PREV_YEAR_DEF")
         d["PREV_YEARS"] = conf.get(section, "PREV_YEARS").strip().split(",")
         d["REVISED_AFTER"] = conf.get(section, "REVISED_AFTER")

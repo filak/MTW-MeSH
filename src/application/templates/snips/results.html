@@ -26,6 +26,10 @@
         </ul>
         <div class="form-group">
             {% for row in hits['results']['bindings'] %}
+                {% set checkbox_id = "customCheckAppend-" ~ row['d']['repr'] %}
+                {% if row.c %}
+                    {% set checkbox_id = checkbox_id ~ "-" ~ row['c']['repr'] %}
+                {% endif %}
                 {% if dui == row["d"]["repr"] %}
                     {% set TEXT_STYLE = "font-weight-bold" %}
                 {% endif %}
@@ -46,11 +50,10 @@
                         <div class="custom-control custom-checkbox pt-1 pb-1">
                             <input type="checkbox"
                                    class="custom-control-input align-middle {{ invisible }}"
-                                   id="customCheckAppend-{{ row['d']['repr'] }}"
+                                   id="{{ checkbox_id }}"
                                    name="{{ row['d']['repr'] }}___append"
                                    value="{{ row['label']['value'] }}">
-                            <label class="custom-control-label"
-                                   for="customCheckAppend-{{ row['d']['repr'] }}">&nbsp;</label>
+                            <label class="custom-control-label" for="{{ checkbox_id }}">&nbsp;</label>
                         </div>
                     </div>
                     <legend class="col-form-label col pt-1 pb-1">

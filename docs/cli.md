@@ -83,6 +83,7 @@ For native commands, use the INI or environment variables instead of `.env`.
 | `--fuseki-base` | `FUSEKI_BASE` | `FUSEKI_BASE` | Command's working directory |
 | `--assembler` | `MTW_ASSEMBLER` | `ASSEMBLER` | `INSTANCE/conf/mesh.ttl` |
 | `--java` | `MTW_JAVA` | `JAVA` | `JAVA_HOME`, then `java` on `PATH` |
+| `--java-options` | None | `JAVA_OPTIONS` | Empty |
 
 Select Java in this order: `--java`, `MTW_JAVA`, `[management] JAVA`,
 `JAVA_HOME`, then `java` on `PATH`. For the first three settings, specify an
@@ -91,6 +92,24 @@ directory. With `JAVA_HOME`, the CLI selects `bin/java.exe` on Windows or
 `bin/java` on Linux. If the selected executable cannot run, the command fails.
 It does not try a lower-priority setting.
 Environment settings do not need matching entries in `[management]`.
+
+Set `[management] JAVA_OPTIONS` for JVM options used by all native RDF commands,
+including Fuseki serving. For example:
+
+```ini
+[management]
+JAVA_OPTIONS = --add-modules=jdk.incubator.vector -Xmx8g
+```
+
+Use `--java-options="--add-modules=jdk.incubator.vector -Xmx8g"` to replace the
+INI value for one command. Use `--java-options=""` to disable configured options.
+Use the `=` form when the value starts with `-`.
+Separate options with spaces. Quote an argument that contains spaces, such as
+`"-Dexample.path=C:/Program Files/example"`. Use forward slashes in Windows paths.
+Options use shell-style quoting, but no shell expansion or execution occurs.
+If the setting is absent, MTW adds no JVM options. For existing installations,
+add `JAVA_OPTIONS = --add-modules=jdk.incubator.vector` to the active INI to
+retain the previous vector-module setting. This does not make Java 11 compatible.
 
 `JENA_HOME` selects the Jena distribution that contains `lib/`.
 `FUSEKI_HOME` selects the Fuseki distribution that contains `fuseki-server.jar`.
@@ -181,7 +200,7 @@ Public environment overrides also include `MTW_CSRF_COOKIE_SECURE`,
 `MTW_API_STATUS`, `MTW_SPARQL_HOST`, and `MTW_SPARQL_DATASET`.
 The native Fuseki serve command accepts a port but no bind-address option.
 Restrict its network access with host or container networking rules.
-Native Java commands accept JVM options through the standard `JDK_JAVA_OPTIONS`
+Native Java commands also accept JVM options through the standard `JDK_JAVA_OPTIONS`
 environment variable. See [native Java memory](rdf.md#native-java-memory)
 for the heap setting and [Windows services](windows.md#install-windows-services)
 for service environments.

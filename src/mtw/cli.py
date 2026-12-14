@@ -32,6 +32,7 @@ def parser() -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]:
         "fuseki-base",
         "assembler",
         "java",
+        "java-options",
     ):
         common.add_argument("--" + option)
     common.add_argument(

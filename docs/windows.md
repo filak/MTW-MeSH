@@ -68,6 +68,7 @@ Do not initialize an existing database or replace its keys and counter.
    FUSEKI_HOME = C:/Programs/apache-jena-fuseki-5.6.0
    FUSEKI_BASE = D:/MTW/rdf-2026
    JAVA = C:/Programs/Java/jdk-21/bin/java.exe
+   JAVA_OPTIONS = --add-modules=jdk.incubator.vector
    BACKUP_DIR = D:/MTW/backups
    ```
 

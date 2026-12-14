@@ -525,8 +525,13 @@ and `MTW_SESSIONS` as explicit INI overrides.
 Also support these settings for native execution.
 
 Use the maintained RDF assembler for normal operations. Invoke Java
-directly without Windows batch scripts or a shell. Include
-`--add-modules=jdk.incubator.vector` for Jena tools and direct Jena JAR calls.
+directly without Windows batch scripts or a shell. Resolve JVM options from
+`--java-options`, then `[management] JAVA_OPTIONS`, then an empty value.
+The command-line value replaces the INI value, including an explicit empty value.
+Split options with `shlex.split` and insert them after the Java executable for
+Jena tools and direct Jena JAR calls. Do not expand shell expressions.
+The supplied INI template documents `--add-modules=jdk.incubator.vector` as an
+optional setting.
 Resolve the Java executable in this order: `--java`, `MTW_JAVA`,
 `[management] JAVA`, `JAVA_HOME`, then
 `java` on `PATH`. Resolve `JAVA_HOME` to `bin/java.exe` on Windows or `bin/java`

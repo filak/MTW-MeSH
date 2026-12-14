@@ -441,7 +441,12 @@ class RdfManager:
     def command(self, arguments: list[str]) -> list[str]:
         """Resolve a portable Java invocation for an existing Jena operation."""
         return (
-            java_command(arguments[0], self.settings.java, self.settings.jena_home)
+            java_command(
+                arguments[0],
+                self.settings.java,
+                self.settings.jena_home,
+                self.settings.java_options,
+            )
             + arguments[1:]
         )
 

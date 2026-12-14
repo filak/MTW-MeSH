@@ -127,6 +127,47 @@ def test_java_selection_precedence(tmp_path, monkeypatch):
     assert selected.java == str(cli_java)
 
 
+@pytest.mark.parametrize("tool", ["riot", "java"])
+def test_java_options_configuration_and_command_line(tmp_path, tool):
+    (tmp_path / "jena/lib").mkdir(parents=True)
+    write_ini(
+        tmp_path,
+        "[management]\nJAVA_OPTIONS=--add-modules=jdk.incubator.vector "
+        '-Xmx4g "-Dexample.path=C:/Program Files/example"\n',
+    )
+    selected, _ = settings_for(tmp_path, "rdf", "serve")
+    selected.jena_home = tmp_path / "jena"
+    assert selected.java_options == (
+        "--add-modules=jdk.incubator.vector",
+        "-Xmx4g",
+        "-Dexample.path=C:/Program Files/example",
+    )
+    command = RdfManager(selected).command([tool, "--help"])
+    assert command[1:4] == list(selected.java_options)
+    assert command[-1] == "--help"
+
+    selected, _ = settings_for(
+        tmp_path, "rdf", "serve", "--java-options=-Xmx2g -Dliteral=$HOME"
+    )
+    assert selected.java_options == ("-Xmx2g", "-Dliteral=$HOME")
+    selected, _ = settings_for(tmp_path, "rdf", "serve", "--java-options=")
+    assert selected.java_options == ()
+
+
+def test_java_options_absent_or_empty(tmp_path):
+    selected, _ = settings_for(tmp_path, "rdf", "serve")
+    assert selected.java_options == ()
+    write_ini(tmp_path, "[management]\nJAVA_OPTIONS=\n")
+    selected, _ = settings_for(tmp_path, "rdf", "serve")
+    assert selected.java_options == ()
+
+
+def test_java_options_reject_unmatched_quotes_before_dispatch(tmp_path):
+    with pytest.raises(ValueError, match="Invalid JAVA_OPTIONS/--java-options"):
+        settings_for(tmp_path, "rdf", "serve", '--java-options="unfinished')
+    assert not (tmp_path / "runtime/databases/mesh").exists()
+
+
 def test_obsolete_jena_environment_variables_are_not_used(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("JENA_HOME", raising=False)
@@ -603,18 +644,24 @@ def test_java_tools_use_argument_lists_without_batch_files(tmp_path, tool, main_
     command = java_command(tool, "java", tmp_path)
     assert command == [
         "java",
-        "--add-modules=jdk.incubator.vector",
         "-cp",
         str(tmp_path / "lib/*"),
         main_class,
     ]
 
 
-def test_direct_java_enables_vector_module(tmp_path):
-    assert java_command("java", "custom-java", tmp_path) == [
+def test_direct_java_uses_supplied_options(tmp_path):
+    assert java_command(
+        "java",
+        "custom-java",
+        tmp_path,
+        ("--add-modules=jdk.incubator.vector", "-Xmx2g"),
+    ) == [
         "custom-java",
         "--add-modules=jdk.incubator.vector",
+        "-Xmx2g",
     ]
+    assert java_command("java", "custom-java", tmp_path) == ["custom-java"]
 
 
 def test_fuseki_health_reuses_ping(tmp_path, monkeypatch):

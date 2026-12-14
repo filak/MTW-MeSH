@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import os
 from pathlib import Path
 import re
+import shlex
 import tempfile
 
 ENV_SETTINGS = {
@@ -62,6 +63,7 @@ class Settings:
     overrides: frozenset[tuple[str, str]] = frozenset()
     index_dir: Path | None = None
     fuseki_base: Path | None = None
+    java_options: tuple[str, ...] = ()
 
     def overlay(self, config: configparser.ConfigParser) -> None:
         """Apply deployment overrides to another source INI without saving them."""
@@ -217,6 +219,13 @@ def resolve(args: argparse.Namespace) -> Settings:
         )
     if "/" in java or "\\" in java:
         java = str(Path(java).resolve())
+    java_options = args.java_options
+    if java_options is None:
+        java_options = config.get("management", "JAVA_OPTIONS", fallback="")
+    try:
+        java_options = tuple(shlex.split(java_options))
+    except ValueError as error:
+        raise ValueError(f"Invalid JAVA_OPTIONS/--java-options: {error}") from error
     return Settings(
         instance,
         config_path,
@@ -232,6 +241,7 @@ def resolve(args: argparse.Namespace) -> Settings:
         frozenset(overrides),
         index,
         fuseki_base,
+        java_options,
     )
 
 

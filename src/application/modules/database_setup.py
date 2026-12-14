@@ -200,6 +200,7 @@ def initialize_database() -> None:
         # Bounded keys also satisfy SQL Server index-size limits.
         for name, columns in (
             ("i_audit_year_state", "targetyear, tstate, otype"),
+            ("i_audit_targetyear_event", "targetyear, event"),
             ("i_audit_apid", "apid"),
             ("i_audit_dui", "dui"),
             ("i_audit_user", "userid, targetyear"),

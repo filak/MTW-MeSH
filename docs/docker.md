@@ -180,6 +180,11 @@ The explicit volume names do not change with `COMPOSE_PROJECT_NAME`.
 1. Correct the reported error. For a missing input, check the host file and its
    container path before retrying.
 2. Stop Fuseki and all writers.
+
+   ```
+   docker compose down
+   ```
+
 3. Repeat the failed `rdf clean`, `rdf restore`, or `rdf update` command with `--retry`.
    Keep the same volume and input options. For example:
 

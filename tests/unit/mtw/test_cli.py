@@ -706,7 +706,7 @@ def test_direct_java_uses_supplied_options(tmp_path):
     assert java_command("java", "custom-java", tmp_path) == ["custom-java"]
 
 
-def test_fuseki_health_reuses_ping(tmp_path, monkeypatch):
+def test_fuseki_health_reuses_ping(tmp_path, monkeypatch, capsys):
     requested = []
 
     class Response:
@@ -725,6 +725,45 @@ def test_fuseki_health_reuses_ping(tmp_path, monkeypatch):
     )
     assert cli.main(["--instance-dir", str(tmp_path), "fuseki-health"]) == 0
     assert requested == [("http://127.0.0.1:3030/$/ping", 3)]
+    assert capsys.readouterr().out == "OK\n"
+
+
+@pytest.mark.parametrize("windows", [False, True])
+def test_fuseki_health_reports_stopped(tmp_path, monkeypatch, capsys, caplog, windows):
+    reason = ConnectionRefusedError(errno.ECONNREFUSED, "refused")
+    if windows:
+        reason = OSError("refused")
+        reason.winerror = 10061
+
+    def refused_ping(*args, **kwargs):
+        raise URLError(reason)
+
+    monkeypatch.setattr(cli, "urlopen", refused_ping)
+    assert cli.main(["--instance-dir", str(tmp_path), "fuseki-health"]) == 1
+    assert capsys.readouterr().out == "STOPPED\n"
+    assert not caplog.records
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        URLError(TimeoutError("timed out")),
+        TimeoutError("timed out"),
+        URLError(OSError("name resolution failed")),
+        HTTPError("http://localhost:3030/$/ping", 401, "Unauthorized", {}, None),
+        ValueError("Service is not ready"),
+    ],
+)
+def test_fuseki_health_keeps_inconclusive_errors(
+    tmp_path, monkeypatch, capsys, caplog, error
+):
+    def failed_ping(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr(cli, "urlopen", failed_ping)
+    assert cli.main(["--instance-dir", str(tmp_path), "fuseki-health"]) == 1
+    assert capsys.readouterr().out == ""
+    assert "Operation failed" in caplog.text
 
 
 @pytest.mark.parametrize(

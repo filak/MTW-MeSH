@@ -366,6 +366,8 @@ def main(argv: list[str] | None = None) -> int:
         settings = resolve(args)
         configure_cli_log(settings.instance_dir)
         dispatch(settings, args)
+        if args.command == "fuseki-health":
+            print("OK")
         return 0
     except KeyboardInterrupt:
         LOG.error(
@@ -373,6 +375,14 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 130
     except Exception as error:
+        if args.command == "fuseki-health" and isinstance(error, URLError):
+            reason = error.reason
+            if isinstance(reason, OSError) and (
+                reason.errno == errno.ECONNREFUSED
+                or getattr(reason, "winerror", None) == 10061
+            ):
+                print("STOPPED")
+                return 1
         LOG.error(
             "Operation failed (%s). Check configuration, storage locks, and retained backups",
             type(error).__name__,

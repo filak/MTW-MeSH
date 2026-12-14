@@ -174,7 +174,11 @@ Do not initialize a management database restored from backup.
    For a new English-only dataset, check translated search after creating and approving translations.
    For restored translation data, check translated search before enabling writes.
 
-Stop Fuseki with `docker compose down`.
+Stop Fuseki Docker with:
+
+   ```
+   docker compose down
+   ```
 
 ## Management CLI
 

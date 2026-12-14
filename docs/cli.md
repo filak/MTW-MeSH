@@ -241,6 +241,7 @@ Do not use the worker's `--relax` option in private mode.
 | `mtw rdf ensure` | Keep a matching prepared dataset; otherwise initialize unused RDF storage. |
 | `mtw rdf backup [--name NAME.nq.gz]` | Dump all graphs from a stopped triplestore. |
 | `mtw rdf update --target-year YEAR --mesh FILE --translations FILE` | Combine new English RDF with retained translations. |
+| `mtw rdf update --target-year YEAR --mesh FILE --backup FILE` | Combine new English RDF with retained full MTW dataset backup. |
 | `mtw rdf serve [--ui]` | Serve completed RDF storage. Use the anonymous UI only on loopback. |
 | `mtw app`, `mtw worker` | Start separate existing Flask/Waitress services. |
 | `mtw app-health`, `mtw worker-health`, `mtw fuseki-health` | Check existing service endpoints. Fuseki uses `/$/ping`. |
@@ -250,6 +251,11 @@ Do not use the worker's `--relax` option in private mode.
 New 1.8.0 installations also use `INSTANCE/conf/cred/docker-initial-admin-password.txt`,
 including native installations. The filename is retained for compatibility.
 Existing installations keep their credentials.
+
+`mtw fuseki-health` prints `OK` and returns exit code `0` when Fuseki responds.
+It prints `STOPPED` and returns exit code `1` when the configured endpoint refuses
+the connection. Other failures, including timeouts and HTTP errors, log an error
+and return exit code `1`.
 
 ### RDF input formats
 

@@ -1,3 +1,28 @@
+{% macro stats_progress(id, label, initial_count, actual_count, total) %}
+    {% set maximum = [total, 1] | max %}
+    {% set completed = [[actual_count, 0] | max, [total, 0] | max] | min %}
+    {% set old = [[initial_count, 0] | max, completed] | min %}
+    {% set counts = 'Old: ' ~ (initial_count | numberFormat) ~ ' | New: ' ~ ((actual_count - initial_count) | numberFormat) ~ ' | TODO: ' ~ ((total - actual_count) | numberFormat) %}
+    <div class="mtw-stats-progress"
+         id="{{ id }}"
+         role="progressbar"
+         aria-label="{{ label }}"
+         aria-valuemin="0"
+         aria-valuemax="{{ maximum }}"
+         aria-valuenow="{{ completed }}"
+         aria-valuetext="{{ counts }}"
+         tabindex="0"
+         data-toggle="tooltip"
+         data-placement="right"
+         title="{{ counts }}">
+        {# Segment widths depend on the current statistics. #}
+        {# djlint:off H021 #}
+        <span class="bg-success" style="width: {{ 100 * old / maximum }}%"></span>
+        <span class="bg-info"
+              style="width: {{ 100 * (completed - old) / maximum }}%"></span>
+        {# djlint:on #}
+    </div>
+{% endmacro %}
 <div class="row mb-2">
     <div class="col-2"></div>
     <div class="col-3">
@@ -40,7 +65,7 @@
                 <span class="mtw-stats font-weight-light text-success">{{ in_desc_t_pterm | numberFormat }}</span>
             </li>
             <li class="text-right">
-                <span class="mtw-stats font-weight-light text-success mtw-stats-new">{{ nw_desc_t_pterm | numberFormat }}</span>
+                <span class="mtw-stats font-weight-light text-info mtw-stats-new">{{ nw_desc_t_pterm | numberFormat }}</span>
             </li>
             <li class="text-right">
                 <span class="mtw-stats font-weight-light text-secondary">
@@ -71,7 +96,7 @@
                 <span class="mtw-stats font-weight-light text-success">{{ in_con_t_pterm | numberFormat }}</span>
             </li>
             <li class="text-right">
-                <span class="mtw-stats font-weight-light text-success mtw-stats-new">{{ nw_con_t_pterm | numberFormat }}</span>
+                <span class="mtw-stats font-weight-light text-info mtw-stats-new">{{ nw_con_t_pterm | numberFormat }}</span>
             </li>
             <li class="text-right">
                 <span class="mtw-stats font-weight-light text-secondary">
@@ -108,7 +133,7 @@
                 <span class="mtw-stats font-weight-light text-success">{{ customInit | numberFormat }}</span>
             </li>
             <li class="text-right">
-                <span class="mtw-stats font-weight-light text-success mtw-stats-new">{{ customNew | numberFormat }}</span>
+                <span class="mtw-stats font-weight-light text-info mtw-stats-new">{{ customNew | numberFormat }}</span>
             </li>
         </ul>
     </div>
@@ -116,26 +141,10 @@
 <div class="row mb-4">
     <div class="col-2"></div>
     <div class="col-3">
-        <progress class="mtw-{{ session.theme }}-pb"
-                  id="pbPrefTerms"
-                  value="{{ ac_desc_t_pterm }}"
-                  max="{{ in_desc_v_pterm }}"
-                  data-toggle="tooltip"
-                  data-placement="right"
-                  title=""
-                  data-original-title="TODO:  {{ todo_desc_pterm | numberFormat }}">
-        </progress>
+        {{ stats_progress('pbPrefTerms', 'Preferred concepts: preferred terms', in_desc_t_pterm, ac_desc_t_pterm, in_desc_v_pterm) }}
     </div>
     <div class="col-3">
-        <progress class="mtw-{{ session.theme }}-pb"
-                  id="pbNonPrefTerms"
-                  value="{{ ac_con_t_pterm }}"
-                  max="{{ in_con_v_pterm }}"
-                  data-toggle="tooltip"
-                  data-placement="right"
-                  title=""
-                  data-original-title="TODO:  {{ todo_con_pterm | numberFormat }}">
-        </progress>
+        {{ stats_progress('pbNonPrefTerms', 'Nonpreferred concepts: preferred terms', in_con_t_pterm, ac_con_t_pterm, in_con_v_pterm) }}
     </div>
     <div class="col-3"></div>
 </div>
@@ -169,7 +178,7 @@
                 <span class="mtw-stats font-weight-light text-success">{{ in_desc_t_scn | numberFormat }}</span>
             </li>
             <li class="text-right">
-                <span class="mtw-stats font-weight-light text-success mtw-stats-new">{{ nw_desc_t_scn | numberFormat }}</span>
+                <span class="mtw-stats font-weight-light text-info mtw-stats-new">{{ nw_desc_t_scn | numberFormat }}</span>
             </li>
             <li class="text-right">
                 <span class="mtw-stats font-weight-light text-secondary">
@@ -200,7 +209,7 @@
                 <span class="mtw-stats font-weight-light text-success">{{ in_desc_t_scnx | numberFormat }}</span>
             </li>
             <li class="text-right">
-                <span class="mtw-stats font-weight-light text-success mtw-stats-new">{{ nw_desc_t_scnx | numberFormat }}</span>
+                <span class="mtw-stats font-weight-light text-info mtw-stats-new">{{ nw_desc_t_scnx | numberFormat }}</span>
             </li>
             <li class="text-right">
                 <span class="mtw-stats font-weight-light text-secondary">
@@ -229,7 +238,7 @@
                 <span class="mtw-stats font-weight-light text-success">{{ customScnInit | numberFormat }}</span>
             </li>
             <li class="text-right">
-                <span class="mtw-stats font-weight-light text-success mtw-stats-new">{{ customScnNew | numberFormat }}</span>
+                <span class="mtw-stats font-weight-light text-info mtw-stats-new">{{ customScnNew | numberFormat }}</span>
             </li>
         </ul>
     </div>
@@ -237,26 +246,10 @@
 <div class="row mb-4">
     <div class="col-2"></div>
     <div class="col-3">
-        <progress class="mtw-{{ session.theme }}-pb"
-                  id="pbPrefScopeNote"
-                  value="{{ ac_desc_t_scn }}"
-                  max="{{ in_desc_v_scn }}"
-                  data-toggle="tooltip"
-                  data-placement="right"
-                  title=""
-                  data-original-title="TODO:  {{ todo_desc_scn | numberFormat }}">
-        </progress>
+        {{ stats_progress('pbPrefScopeNote', 'Preferred concepts: scope notes', in_desc_t_scn, ac_desc_t_scn, in_desc_v_scn) }}
     </div>
     <div class="col-3">
-        <progress class="mtw-{{ session.theme }}-pb"
-                  id="pbNonPrefScopeNote"
-                  value="{{ ac_desc_t_scnx }}"
-                  max="{{ in_desc_v_scnx }}"
-                  data-toggle="tooltip"
-                  data-placement="right"
-                  title=""
-                  data-original-title="TODO:  {{ todo_desc_scnx | numberFormat }}">
-        </progress>
+        {{ stats_progress('pbNonPrefScopeNote', 'Nonpreferred concepts: scope notes', in_desc_t_scnx, ac_desc_t_scnx, in_desc_v_scnx) }}
     </div>
     <div class="col-3"></div>
 </div>
@@ -285,7 +278,7 @@
                 <span class="mtw-stats font-weight-light text-success">{{ in_desc_t_term | numberFormat }}</span>
             </li>
             <li class="text-right">
-                <span class="mtw-stats font-weight-light text-success mtw-stats-new">{{ ac_desc_t_term | numberFormat }}</span>
+                <span class="mtw-stats font-weight-light text-info mtw-stats-new">{{ ac_desc_t_term | numberFormat }}</span>
             </li>
         </ul>
     </div>
@@ -301,7 +294,7 @@
                 <span class="mtw-stats font-weight-light text-success">{{ in_con_t_term | numberFormat }}</span>
             </li>
             <li class="text-right">
-                <span class="mtw-stats font-weight-light text-success mtw-stats-new">{{ ac_con_t_term | numberFormat }}</span>
+                <span class="mtw-stats font-weight-light text-info mtw-stats-new">{{ ac_con_t_term | numberFormat }}</span>
             </li>
         </ul>
     </div>
@@ -317,7 +310,7 @@
                 <span class="mtw-stats font-weight-light text-success">{{ customTermsInit | numberFormat }}</span>
             </li>
             <li class="text-right">
-                <span class="mtw-stats font-weight-light text-success mtw-stats-new">{{ customTermsNew | numberFormat }}</span>
+                <span class="mtw-stats font-weight-light text-info mtw-stats-new">{{ customTermsNew | numberFormat }}</span>
             </li>
         </ul>
     </div>

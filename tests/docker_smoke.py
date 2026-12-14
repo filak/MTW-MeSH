@@ -101,7 +101,13 @@ def main() -> None:
                 env["MTW_DATA_VOLUME"] = volume
                 compose("run", "--rm", "mtw", "serve", success=False)
                 if operation == "clean":
-                    args = ["clean", "--year", "2026", "--mesh", "/input/english.nt"]
+                    args = [
+                        "clean",
+                        "--target-year",
+                        "2026",
+                        "--mesh",
+                        "/input/english.nt",
+                    ]
                 elif operation == "restore":
                     args = [
                         "restore",
@@ -113,7 +119,13 @@ def main() -> None:
                         "restored.db",
                     ]
                 else:
-                    args = ["update", "--year", "2027", "--mesh", "/input/new.nt"]
+                    args = [
+                        "update",
+                        "--target-year",
+                        "2027",
+                        "--mesh",
+                        "/input/new.nt",
+                    ]
                     if operation == "update":
                         args += ["--backup", "/input/backup.nt"]
                     else:

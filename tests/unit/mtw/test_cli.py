@@ -237,14 +237,54 @@ def test_legacy_rdf_settings_and_argument_precedence(tmp_path, monkeypatch, file
         tmp_path,
         f"[appconf]\nTARGET_YEAR=2027\n[docker]\nMESH_FILE={filename}\n",
     )
-    monkeypatch.setenv("MTW_YEAR", "2026")
-    settings, args = settings_for(tmp_path, "rdf", "clean", "--year", "2028")
+    monkeypatch.setenv("MTW_TARGET_YEAR", "2026")
+    settings, args = settings_for(tmp_path, "rdf", "clean", "--target-year", "2028")
     rdf_arguments(settings, args)
     assert args.year == 2028
     assert args.mesh == tmp_path / "conf" / filename
     settings.config["rdf"] = {"MESH_FILE": "different"}
     with pytest.raises(ValueError, match="Conflicting"):
         rdf_arguments(settings, args)
+
+
+@pytest.mark.parametrize("environment_year,expected", [(None, 2027), ("2026", 2026)])
+def test_target_year_environment_and_ini_fallback(
+    tmp_path, monkeypatch, environment_year, expected
+):
+    write_ini(tmp_path, "[appconf]\nTARGET_YEAR=2027\n")
+    monkeypatch.delenv("MTW_TARGET_YEAR", raising=False)
+    if environment_year is not None:
+        monkeypatch.setenv("MTW_TARGET_YEAR", environment_year)
+    settings, args = settings_for(tmp_path, "rdf", "clean")
+    rdf_arguments(settings, args)
+    assert args.year == expected
+
+
+@pytest.mark.parametrize("operation", ["clean", "restore", "update"])
+def test_retry_option_for_explicit_preparation(operation):
+    _, parser = cli.parser()
+    args = parser.parse_args(["rdf", operation, "--retry"])
+    assert args.retry is True
+
+
+def test_retry_is_not_available_for_automatic_startup():
+    _, parser = cli.parser()
+    with pytest.raises(SystemExit) as error:
+        parser.parse_args(["rdf", "ensure", "--retry"])
+    assert error.value.code == 2
+
+
+def test_retry_respects_storage_lock(tmp_path, monkeypatch):
+    settings, args = settings_for(tmp_path, "rdf", "clean", "--retry")
+    marker = settings.data_dir / "preparing"
+    marker.parent.mkdir(parents=True)
+    marker.touch()
+    monkeypatch.setattr(cli, "require_fuseki_stopped", lambda settings: None)
+    with exclusive(settings.data_dir / ".operation.lock"):
+        with pytest.raises(OSError):
+            cli.dispatch(settings, args)
+    assert marker.exists()
+    assert not list(settings.data_dir.parent.glob(settings.data_dir.name + ".failed-*"))
 
 
 @pytest.mark.parametrize("operation", ["clean", "ensure", "restore", "update"])
@@ -574,7 +614,9 @@ def test_year_update_retains_history_and_keys(tmp_path):
     cache = tmp_path / "cache"
     cache.mkdir()
     (cache / "derived").touch()
-    settings, _ = settings_for(tmp_path, "instance", "update-year", "--year", "2028")
+    settings, _ = settings_for(
+        tmp_path, "instance", "update-year", "--target-year", "2028"
+    )
     manager = InstanceManager(settings)
     manager.update_year(2028)
     manager.update_year(2028)
@@ -757,7 +799,7 @@ def test_ensure_checks_metadata_without_taking_serving_lock(tmp_path, monkeypatc
         pytest.fail("Completed ensure must not check Fuseki health")
 
     monkeypatch.setattr(cli, "urlopen", unexpected_ping)
-    settings, args = settings_for(tmp_path, "rdf", "ensure", "--year", "2027")
+    settings, args = settings_for(tmp_path, "rdf", "ensure", "--target-year", "2027")
     settings.data_dir.mkdir(parents=True)
     (settings.data_dir / "Data-0001").mkdir()
     (settings.data_dir / "ready.json").write_text(

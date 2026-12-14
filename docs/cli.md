@@ -168,7 +168,8 @@ A `preparing` marker blocks these commands until the incomplete preparation is
 resolved. `mtw rdf ensure` requires recorded year and source-namespace metadata
 to retain an existing triplestore. It does not reload an unmarked standalone triplestore.
 New preparation requires unused triplestore and text index directories.
-The CLI refuses nonempty storage and does not remove existing data automatically.
+The CLI refuses nonempty storage unless `--retry` selects an incomplete CLI preparation.
+See [RDF preparation retry](#rdf-preparation-retry).
 The CLI preserves the source assembler and existing data.
 For the replacement procedure, follow [Annual update](rdf.md#annual-update).
 
@@ -179,7 +180,7 @@ Set the local MeSH input file with `[rdf] MESH_FILE`.
 Existing `[docker]` aliases remain valid. Conflicting aliases fail validation.
 Use `--mesh` or `MTW_MESH_FILE` to override `MESH_FILE`.
 RDF preparation requires a local file. The CLI does not download MeSH data.
-The year comes from `--year`, `MTW_YEAR`, or `[appconf] TARGET_YEAR`.
+The year comes from `--target-year`, `MTW_TARGET_YEAR`, or `[appconf] TARGET_YEAR`.
 The source namespace comes from `--source-ns`, `MTW_SOURCE_NS`, or `[sparqlconf] SOURCE_NS`.
 
 Use `--host`, `--port`, and app `--prefix` for serving and health commands.
@@ -234,12 +235,12 @@ Do not use the worker's `--relax` option in private mode.
 | `mtw instance backup-sqlite [--name NAME.bak]` | Create an integrity-checked SQLite backup. |
 | `mtw instance restore-sqlite --database FILE` | Restore SQLite into an unused configured filename. |
 | `mtw instance restore --bundle DIRECTORY` | Verify and restore a matching portable SQLite/instance set. Restore RDF separately. |
-| `mtw instance update-year --year YEAR` | Explicitly update year history and clear derived caches. |
-| `mtw rdf clean --year YEAR --mesh FILE` | Load English RDF into unused storage and build the index. |
+| `mtw instance update-year --target-year YEAR` | Explicitly update year history and clear derived caches. |
+| `mtw rdf clean --target-year YEAR --mesh FILE` | Load English RDF into unused storage and build the index. |
 | `mtw rdf restore --backup FILE` | Restore all RDF graphs into unused storage. |
 | `mtw rdf ensure` | Keep a matching prepared dataset; otherwise initialize unused RDF storage. |
 | `mtw rdf backup [--name NAME.nq.gz]` | Dump all graphs from a stopped triplestore. |
-| `mtw rdf update --year YEAR --mesh FILE --translations FILE` | Combine new English RDF with retained translations. |
+| `mtw rdf update --target-year YEAR --mesh FILE --translations FILE` | Combine new English RDF with retained translations. |
 | `mtw rdf serve [--ui]` | Serve completed RDF storage. Use the anonymous UI only on loopback. |
 | `mtw app`, `mtw worker` | Start separate existing Flask/Waitress services. |
 | `mtw app-health`, `mtw worker-health`, `mtw fuseki-health` | Check existing service endpoints. Fuseki uses `/$/ping`. |
@@ -282,7 +283,7 @@ It accepts the formats listed above and selects only
 `http://www.medvik.cz/schema/mesh/vocab/#` predicates. For N-Quads, it selects
 only the default graph. Named graphs and old English triples are not imported.
 Use exactly one of `--backup` and `--translations`.
-For example, `mtw rdf update --year 2027 --mesh mesh2027.ttl.gz --translations translation.ttl.gz`
+For example, `mtw rdf update --target-year 2027 --mesh mesh2027.ttl.gz --translations translation.ttl.gz`
 accepts two Turtle graphs without a separate conversion command.
 `mtw rdf restore --backup FILE.nq.gz` restores a full dataset without this splitter.
 Restore does not normalize MeSH namespaces. Turtle and N-Triples restore triples
@@ -325,8 +326,27 @@ to the selected INI directory. `--management-db` keeps its existing path rules.
 For example, put both files in `instance/_data/imports/rdf`, then run:
 
 ```text
-mtw rdf update --year 2027 --mesh mesh2027.nt.gz --backup mesh-full.nq.gz
+mtw rdf update --target-year 2027 --mesh mesh2027.nt.gz --backup mesh-full.nq.gz
 ```
+
+## RDF preparation retry
+
+`mtw rdf clean`, `mtw rdf restore`, and `mtw rdf update` accept `--retry`.
+Correct the input or configuration error first. Stop Fuseki and all writers.
+Repeat the failed command with `--retry` and the same storage settings.
+Keep the required input options. The command restarts the full preparation.
+It does not continue from the last completed load or index step.
+
+`--retry` requires a `preparing` marker and no `ready.json` in the triplestore.
+It refuses completed and unmarked datasets. It does not reset existing datasets.
+The command retains failed triplestore and text index files in unique sibling
+directories named `<storage-directory>.failed-<suffix>`. Logs show their paths.
+Keep these directories until preparation and validation succeed.
+Allow enough free space for both the retained files and the new dataset.
+Retry does not replace a management database restored before a failure.
+Select an unused `--management-name` if that database already exists.
+
+For Docker commands, follow the [retry procedure](docker.md#retry-a-failed-rdf-preparation).
 
 ## Native workflow
 
@@ -400,7 +420,8 @@ Use local storage. Do not use network filesystems or delete persistent OS lock f
 If `_lockdb.lock` remains after abrupt termination, confirm that no operation or writer
 is running before removing that maintenance flag. Never remove an active lock.
 
-Failed RDF preparations remain incomplete. Select fresh storage before retrying.
+Failed RDF preparations remain incomplete. Use [RDF preparation retry](#rdf-preparation-retry)
+or select fresh storage.
 Restore and backup refuse existing destinations. Protect backups because they include
 private configuration and keys. On Windows, restrict instance and backup ACLs to
 the service account and administrators; POSIX permission bits do not configure ACLs.

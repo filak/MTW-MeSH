@@ -16,7 +16,7 @@ Codacy status
 ## Development
 
 Use Python 3.12, Git, and Docker Compose v2. Start Docker first.
-Use Docker Desktop with Linux containers on Windows, or Docker Engine on Linux.
+Use Docker Desktop on Windows, or Docker Engine on Linux.
 This setup imports the English-only MeSH RDF dataset into Docker Fuseki and runs MTW app and MTW worker on the host.
 For a complete container installation, use [Complete Docker installation](docs/docker.md#complete-installation).
 For existing data, use the [Docker restore or update procedures](docs/docker-development.md).
@@ -64,8 +64,6 @@ Do not initialize a management database restored from backup.
    cp .env.example .env
    ```
 
-   Set `MTW_DATA_VOLUME` to an unused volume name, such as `mtw-mesh-dev`.
-   Preserve existing settings and data volumes.
    For multiple checkouts, set a unique `COMPOSE_PROJECT_NAME` and host port in each `.env`.
    Follow [Compose project isolation](docs/docker.md#compose-project-isolation).
 
@@ -88,31 +86,32 @@ Do not initialize a management database restored from backup.
 
    ```ini
    [appconf]
-   TARGET_YEAR = 2026
-   PREV_YEAR_DEF = 2025
+   TARGET_YEAR = 2027
+   PREV_YEAR_DEF = 2026
    ```
 
    Download the [official English MeSH RDF for 2026](https://nlmpubs.nlm.nih.gov/projects/mesh/rdf/2026/mesh2026.nt.gz) as gzip-compressed N-Triples.
    Put `mesh2026.nt.gz` in `instance/_data/imports/rdf/`.
    The CLI also accepts Turtle (`.ttl.gz`). See [RDF input formats](docs/cli.md#rdf-input-formats).
    If `MTW_INPUT_DIR` is set in `.env`, use its `rdf/` subdirectory instead.
+
+   On Windows make sure the Docker Desktop is running.
+
    Run:
 
    ```
    docker compose build
-   docker compose run --rm --no-deps mtw rdf clean --year 2026 --mesh /input/rdf/mesh2026.nt.gz
+   docker compose run --rm --no-deps mtw rdf clean --mesh /input/rdf/mesh2026.nt.gz
    docker compose up -d --wait fuseki
    ```
 
-   Match the year and filename to your input. `clean` requires an empty volume.
+   Match the filename to your input. New preparation requires an empty volume.
    If preparation fails, follow the [Docker retry procedure](docs/docker.md#retry-a-failed-rdf-preparation)
-   before you run `clean` again.
+   to rerun `clean` with `--retry` in the same volume.
    It loads English RDF and builds the search index without translation triples.
    Normal startup does not reload data.
 
 4. Validate the dataset with a small SPARQL query.
-   Set `fusekiPort` or `fuseki_port` below to `MTW_FUSEKI_PORT` from `.env`.
-   If unset, use `3030`.
 
    Windows:
 
@@ -140,13 +139,6 @@ Do not initialize a management database restored from backup.
    SPARQL_DATASET = mesh
    ```
 
-   Replace `3030` with `MTW_FUSEKI_PORT` from `.env` if set. Keep the trailing slash.
-   The host processes do not read this port from `.env`.
-   If `SPARQL_HOST` is omitted, they use port `3030`, which can reach another Fuseki service.
-   See [host connection settings](docs/docker-development.md#start-and-validate) for a custom-port example.
-   The supplied INI leaves `[worker] API_STATUS` unset, so the worker API uses `public` mode.
-   Local development does not require worker credentials in `instance/conf/cred/mtw.secrets.ini`.
-   Keep this setup on loopback. For private mode, see [worker authentication](docs/cli.md#worker-authentication).
    For a new installation, initialize the configured database:
 
    ```

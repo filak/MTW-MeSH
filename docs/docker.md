@@ -52,8 +52,10 @@ if [ ! -e .env ]; then cp .env.example .env; fi
 ```
 
 Use it for Docker paths, ports, volumes, runtime IDs, and build source only.
-Leave `MTW_DATA_VOLUME` unset to use `mtw-mesh-install-rdf` for the complete
-installation or `mtw-mesh-data` for development.
+Leave `MTW_DATA_VOLUME` unset to use `mtw-mesh-rdf-prod` for the complete
+installation or `mtw-mesh-rdf-dev` for development.
+For a fresh installation, the selected volume must be empty or not yet exist.
+Remove an old `MTW_DATA_VOLUME` override from `.env` and your shell to use the default.
 For an existing installation, keep its current `MTW_DATA_VOLUME` setting unless
 you intend to select different storage.
 Save an overridden `MTW_VERSION` in `.env` for subsequent commands.
@@ -86,6 +88,13 @@ Keep private values in `instance/conf/cred/mtw.secrets.ini`.
 
 Restart the MTW app and worker after configuration edits.
 Find exports in `instance/_data/out/`. Move old exports manually if needed.
+
+To check and remove unused volumes run:
+
+```text
+docker volume ls --filter dangling=true
+docker volume rm mtw-mesh-data-change-me
+```
 
 ### 3. Start and log in
 
@@ -128,6 +137,7 @@ Both Compose installations use these defaults:
 | Setting or path | Use |
 | --- | --- |
 | `instance/` | Configuration and runtime files |
+| `instance/logs/` | Operational logs; writable for services with a read-only instance mount |
 | `instance/_data/imports/` | Database inputs in `db/`; RDF inputs in `rdf/` |
 | `instance/_data/backups/` | SQLite in `db/`; RDF in `rdf/`; full sets in `sets/` |
 | `MTW_SQLITE_VOLUME` | Live SQLite |
@@ -140,7 +150,8 @@ Host database files are not imported automatically.
 Stop the host MTW app and worker before sharing their instance with the complete installation.
 Stop development Fuseki if it shares a volume or port.
 
-Use a fresh volume for each RDF preparation, including retries after failure.
+Use a fresh volume for each new RDF preparation.
+For a failed preparation, use the [retry procedure](#retry-a-failed-rdf-preparation).
 Never delete a volume during an operation.
 Use `down` without `--volumes` for normal shutdown.
 
@@ -168,10 +179,17 @@ The explicit volume names do not change with `COMPOSE_PROJECT_NAME`.
 
 1. Correct the reported error. For a missing input, check the host file and its
    container path before retrying.
-2. Set `MTW_DATA_VOLUME` in `.env` to an unused volume name.
-   Keep the previous volume for recovery. Do not clear its directories or delete it.
-3. Run the failed preparation command again. Use a fresh volume even if the failure
-   occurred before RDF loading started.
+2. Stop Fuseki and all writers.
+3. Repeat the failed `rdf clean`, `rdf restore`, or `rdf update` command with `--retry`.
+   Keep the same volume and input options. For example:
+
+   ```text
+   docker compose run --rm --no-deps mtw rdf clean --retry --mesh /input/rdf/mesh2026.nt.gz
+   ```
+
+   For the complete installation, add `-f compose.install.yaml` after `docker compose`.
+   See [RDF preparation retry](cli.md#rdf-preparation-retry) for requirements and retained files.
+   If the destination is not an incomplete CLI preparation, select unused storage instead.
 4. Start Fuseki, the MTW app, and the worker only after preparation succeeds.
 
 ## Back up and restore the complete installation
@@ -247,8 +265,8 @@ Select a fresh `MTW_DATA_VOLUME`. Keep the current SQLite volume and instance.
 Put the new English dataset in `imports/rdf/`:
 
 ```text
-docker compose -f compose.install.yaml run --rm --no-deps mtw rdf update --year 2027 --mesh /input/rdf/mesh2027.nt.gz --translations /backups/sets/before-update/translation.nt.gz
-docker compose -f compose.install.yaml run --rm --no-deps mtw instance update-year --year 2027
+docker compose -f compose.install.yaml run --rm --no-deps mtw rdf update --target-year 2027 --mesh /input/rdf/mesh2027.nt.gz --translations /backups/sets/before-update/translation.nt.gz
+docker compose -f compose.install.yaml run --rm --no-deps mtw instance update-year --target-year 2027
 docker compose -f compose.install.yaml up -d --wait
 ```
 

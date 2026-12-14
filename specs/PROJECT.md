@@ -460,6 +460,14 @@ Retain incomplete destinations and previous storage for operator recovery.
 Use explicit `clean`, `restore`, and `update` preparation operations.
 Require unused triplestore and text index destinations. Do not clear storage automatically.
 Before moving or clearing storage, require stopped services and a verified backup.
+Permit explicit `--retry` for failed `rdf clean`, `rdf restore`, and `rdf update`
+preparations in the same storage. Require a regular `preparing` marker and no
+`ready.json`. Refuse completed and unmarked datasets. Under the existing storage
+lock and stopped-Fuseki check, retain failed files in unique sibling directories
+before restarting preparation. This recovery path does not require a separate
+backup because it retains all failed files. Preserve the `.operation.lock` inode.
+Move the failure marker last so that interrupted retention remains retryable.
+Do not enable retry through normal `rdf ensure` startup.
 Native annual updates retain the dataset paths and runtime base.
 Build the text index after loading RDF. Preserve the existing search fields and analyzers.
 Normal startup does not reload RDF. Reject mismatched prepared RDF metadata.

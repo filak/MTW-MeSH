@@ -71,7 +71,7 @@ For translated input, use [Load English and translation data](#load-english-and-
 4. Load the input:
 
    ```text
-   mtw rdf clean --instance-dir MTW_ROOT/instance --fuseki-base MTW_ROOT/rdf-2026 --year 2026 --mesh MTW_ROOT/imports/mesh.nt.gz
+   mtw rdf clean --instance-dir MTW_ROOT/instance --fuseki-base MTW_ROOT/rdf-2026 --target-year 2026 --mesh MTW_ROOT/imports/mesh.nt.gz
    ```
 
 5. Continue with [Serve and check](#serve-and-check).
@@ -225,7 +225,7 @@ Use `update` with reviewed translation RDF for a new translated installation or
 an annual replacement. Use an unused RDF directory:
 
 ```text
-mtw rdf update --instance-dir MTW_ROOT/instance --fuseki-base MTW_ROOT/rdf-2026 --year 2026 --mesh MTW_ROOT/imports/mesh.nt.gz --translations MTW_ROOT/imports/translation.nt.gz
+mtw rdf update --instance-dir MTW_ROOT/instance --fuseki-base MTW_ROOT/rdf-2026 --target-year 2026 --mesh MTW_ROOT/imports/mesh.nt.gz --translations MTW_ROOT/imports/translation.nt.gz
 ```
 
 Use the actual input filenames. Review
@@ -306,7 +306,7 @@ before the maintenance window.
    Load the new English RDF with this translation file:
 
    ```text
-   mtw rdf update --instance-dir MTW_ROOT/instance --year 2027 --mesh mesh2027.nt.gz --translations MTW_ROOT/backups/sets/before-update/translation.nt.gz
+   mtw rdf update --instance-dir MTW_ROOT/instance --target-year 2027 --mesh mesh2027.nt.gz --translations MTW_ROOT/backups/sets/before-update/translation.nt.gz
    ```
 
    Put `mesh2027.nt.gz` in the selected instance's `_data/imports/rdf` directory.
@@ -316,7 +316,7 @@ before the maintenance window.
 5. Apply the year change:
 
    ```text
-   mtw instance update-year --instance-dir MTW_ROOT/instance --year 2027
+   mtw instance update-year --instance-dir MTW_ROOT/instance --target-year 2027
    ```
 
 6. Keep the service's dataset name, storage paths, and `FUSEKI_BASE` unchanged.
@@ -342,7 +342,7 @@ of the translation file:
 2. Run the update:
 
    ```text
-   mtw rdf update --instance-dir MTW_ROOT/instance --year 2027 --mesh mesh2027.nt.gz --backup mesh-full.nq.gz
+   mtw rdf update --instance-dir MTW_ROOT/instance --target-year 2027 --mesh mesh2027.nt.gz --backup mesh-full.nq.gz
    ```
 
 3. Continue with step 4 of [Annual update](#annual-update).

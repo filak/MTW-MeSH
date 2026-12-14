@@ -67,6 +67,7 @@ services:
       - fuseki-data:/data
       - ${MTW_INPUT_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data/imports}:/input:ro
       - ${MTW_INSTANCE_DIR:-./instance}:/app/instance:ro
+      - ${MTW_INSTANCE_DIR:-./instance}/logs:/app/instance/logs
 
   fuseki:
     <<: *rdf
@@ -78,6 +79,7 @@ services:
     volumes:
       - fuseki-data:/data
       - ${MTW_INSTANCE_DIR:-./instance}:/app/instance:ro
+      - ${MTW_INSTANCE_DIR:-./instance}/logs:/app/instance/logs
     ports:
       - "127.0.0.1:${MTW_FUSEKI_PORT:-3030}:3030"
     healthcheck:
@@ -143,7 +145,7 @@ services:
     <<: *rdf
     environment:
       <<: *settings
-    JAVA_TOOL_OPTIONS: --add-modules=jdk.incubator.vector ${MTW_JAVA_OPTIONS:--Xms256m -Xmx8g}
+      JAVA_TOOL_OPTIONS: --add-modules=jdk.incubator.vector ${MTW_JAVA_OPTIONS:--Xms256m -Xmx8g}
     profiles: [tools]
     volumes:
       - fuseki-data:/data
@@ -155,6 +157,6 @@ services:
 
 volumes:
   fuseki-data:
-    name: ${MTW_DATA_VOLUME:-mtw-mesh-install-rdf}
+    name: ${MTW_DATA_VOLUME:-mtw-mesh-rdf-prod}
   management-data:
     name: ${MTW_SQLITE_VOLUME:-mtw-mesh-install-sqlite}

@@ -301,7 +301,7 @@ def test_update_requires_operator_to_clear_storage(arguments, storage):
     assert not (manage.DATA / "preparing").exists()
 
 
-def test_missing_input_retry_requires_fresh_volume(arguments, monkeypatch):
+def test_missing_input_failure_suggests_retry(arguments, monkeypatch):
     lock = manage.DATA / ".operation.lock"
     lock.touch()
     monkeypatch.setattr(manage, "run", lambda *args: pytest.fail("Jena must not run"))
@@ -309,9 +309,104 @@ def test_missing_input_retry_requires_fresh_volume(arguments, monkeypatch):
         manage.prepare(arguments)
     preparing = manage.DATA / "preparing"
     assert preparing.exists()
-    with pytest.raises(ValueError, match="MTW_DATA_VOLUME.*unused volume name"):
+    with pytest.raises(ValueError, match="--retry"):
         manage.prepare(arguments)
     assert set(manage.DATA.iterdir()) == {lock, preparing}
+
+
+@pytest.mark.parametrize("failure", ["riot", "tdb2.tdbloader", "java"])
+def test_retry_retains_failed_files_and_prepares_same_storage(
+    arguments, monkeypatch, failure
+):
+    failed_at = failure
+    arguments.mesh.write_text('<urn:s> <urn:p> "English" .\n', encoding="utf-8")
+    lock = manage.DATA / ".operation.lock"
+    lock.write_bytes(b"persistent lock")
+    lock_inode = lock.stat().st_ino
+
+    def run(*command):
+        if command[0] == "tdb2.tdbloader":
+            generation = manage.DATA / "Data-0001"
+            generation.mkdir()
+            (generation / "data").write_bytes(b"partial store")
+        if command[0] == "java":
+            manage.index_dir.mkdir(parents=True, exist_ok=True)
+            (manage.index_dir / "segments_1").write_bytes(b"partial index")
+        if command[0] == failure:
+            raise subprocess.CalledProcessError(1, command)
+
+    monkeypatch.setattr(manage, "run", run)
+    with pytest.raises(subprocess.CalledProcessError):
+        manage.prepare(arguments)
+    assert (manage.DATA / "preparing").exists()
+    arguments.retry = True
+    failure = None
+    manage.prepare(arguments)
+    assert (manage.DATA / "ready.json").is_file()
+    assert not (manage.DATA / "preparing").exists()
+    retained = list(manage.DATA.parent.glob(manage.DATA.name + ".failed-*"))
+    assert len(retained) == 1
+    assert (retained[0] / "preparing").exists()
+    if failed_at != "riot":
+        assert (retained[0] / "Data-0001/data").read_bytes() == b"partial store"
+    retained_indexes = list(
+        manage.index_dir.parent.glob(manage.index_dir.name + ".failed-*")
+    )
+    if failed_at == "java":
+        assert len(retained_indexes) == 1
+        assert (retained_indexes[0] / "segments_1").read_bytes() == b"partial index"
+    else:
+        assert not retained_indexes
+    assert lock.read_bytes() == b"persistent lock"
+    assert lock.stat().st_ino == lock_inode
+
+
+@pytest.mark.parametrize("completed", [False, True])
+def test_retry_refuses_unmarked_or_completed_storage(arguments, completed):
+    arguments.retry = True
+    retained = manage.DATA / "existing"
+    retained.write_bytes(b"keep")
+    if completed:
+        (manage.DATA / "ready.json").write_text("{}", encoding="utf-8")
+        (manage.DATA / "preparing").touch()
+    before = {path.name: path.read_bytes() for path in manage.DATA.iterdir()}
+    with pytest.raises(ValueError, match="--retry requires.*incomplete"):
+        manage.prepare(arguments)
+    assert {path.name: path.read_bytes() for path in manage.DATA.iterdir()} == before
+    assert not list(manage.DATA.parent.glob(manage.DATA.name + ".failed-*"))
+
+
+def test_failed_retention_can_be_retried_without_losing_files(arguments, monkeypatch):
+    arguments.retry = True
+    marker = manage.DATA / "preparing"
+    marker.touch()
+    (manage.DATA / "partial").write_bytes(b"store")
+    manage.index_dir.mkdir(parents=True)
+    index = manage.index_dir / "partial"
+    index.write_bytes(b"index")
+    rename = Path.rename
+
+    def fail_index_move(path, target):
+        if path == index:
+            raise OSError("move failed")
+        return rename(path, target)
+
+    monkeypatch.setattr(Path, "rename", fail_index_move)
+    with pytest.raises(OSError, match="move failed"):
+        manage.prepare(arguments)
+    assert marker.exists()
+    assert index.read_bytes() == b"index"
+    monkeypatch.setattr(Path, "rename", rename)
+    manage._retain_failed_preparation()
+    assert not marker.exists()
+    retained_data = list(
+        manage.DATA.parent.glob(manage.DATA.name + ".failed-*/partial")
+    )
+    assert [path.read_bytes() for path in retained_data] == [b"store"]
+    retained_index = list(
+        manage.index_dir.parent.glob(manage.index_dir.name + ".failed-*/partial")
+    )
+    assert [path.read_bytes() for path in retained_index] == [b"index"]
 
 
 def test_clean_rejects_translation_inputs(arguments):

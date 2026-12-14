@@ -181,14 +181,14 @@ Do not run `init-database.exe` or `mtw database init` on the restored database.
 5. Import the new English data with the retained translations:
 
    ```text
-   mtw rdf update --year 2027 --mesh mesh.nt.gz --backup mesh_bkp.nq.gz
+   mtw rdf update --target-year 2027 --mesh mesh.nt.gz --backup mesh_bkp.nq.gz
    ```
 
    If you already have a reviewed file containing only translation triples,
    put it in the same input directory and use this command instead:
 
    ```text
-   mtw rdf update --year 2027 --mesh mesh.nt.gz --translations translation.nt.gz
+   mtw rdf update --target-year 2027 --mesh mesh.nt.gz --translations translation.nt.gz
    ```
 
    Use exactly one of `--backup` and `--translations`. Filenames without a
@@ -199,7 +199,7 @@ Do not run `init-database.exe` or `mtw database init` on the restored database.
 7. After a successful import and report review, apply the year change:
 
    ```text
-   mtw instance update-year --year 2027
+   mtw instance update-year --target-year 2027
    mtw instance init
    ```
 

@@ -263,7 +263,8 @@ def rdf_arguments(settings: Settings, args: argparse.Namespace) -> None:
         args.year
         if args.year is not None
         else int(
-            os.getenv("MTW_YEAR") or config.get("appconf", "TARGET_YEAR", fallback="0")
+            os.getenv("MTW_TARGET_YEAR")
+            or config.get("appconf", "TARGET_YEAR", fallback="0")
         )
     )
     args.source_ns = (

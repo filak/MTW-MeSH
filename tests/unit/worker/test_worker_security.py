@@ -1,9 +1,11 @@
 """Worker lock ownership and failure recovery regressions."""
 
+import json
+
 import pytest
 from flask import Flask
 
-from shared.utils import getLockFpath, getTempFpath
+from shared.utils import getLockFpath, getStatsFpath, getTempFpath
 from worker import services
 
 
@@ -73,3 +75,76 @@ def test_processing_failure_releases_lock(processing_app, monkeypatch, operation
     with pytest.raises(RuntimeError, match="processing failed"):
         run()
     assert not lock.exists()
+
+
+def test_english_only_statistics_write_initial_and_actual_files(
+    processing_app, monkeypatch
+):
+    processing_app.config["TARGET_LANG"] = "cs"
+    processing_app.config["REFRESH_AFTER"] = 60
+    processing_app.config["SOURCE_NS"] = "http://id.nlm.nih.gov/mesh/"
+    processing_app.config["TRX_NS_VOCAB"] = "http://www.medvik.cz/schema/mesh/vocab/#"
+    queries = []
+
+    def query(template, output):
+        queries.append(template)
+        bindings = []
+        if template.startswith("stats/meshv_") or template == "stats/descriptor":
+            bindings = [
+                {
+                    "p": {
+                        "type": "uri",
+                        "value": "http://id.nlm.nih.gov/mesh/vocab#preferredTerm",
+                    },
+                    "count": {"type": "literal", "value": "123"},
+                }
+            ]
+        return {"head": {"vars": ["p", "count"]}, "results": {"bindings": bindings}}
+
+    monkeypatch.setattr(services.sparql, "getSparqlData", query)
+    services.refreshStats("all")
+    initial = json.loads(getStatsFpath("initial").read_text(encoding="utf-8"))
+    actual = json.loads(getStatsFpath("actual").read_text(encoding="utf-8"))
+    assert initial["meshv_pref"] == {"preferredTerm": 123}
+    translations = {
+        "mesht_pref",
+        "mesht_nonPref",
+        "mesht_concept",
+        "mesht_concept_terms",
+        "mesht_scopeNote",
+        "mesht_concept_scopeNote",
+    }
+    for data in (initial, actual):
+        assert data["mesh_year"] == "2026"
+        assert data["trx_lang"] == "cs"
+        assert all(data[key] == {} for key in translations)
+    assert all(queries.count("stats/" + key) == 2 for key in translations)
+    assert not getLockFpath("stats").exists()
+
+
+def test_empty_duplicate_statistics_are_valid(processing_app, monkeypatch):
+    processing_app.config["TARGET_LANG"] = "cs"
+    monkeypatch.setattr(
+        services.sparql,
+        "getSparqlData",
+        lambda *args, **kwargs: {
+            "head": {"vars": ["trx", "ttype", "cnt"]},
+            "results": {"bindings": []},
+        },
+    )
+    services.refreshStats("duplicates")
+    data = json.loads(getStatsFpath("duplicates").read_text(encoding="utf-8"))
+    assert data["check_duplicates"] == []
+
+
+@pytest.mark.parametrize("response", [None, {}])
+def test_failed_statistics_query_does_not_publish_file(
+    processing_app, monkeypatch, response
+):
+    processing_app.config["TARGET_LANG"] = "cs"
+    monkeypatch.setattr(
+        services.sparql, "getSparqlData", lambda *args, **kwargs: response
+    )
+    services.refreshStats("initial")
+    assert not getStatsFpath("initial").exists()
+    assert not getLockFpath("stats").exists()

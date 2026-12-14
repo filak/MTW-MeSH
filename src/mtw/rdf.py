@@ -152,9 +152,51 @@ class RdfManager:
         """Stream a Turtle graph to gzip N-Triples with the installed Jena tools."""
         self.dump_gzip(["riot", "--output=NT", str(source)], target)
 
+    def _retain_failed_preparation(self) -> None:
+        marker = self.DATA / "preparing"
+        ready = self.DATA / "ready.json"
+        if (
+            not marker.is_file()
+            or marker.is_symlink()
+            or ready.exists()
+            or ready.is_symlink()
+        ):
+            raise ValueError(
+                "--retry requires an incomplete RDF preparation with a preparing "
+                "marker and no ready.json. Existing datasets are retained"
+            )
+        if self.DATA.is_symlink() or self.index_dir.is_symlink():
+            raise ValueError("--retry does not accept symbolic links as storage roots")
+        retained = Path(
+            tempfile.mkdtemp(prefix=self.DATA.name + ".failed-", dir=self.DATA.parent)
+        )
+        LOG.warning("Retaining failed triplestore files in %s", retained)
+        # Keep the locked inode and failure marker in place until all moves succeed.
+        for path in self.DATA.iterdir():
+            if path.name not in {".operation.lock", "preparing"}:
+                path.rename(retained / path.name)
+        if self.index_dir.exists() and any(self.index_dir.iterdir()):
+            retained_index = Path(
+                tempfile.mkdtemp(
+                    prefix=self.index_dir.name + ".failed-", dir=self.index_dir.parent
+                )
+            )
+            LOG.warning("Retaining failed text index files in %s", retained_index)
+            for path in self.index_dir.iterdir():
+                path.rename(retained_index / path.name)
+        marker.rename(retained / marker.name)
+
     def prepare(self, args: argparse.Namespace) -> None:
         """Load a fresh store, build its index, and mark successful completion."""
         LOG.info("Triplestore: %s; text index: %s", self.database_dir, self.index_dir)
+        if getattr(args, "retry", False):
+            self._retain_failed_preparation()
+        elif (self.DATA / "preparing").exists():
+            raise ValueError(
+                "RDF preparation is incomplete. Correct the failure and repeat "
+                f"rdf {args.operation} with --retry to retain failed files and restart "
+                "in the same storage"
+            )
         if any((path.name != ".operation.lock" for path in self.DATA.iterdir())):
             raise ValueError(
                 "Triplestore destination is not empty. "

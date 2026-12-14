@@ -270,14 +270,14 @@ def main() -> None:
                 "--rm",
                 "rdf-tools",
                 "update",
-                "--year",
+                "--target-year",
                 "2027",
                 "--mesh",
                 "/input/rdf/new.nt",
                 "--translations",
                 "/backups/sets/snapshot/translation.nt.gz",
             )
-            compose("run", "--rm", "app-tools", "update-year", "--year", "2027")
+            compose("run", "--rm", "app-tools", "update-year", "--target-year", "2027")
             up()
             assert ask(
                 '<http://id.nlm.nih.gov/mesh/T1> <http://id.nlm.nih.gov/mesh/vocab#prefLabel> "Replacement"@en'

@@ -17,7 +17,8 @@ MSSQL, or PostgreSQL. Follow [Development](../README.md#development) for prerequ
 and a new dataset.
 
 Create `.env` from `.env.example` only if absent. Keep it for preparation and serving.
-Set `MTW_DATA_VOLUME` for RDF, `MTW_MANAGEMENT_DIR` for host SQLite (default `instance/db/`),
+Leave `MTW_DATA_VOLUME` unset to use the default RDF volume, `mtw-mesh-rdf-dev`.
+Use `MTW_MANAGEMENT_DIR` for host SQLite (default `instance/db/`)
 and `MTW_JAVA_OPTIONS` for heap limits. Allow additional Docker memory for loading and indexing.
 
 ```text
@@ -72,7 +73,7 @@ If `MTW_INPUT_DIR` is set in `.env`, use its `rdf/` subdirectory instead.
 Put the new English RDF file `mesh2027.nt.gz` in this directory:
 
 ```text
-docker compose run --rm --no-deps mtw rdf update --year 2027 --mesh /input/rdf/mesh2027.nt.gz --translations /backups/sets/before-update/translation.nt.gz
+docker compose run --rm --no-deps mtw rdf update --target-year 2027 --mesh /input/rdf/mesh2027.nt.gz --translations /backups/sets/before-update/translation.nt.gz
 ```
 
 For MTW 1.8.0, use the translation file from the portable backup.

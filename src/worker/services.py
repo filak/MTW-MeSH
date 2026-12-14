@@ -1251,7 +1251,7 @@ def backStatsProcess(fpath, lpath, stat):
                 data_text = resp
             else:
                 parsed = parseSparqlStats(resp, t)
-                if parsed.get("data"):
+                if parsed.get("data") is not None:
                     data[t] = parsed.get("data")
                 else:
                     return "PARSER_ERROR"

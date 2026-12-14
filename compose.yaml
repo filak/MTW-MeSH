@@ -10,6 +10,7 @@ x-fuseki: &fuseki
   volumes:
     - fuseki-data:/data
     - ${MTW_INSTANCE_DIR:-./instance}:/app/instance:ro
+    - ${MTW_INSTANCE_DIR:-./instance}/logs:/app/instance/logs
 
 services:
   fuseki:
@@ -48,4 +49,4 @@ services:
 
 volumes:
   fuseki-data:
-    name: ${MTW_DATA_VOLUME:-mtw-mesh-data}
+    name: ${MTW_DATA_VOLUME:-mtw-mesh-rdf-dev}

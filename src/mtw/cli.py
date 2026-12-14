@@ -63,8 +63,14 @@ def parser() -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]:
             for name in ("mesh", "backup", "translations", "management-db"):
                 p.add_argument("--" + name, type=Path)
             p.add_argument("--source-ns")
-            p.add_argument("--year", type=int)
+            p.add_argument("--target-year", dest="year", type=int)
             p.add_argument("--management-name")
+            if operation in {"clean", "restore", "update"}:
+                p.add_argument(
+                    "--retry",
+                    action="store_true",
+                    help="Retain failed preparation files and restart in the same storage",
+                )
     instance = commands.add_parser("instance").add_subparsers(
         dest="operation", required=True
     )
@@ -87,7 +93,7 @@ def parser() -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]:
         if operation == "backup-sqlite":
             p.add_argument("--name")
         if operation == "update-year":
-            p.add_argument("--year", type=int, required=True)
+            p.add_argument("--target-year", dest="year", type=int, required=True)
         if operation == "set-admin":
             p.add_argument("--login", required=True)
             p.add_argument("--password-file", type=Path)

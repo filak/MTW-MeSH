@@ -6,6 +6,8 @@ import gzip
 import html
 import io
 import json
+import shutil
+from contextlib import contextmanager
 import os
 import time
 
@@ -14,6 +16,9 @@ from pyuca import Collator
 from flask import current_app as app
 from rdflib.util import from_n3
 
+from pathlib import Path
+from mtw.files import staged
+from mtw.locking import exclusive, LockBusy
 from shared import sparql
 from shared import utils as mtu
 from shared.sparql import clearPredicateUri
@@ -22,8 +27,6 @@ from shared.utils import (
     getStatsFpath,
     getTempFpath,
     fileOld,
-    writeTempLock,
-    delTempLock,
     writeJsonFile,
     loadJsonFile,
     normalize_str,
@@ -34,36 +37,30 @@ coll = Collator()
 
 
 def refreshStats(stat, force=False):
-    interval = None
     lpath = getLockFpath("stats")
-
-    if stat == "all":
-        for s in ["initial", "actual"]:
-            fpath = getStatsFpath(s)
-            if s == "initial":
-                if not fpath.is_file() and not lpath.is_file():
-                    startStats(s, fpath, lpath)
-
-            elif s == "actual":
-                if not lpath.is_file():
-                    startStats(s, fpath, lpath, interval=app.config["REFRESH_AFTER"])
-    else:
-        fpath = getStatsFpath(stat)
-        if stat == "actual":
-            interval = app.config["REFRESH_AFTER"]
-        if not lpath.is_file():
-            startStats(stat, fpath, lpath, interval=interval, force=force)
+    try:
+        with exclusive(lpath):
+            for name in (["initial", "actual"] if stat == "all" else [stat]):
+                fpath = getStatsFpath(name)
+                if stat == "all" and name == "initial" and fpath.is_file():
+                    continue
+                interval = app.config["REFRESH_AFTER"] if name == "actual" else None
+                if interval and not force and not fileOld(fpath, interval):
+                    continue
+                if backStatsProcess(fpath, lpath, name):
+                    return False
+            return True
+    except LockBusy:
+        return False
 
 
 def exportData(export):
     lpath = getLockFpath("stats")
-    if not writeTempLock(lpath, export, exclusive=True):
-        return
-
     try:
-        _export_data(export, lpath)
-    finally:
-        delTempLock(lpath)
+        with exclusive(lpath):
+            return _export_data(export, lpath)
+    except LockBusy:
+        return False
 
 
 def _export_data(export, lpath):
@@ -85,15 +82,19 @@ def _export_data(export, lpath):
         if resp and fpath.is_file():
             epath = getStatsFpath(export, ext=ext_out)
             exportCsvFile(export, fpath, epath, ext_in=ext_in, ext_out=ext_out)
+        else:
+            return False
+    return True
 
 
 def startStats(stat, fpath, lpath, interval=None, force=False):
-    if not writeTempLock(lpath, stat, exclusive=True):
-        return False
+    if lpath != getLockFpath("stats"):
+        raise ValueError("Unexpected statistics mutex path")
     try:
-        return _generate_stats(stat, fpath, lpath, interval=interval, force=force)
-    finally:
-        delTempLock(lpath)
+        with exclusive(lpath):
+            return _generate_stats(stat, fpath, lpath, interval=interval, force=force)
+    except LockBusy:
+        return False
 
 
 def _generate_stats(stat, fpath, lpath, interval=None, force=False):
@@ -108,8 +109,6 @@ def exportLookup(export, params=None):
         params = {}
 
     lookups = getTempFpath("lookups", ext="json")
-    if not lookups.is_file():
-        return
 
     output = ""
     gzip = False
@@ -128,32 +127,35 @@ def exportLookup(export, params=None):
         return
 
     lpath = getLockFpath("stats")
-    if not writeTempLock(lpath, export, exclusive=True):
-        return
-
     try:
-        fpath = getStatsFpath(export, ext=output, params=params)
+        with exclusive(lpath):
+            if not lookups.is_file():
+                return False
+            return _export_lookup(lookups, export, output, params, gzip)
+    except LockBusy:
+        return False
 
-        if output == "json" and export == "js_elastic":
-            data = getLookupJson(lookups, export)
-            jdata = getElasticData(data)
-            writeJsonFile(fpath, jdata, comp=gzip)
 
-        elif output == "json":
-            data = getLookupJson(lookups, export)
-            writeJsonFile(fpath, data, comp=gzip)
+def _export_lookup(lookups, export, output, params, gzip):
+    fpath = getStatsFpath(export, ext=output, params=params)
 
-        elif output == "xml":
-            data = getLookupXml(lookups, export)
-            writeTextFile(fpath, data, comp=gzip)
+    if output == "json" and export == "js_elastic":
+        data = getLookupJson(lookups, export)
+        jdata = getElasticData(data)
+        writeJsonFile(fpath, jdata, comp=gzip)
 
-        elif output == "marc":
-            data = getMarc(lookups, export, params)
-            writeTextFile(fpath, data, comp=gzip)
-    finally:
-        unlocked = delTempLock(lpath)
+    elif output == "json":
+        data = getLookupJson(lookups, export)
+        writeJsonFile(fpath, data, comp=gzip)
 
-    return unlocked
+    elif output == "xml":
+        data = getLookupXml(lookups, export)
+        writeTextFile(fpath, data, comp=gzip)
+
+    elif output == "marc":
+        data = getMarc(lookups, export, params)
+        writeTextFile(fpath, data, comp=gzip)
+    return True
 
 
 def getLookupJson(lookups, export):
@@ -1269,62 +1271,45 @@ def backStatsProcess(fpath, lpath, stat):
 
 
 def writeTextFile(fpath, data, comp=False, stream=False):
-    if comp:
-        with gzip.open(str(fpath) + ".gz", mode="wt", encoding="utf-8") as ft:
-            if stream:
-                # TBD
-                data.close()
-            else:
+    target = Path(str(fpath) + ".gz") if comp else Path(fpath)
+    opener = gzip.open if comp else open
+    with staged(target) as pending, opener(pending, "wt", encoding="utf-8") as ft:
+        if stream:
+            with data:
                 ft.writelines(data)
-                data = {}
-    else:
-        with open(str(fpath), mode="w", encoding="utf-8") as ft:
-            if stream:
-                # TBD
-                data.close()
-            else:
-                ft.writelines(data)
-                data = {}
-
-
-def writeNDJson(fpath, data, comp=False):
-    err_msg = ""
-    s = io.StringIO()
-    try:
-        for o in data:
-            s.write(json.dumps(o, sort_keys=True) + "\n")
-        s.write("\n")
-
-    except Exception as err:
-        err_msg = "  Dumping data to JSON : " + fpath + " : " + str(err)
-
-    try:
-        if comp:
-            with gzip.open(str(fpath) + ".gz", mode="wt", encoding="utf-8") as ft:
-                ft.write(s.getvalue())
         else:
-            with open(str(fpath), mode="w", encoding="utf-8") as ft:
-                ft.write(s.getvalue())
-
-    except Exception as err:
-        err_msg += "  Writing file (NDJson) : " + fpath + " : " + str(err)
-
-    finally:
-        s.close()
-        data = {}
-
-    return err_msg
+            ft.writelines(data)
 
 
-def writeOutputGzip(fpath, data, mode="wt"):
-    with gzip.open(str(fpath) + ".gz", mode=mode, encoding="utf-8") as ft:
-        ft.write(data)
+def writeNDJson(fpath: Path, data, comp: bool = False) -> str:
+    try:
+        lines = (json.dumps(item, sort_keys=True) + "\n" for item in data)
+        writeTextFile(fpath, "".join(lines) + "\n", comp=comp)
+    except (OSError, ValueError, TypeError) as error:
+        return f"Writing file (NDJson) : {fpath} : {error}"
+    return ""
 
 
-def writeOutputGzipCsv(fpath, lines, mode="wt", delimiter="\t"):
-    with gzip.open(str(fpath) + ".gz", mode=mode, encoding="utf-8", newline="") as ft:
-        writer = csv.writer(ft, delimiter=delimiter, doublequote=True, quoting=1)
-        writer.writerows(lines)
+def writeOutputGzip(fpath: Path, data: str, mode: str = "wt") -> None:
+    with _gzip_output(fpath, mode) as stream:
+        stream.write(data)
+
+
+def writeOutputGzipCsv(
+    fpath: Path, lines, mode: str = "wt", delimiter: str = "\t"
+) -> None:
+    with _gzip_output(fpath, mode, newline="") as stream:
+        csv.writer(stream, delimiter=delimiter, quoting=csv.QUOTE_ALL).writerows(lines)
+
+
+@contextmanager
+def _gzip_output(fpath, mode, newline=None):
+    target = Path(str(fpath) + ".gz")
+    with staged(target) as pending:
+        if mode.startswith("a") and target.is_file():
+            shutil.copyfile(target, pending)
+        with gzip.open(pending, mode, encoding="utf-8", newline=newline) as stream:
+            yield stream
 
 
 def getDescClass(dtype):
@@ -1381,8 +1366,6 @@ def exportCsvFile(export, inputFile, outputFile, ext_in="tsv", ext_out="tsv"):
     elif export in ["training_notes"]:
         cols = ["tt", "dui", "cui", "label", "note", "trns"]
 
-    writeOutputGzipCsv(outputFile, [cols], mode="wt", delimiter=delimiter_out)
-
     if fext == ".gz":
         fh = gzip.open(str(inputFile), mode="rt", encoding="utf-8")
     else:
@@ -1406,7 +1389,10 @@ def exportCsvFile(export, inputFile, outputFile, ext_in="tsv", ext_out="tsv"):
                 ]
             )
 
-    writeOutputGzipCsv(outputFile, docs, mode="at", delimiter=delimiter_out)
+    with _gzip_output(outputFile, "wt", newline="") as ft:
+        writer = csv.writer(ft, delimiter=delimiter_out, quoting=csv.QUOTE_ALL)
+        writer.writerow(cols)
+        writer.writerows(docs)
 
 
 def clearQuotes(row: list[str]) -> list[str]:

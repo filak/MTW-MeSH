@@ -20,3 +20,4 @@ WHERE {
   OPTIONAL { ?d mesht:lockedBy ?lockedBy }
 }
 ORDER BY ?label ?d
+LIMIT 1000

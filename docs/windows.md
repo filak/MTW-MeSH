@@ -9,14 +9,14 @@ For developer builds, use [Build Windows packages](../README.md#build-windows-pa
 Use the Windows distribution for the selected release if it is available from the project's
 [releases](https://github.com/filak/MTW-MeSH/releases).
 Download the Windows distribution ZIP and unpack it into an unused package directory.
-Keep its executables, static files, templates, tools, and instance resources together.
+Keep its executable, static files, templates, and instance resources together.
 Verify the package version before deployment.
 
 The examples use `C:\Programs\MTW` as the package directory. Replace this path.
 Open PowerShell in that directory.
 
-The 1.8.0 package contains `mtw.exe`, `mtw-server.exe`, `mtw-worker.exe`, `init-database.exe`,
-`migrate-database.exe`, `set-mtw-admin.exe`, and tools under `tools/`.
+The 1.8.0 package contains one executable, `mtw.exe`. Use it for both services,
+database and administrator commands, and [RDF tools](../src/tools/README.md).
 Use the packaged [management CLI](cli.md#use-the-windows-executable).
 It does not require a separate Python installation.
 Check it and add the package directory to `PATH` for the current PowerShell session:
@@ -27,7 +27,7 @@ $env:PATH = "$PWD;$env:PATH"
 ```
 
 For a Python installation, follow [the native RDF guide](rdf.md) and use `mtw app`
-and `mtw worker` instead of the packaged server executables.
+and `mtw worker` from the Python environment.
 For a native Windows 1.7.7 installation, use [the legacy Windows upgrade guide](windows-legacy-upgrade.md).
 For the old Docker installation running on Windows, use [the legacy Docker upgrade guide](docker-legacy-upgrade.md).
 For other existing installations, use [upgrade and recovery](operations.md#upgrade-an-installation).
@@ -109,7 +109,16 @@ as described in [Windows service setup](#install-windows-services).
    mtw instance prepare --instance-dir C:/Programs/MTW/instance
    ```
 
-   Review `instance/conf/mtw.ini`.
+   If `instance/conf/mtw.ini` is missing, copy the template manually.
+
+   ```powershell
+   if (-not (Test-Path -LiteralPath .\instance\conf\mtw.ini)) {
+       Copy-Item -LiteralPath .\instance\conf\mtw-dist.ini -Destination .\instance\conf\mtw.ini
+   }
+   ```
+
+   Keep an existing `mtw.ini`. Edit `instance/conf/mtw.ini` before initialization.
+   Leave `mtw-dist.ini` unchanged.
    See [configuration file roles and selection](cli.md#select-configuration).
    Set the public hostname in
    `[appconf] SERVER_NAME`. Set the target year and year history for the selected
@@ -144,20 +153,19 @@ configure its driver and credentials first. See [Database configuration](databas
 Create administrator credentials and initialize the empty database:
 
 ```powershell
-.\set-mtw-admin.exe --login admin
-.\init-database.exe --config conf/mtw.ini
+.\mtw.exe instance set-admin --login admin
+.\mtw.exe database init
 ```
 
 Enter the administrator password at the prompt. Validate the server installation
 with the same `mtw instance init` command shown above after database initialization.
 For existing data, restore the original administrator configuration.
 If the original counter exists, restore it unchanged.
-Rerunning `set-mtw-admin.exe` replaces
+Rerunning `mtw.exe instance set-admin` replaces
 credentials and authentication keys.
 
-For package commands, relative `--config` values are relative to `instance/`.
-Use the same selected INI in both app and worker commands.
-The examples explicitly select `conf/mtw.ini`.
+Use the same INI for both services. The examples use `instance/conf/mtw.ini`.
+Explicit `--config` paths are relative to the startup directory.
 See [configuration file roles and selection](cli.md#select-configuration) for defaults.
 
 ## Start and validate
@@ -166,11 +174,11 @@ Start the prepared Fuseki dataset first. Use [Serve and check RDF](rdf.md#serve-
 Start the worker and app in separate terminals:
 
 ```powershell
-.\mtw-worker.exe --config conf/mtw.ini --host 127.0.0.1 --port 5903
+.\mtw.exe worker
 ```
 
 ```powershell
-.\mtw-server.exe --config conf/mtw.ini --host 127.0.0.1 --port 5900 --prefix mtw
+.\mtw.exe app
 ```
 
 For production, configure [the HTTPS reverse proxy](reverse-proxy.md) before
@@ -211,9 +219,9 @@ the packaged executable and the startup directory to its package directory.
 | NSSM field | MTW worker | MTW app |
 | --- | --- | --- |
 | Service name | `MTW-Worker` | `MTW-App` |
-| Application path | `C:\Programs\MTW\mtw-worker.exe` | `C:\Programs\MTW\mtw-server.exe` |
+| Application path | `C:\Programs\MTW\mtw.exe` | `C:\Programs\MTW\mtw.exe` |
 | Startup directory | `C:\Programs\MTW` | `C:\Programs\MTW` |
-| Arguments | `--config conf/mtw.ini --host 127.0.0.1 --port 5903` | `--config conf/mtw.ini --host 127.0.0.1 --port 5900 --prefix mtw` |
+| Arguments | `worker --config instance/conf/mtw.ini` | `app --config instance/conf/mtw.ini` |
 
 To change the bind address, port, thread count, or selected INI, edit the service's
 application arguments. Use `--host`, `--port`, `--threads`, and `--config` as
@@ -242,6 +250,11 @@ Give it the required write access to instance directories, RDF storage, and
 backups. Restrict private configuration and backups to the service account and
 administrators. Configure stdout and stderr capture in the service wrapper.
 Use the wrapper's log rotation settings for long-running services.
+
+Keep the [NSSM console stop method](https://nssm.cc/usage) enabled for both
+services. Allow enough time for Ctrl+C and process cleanup before forced
+termination. Test stop and restart with the service account. If necessary,
+increase `AppStopMethodConsole`. Forced termination can skip cleanup.
 
 Use the Windows Services console to start Fuseki, then the worker, then the app.
 Check each service and its captured stdout and stderr for startup errors before

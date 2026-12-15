@@ -374,11 +374,8 @@ def test_unsafe_dataset_names_are_rejected(tmp_path, dataset):
 
 
 @pytest.mark.parametrize("component", ["app", "worker"])
-@pytest.mark.parametrize("entrypoint", ["cli", "legacy"])
 @pytest.mark.parametrize("selection", ["default", "MTW_CONFIG", "explicit"])
-def test_server_configuration_selection(
-    tmp_path, monkeypatch, component, entrypoint, selection
-):
+def test_server_configuration_selection(tmp_path, monkeypatch, component, selection):
     monkeypatch.delenv("MTW_CONFIG", raising=False)
     monkeypatch.setenv("MTW_INSTANCE_DIR", str(tmp_path))
     active = write_ini(tmp_path, "[appconf]\nSERVER_NAME=active.example\n")
@@ -395,7 +392,7 @@ def test_server_configuration_selection(
         monkeypatch.setenv("MTW_CONFIG", str(active))
         arguments = [
             "--config",
-            "conf/alternative.ini" if entrypoint == "legacy" else str(alternative),
+            str(alternative),
         ]
     elif selection != "default":
         monkeypatch.setenv(selection, str(alternative))
@@ -411,11 +408,7 @@ def test_server_configuration_selection(
         )
 
     monkeypatch.setattr(cli, "launch", check_configuration)
-    if entrypoint == "legacy":
-        monkeypatch.setattr(sys, "argv", ["packaged-server", *arguments])
-        result = cli.legacy_server(component)
-    else:
-        result = cli.main([component, *arguments])
+    result = cli.main([component, *arguments])
     assert result == 0
     assert len(runtime_paths) == 1
     assert not runtime_paths[0].exists()
@@ -423,10 +416,9 @@ def test_server_configuration_selection(
 
 
 @pytest.mark.parametrize("component", ["app", "worker"])
-@pytest.mark.parametrize("entrypoint", ["cli", "legacy"])
 @pytest.mark.parametrize("selection", ["default", "explicit"])
 def test_server_missing_configuration_reports_preparation(
-    tmp_path, monkeypatch, caplog, component, entrypoint, selection
+    tmp_path, monkeypatch, caplog, component, selection
 ):
     monkeypatch.delenv("MTW_CONFIG", raising=False)
     monkeypatch.setenv("MTW_INSTANCE_DIR", str(tmp_path))
@@ -443,11 +435,7 @@ def test_server_missing_configuration_reports_preparation(
         pytest.fail("Server must not start without the selected INI")
 
     monkeypatch.setattr("waitress.create_server", unexpected_server)
-    if entrypoint == "legacy":
-        monkeypatch.setattr(sys, "argv", ["packaged-server", *arguments])
-        result = cli.legacy_server(component)
-    else:
-        result = cli.main([component, *arguments])
+    result = cli.main([component, *arguments])
     assert result == 1
     assert str(missing) in caplog.text
     assert f'mtw instance prepare --instance-dir "{tmp_path}"' in caplog.text
@@ -497,7 +485,8 @@ def test_prepare_copies_structure_resource_to_downloads(tmp_path):
     assert output.read_text(encoding="utf-8") == "custom instance structure"
 
 
-def test_prepare_uses_bundled_distribution_config(tmp_path):
+@pytest.mark.parametrize("legacy", [False, True])
+def test_windows_prepare_leaves_configuration_to_operator(tmp_path, legacy, caplog):
     settings, _ = settings_for(tmp_path / "instance", "instance", "prepare")
     defaults = tmp_path / "defaults"
     defaults.mkdir()
@@ -507,14 +496,31 @@ def test_prepare_uses_bundled_distribution_config(tmp_path):
     assembler = defaults / "conf/mesh.ttl"
     assembler.write_text("# public assembler", encoding="utf-8")
     manager = InstanceManager(settings)
-    manager.prepare()
     selected = settings.instance_dir / "conf/mtw.ini"
-    assert selected.read_bytes() == (defaults / "conf/mtw-dist.ini").read_bytes()
+    if legacy:
+        selected.parent.mkdir(parents=True, exist_ok=True)
+        selected.with_name("mtw-docker.ini").write_text("# old", encoding="utf-8")
+    with caplog.at_level("INFO"):
+        manager.prepare()
+    assert "Copy conf/mtw-dist.ini to conf/mtw.ini manually" in caplog.text
+    template = selected.with_name("mtw-dist.ini")
+    assert template.read_bytes() == (defaults / "conf/mtw-dist.ini").read_bytes()
+    assert not selected.exists()
+    with pytest.raises(ValueError, match="Copy conf/mtw-dist.ini"):
+        manager.runtime_config()
+    settings.config_path = template
+    with pytest.raises(ValueError, match="installation template"):
+        manager.runtime_config()
+    settings.config_path = selected
     assert settings.assembler == settings.instance_dir / "conf/mesh.ttl"
     assert settings.assembler.read_bytes() == assembler.read_bytes()
     settings.assembler.write_text("# retained assembler", encoding="utf-8")
     selected.write_text("# retained", encoding="utf-8")
-    manager.prepare()
+    caplog.clear()
+    with caplog.at_level("INFO"):
+        manager.prepare()
+    assert "Copy conf/mtw-dist.ini" not in caplog.text
+    assert manager.selected_config() == selected
     assert selected.read_text(encoding="utf-8") == "# retained"
     assert settings.assembler.read_text(encoding="utf-8") == "# retained assembler"
 

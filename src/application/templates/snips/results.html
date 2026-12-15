@@ -30,10 +30,17 @@
                 {% if row.c %}
                     {% set checkbox_id = checkbox_id ~ "-" ~ row['c']['repr'] %}
                 {% endif %}
+                {% if row.term %}
+                    {% set checkbox_id = checkbox_id ~ "-" ~ (row['term']['value'] | replace(config.SOURCE_NS, '') | replace(config.TARGET_NS, '')) %}
+                {% endif %}
                 {% if dui == row["d"]["repr"] %}
                     {% set TEXT_STYLE = "font-weight-bold" %}
                 {% endif %}
-                {% if row.val %}
+                {% if row.descriptorTranslated %}
+                    {% if row["descriptorTranslated"]["value"] == "true" %}
+                        {% set TEXT_COLOR = "text-success" %}
+                    {% endif %}
+                {% elif row.val %}
                     {% set TEXT_COLOR = "text-success" %}
                 {% endif %}
                 {% if row["scn"] and row.val and not row["scnt"] %}
@@ -68,16 +75,27 @@
                             <span class="align-middle {{ TEXT_COLOR }} {{ TEXT_STYLE }}">
                                 {{ row['label']['value']|truncate(50, True) }}
                             </span>
-                            <span class="align-middle font-weight-normal">
-                                {% if row.val %}
-                                    [
-                                    {{ row['val']['value']|truncate(50, True) }}
-                                    {% if row.tui %}
-                                        <span class="text-muted concept">{{ row['tui']['value'] }}</span>
+                            {% if show_concept_details and row.c %}
+                                <span class="d-block font-weight-normal">
+                                    {% if row.conceptLabel %}{{ row['conceptLabel']['value'] }}{% endif %}
+                                    {% if row.val %}{{ " [" }}{{ row['val']['value']|truncate(50, True) }}]{% endif %}
+                                    <span class="align-middle text-muted concept">{{ row['c']['repr'] }}</span>
+                                </span>
+                            {% else %}
+                                <span class="align-middle font-weight-normal">
+                                    {% if row.val %}
+                                        [
+                                        {{ row['val']['value']|truncate(50, True) }}
+                                        {% if row.tui and not show_descriptor_ids %}
+                                            <span class="align-middle text-muted concept">{{ row['tui']['value'] }}</span>
+                                        {% endif %}
+                                        ]
                                     {% endif %}
-                                    ]
-                                {% endif %}
-                            </span>
+                                </span>
+                            {% endif %}
+                            {% if show_descriptor_ids %}
+                                <span class="align-middle text-muted concept">{{ row['d']['repr'] }}</span>
+                            {% endif %}
                         </a>
                     </legend>
                 </div>

@@ -12,10 +12,12 @@
             <span class="text-info"> <i class="fas fa-sort-numeric-up"></i> </span>
         </h4>
         <p>
-            This list shows current translations and includes pending proposals.
+            This list shows top 1000 current translations and includes pending proposals.
             (Its count can differ from the net increase in statistics.)
         </p>
         {% set link_target = "_blank" %}
+        {% set show_concept_details = list_category in ["nonpreferred", "nonprefscopenote", "nonpreftermspreferred", "nonpreftermsnonpref"] %}
+        {% set show_descriptor_ids = list_category in ["preferred", "scopenote"] %}
         {% include "snips/results.html" %}
     </div>
 {% endblock %}

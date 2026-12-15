@@ -1,9 +1,7 @@
-import argparse
 from collections.abc import Iterator
 import csv
 import gzip
 from pathlib import Path
-import sys
 from tempfile import NamedTemporaryFile
 
 from rdflib import Graph, Literal, URIRef
@@ -121,25 +119,3 @@ def extract_deleted(
     total = found + len(identifiers)
     print(f"Saved {total} triples to {output_file}")
     return total
-
-
-def main() -> int:
-    parser = argparse.ArgumentParser(
-        description="Extract inactive items from your MeSH RDF backup dataset"
-    )
-    parser.add_argument(
-        "meshrdf", help="Path to the gzipped MeSH RDF N-Triples dataset"
-    )
-    parser.add_argument("deleted", help="Path to the deleted_mh.txt TSV file")
-    parser.add_argument("--out", help="Output file", default="mesh_inactive_new.nt")
-    args = parser.parse_args()
-    try:
-        extract_deleted(args.meshrdf, args.deleted, args.out)
-    except Exception as exc:
-        print(f"Extraction failed: {exc}", file=sys.stderr)
-        return 1
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

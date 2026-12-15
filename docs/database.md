@@ -9,7 +9,7 @@ Set `[appconf] SQLITE_DB` to select another filename.
 
 Before production upgrades, stop writers, back up, and test on a restored copy.
 Changing `DATABASE_TYPE` selects a database; it does not transfer data.
-Initialize each new database once with `src/init-database.py`.
+Initialize each new database once with `mtw database init`.
 
 ## UTC database migration
 
@@ -31,13 +31,13 @@ If `TIMEZONE` is absent or empty, the migration uses the local machine timezone.
 4. Validate the selected database without changing it:
 
    ```
-   python src/migrate-database.py --config conf/mtw.ini
+   mtw database migrate
    ```
 
 5. Apply the migration explicitly:
 
    ```
-   python src/migrate-database.py --config conf/mtw.ini --upgrade --vacuum
+   mtw database migrate --upgrade --vacuum
    ```
 
 6. Restart the application after the migration and any requested compaction succeed.
@@ -45,7 +45,7 @@ If `TIMEZONE` is absent or empty, the migration uses the local machine timezone.
 Use `--vacuum` only for SQLite. Omit it for MSSQL.
 Retain the SQLite `.pre-utc-*.bak` file reported by the migration.
 In Docker, find it in `instance/_data/backups/db/`.
-The Windows build provides `migrate-database.exe` with the same arguments.
+The Windows build provides `mtw.exe database migrate` with the same arguments.
 If rollback is required, restore the backup and the matching application version.
 The migration does not provide an automatic downgrade.
 
@@ -116,5 +116,4 @@ Use `mtw database init` for an empty configured database.
 Use `mtw database migrate` to validate an existing database.
 Use `mtw database migrate --upgrade` to apply the supported Alembic revisions.
 Use `--vacuum` only with SQLite and `--upgrade`.
-The existing `src/init-database.py` and `src/migrate-database.py` scripts remain available.
 See [Management CLI](cli.md) for instance paths and Docker execution.

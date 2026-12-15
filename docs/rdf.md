@@ -93,8 +93,7 @@ Use a different directory for each preparation attempt. The tools can overwrite
 existing outputs.
 
 The examples use the English file `MTW_ROOT/downloads/mesh.nt.gz`.
-Replace its year and paths for your selected data. Run source tools from the
-matching repository root with its Python environment active.
+Replace its year and paths for your selected data. Use the installed `mtw` command or the Windows `mtw.exe`.
 
 For standalone Jena commands, make Java and `riot` available on `PATH`.
 When redirecting RDF output to a file, preserve UTF-8 encoding.
@@ -111,7 +110,7 @@ If a reviewed mapping requires changing the versioned source namespace to the
 unversioned namespace, create the working file with that mapping instead:
 
 ```text
-python src/tools/update-ns.py MTW_ROOT/downloads/mesh.nt.gz http://id.nlm.nih.gov/mesh/2026/ http://id.nlm.nih.gov/mesh/ MTW_ROOT/imports/source-2026/mesh-english.nt.gz
+mtw tools update-ns MTW_ROOT/downloads/mesh.nt.gz http://id.nlm.nih.gov/mesh/2026/ http://id.nlm.nih.gov/mesh/ MTW_ROOT/imports/source-2026/mesh-english.nt.gz
 ```
 
 Use the actual old and new namespaces. Set `[sparqlconf] SOURCE_NS` to match the
@@ -128,13 +127,13 @@ First check whether the selected English source already contains the required
 inactive records. Generate only the supplements needed for that source.
 
 For inactive records from the NLM endpoint, preserve any earlier
-`src/tools/mesh_inactive.ttl` output before running:
+`mesh_inactive.ttl` output before running:
 
 ```text
-python src/tools/mesh-get-inactive.py
+mtw tools get-inactive
 ```
 
-Confirm the prompt. After the download completes, copy `src/tools/mesh_inactive.ttl`
+Confirm the prompt. After the download completes, copy `mesh_inactive.ttl`
 to `MTW_ROOT/imports/source-2026/mesh_inactive.ttl`.
 
 The downloader queries the live endpoint without selecting the staged data year.
@@ -145,7 +144,7 @@ For newly deleted records, supply a matching gzip-compressed N-Triples backup
 and the annual `deleted_mh.txt` report:
 
 ```text
-python src/tools/mesh-extract-deleted.py MTW_ROOT/backups/old-mesh.nt.gz MTW_ROOT/downloads/deleted_mh.txt --out MTW_ROOT/imports/source-2026/mesh_inactive_new.nt
+mtw tools extract-deleted MTW_ROOT/backups/old-mesh.nt.gz MTW_ROOT/downloads/deleted_mh.txt --out MTW_ROOT/imports/source-2026/mesh_inactive_new.nt
 ```
 
 This extractor requires the unversioned NLM source namespace. For other source
@@ -190,7 +189,7 @@ Convert it with the intended target language and namespace. This example uses
 French; replace both values with those selected in the main INI:
 
 ```text
-python src/tools/mesh-trx2nt.py MTW_ROOT/downloads/trans_only_2026_extended.txt fr http://id.mesh.fr/ --out MTW_ROOT/imports/source-2026/translation
+mtw tools trx2nt MTW_ROOT/downloads/trans_only_2026_extended.txt fr http://id.mesh.fr/ --out MTW_ROOT/imports/source-2026/translation
 ```
 
 Validate the exact output filename reported by the tool. Its date suffix is the
@@ -302,7 +301,7 @@ before the maintenance window.
    Both storage directories must be empty or absent.
    Keep the current instance and management database.
 3. Use reviewed `translation.nt.gz` from the `mtw backup` set.
-   Do not run the legacy `mesh-nt2trx.py` tool for MTW 1.8.0 annual updates.
+   Do not run the legacy `mtw tools nt2trx` tool for MTW 1.8.0 annual updates.
    Load the new English RDF with this translation file:
 
    ```text

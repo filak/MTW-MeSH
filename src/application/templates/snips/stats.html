@@ -310,7 +310,15 @@
                 <span class="mtw-stats font-weight-light text-success">{{ in_desc_t_term | numberFormat }}</span>
             </li>
             <li class="text-right">
-                <span class="mtw-stats font-weight-light text-info mtw-stats-new">{{ ac_desc_t_term | numberFormat }}</span>
+                <span class="mtw-stats font-weight-light text-info mtw-stats-new">
+                    {% if ac_desc_t_term > 0 %}
+                        <a href="{{ url_for('new_translations', tlist='nonPrefTermsPreferred') }}"
+                           title="Show newly added nonpreferred terms in preferred concepts"
+                           class="text-info">{{ ac_desc_t_term | numberFormat }}</a>
+                    {% else %}
+                        {{ ac_desc_t_term | numberFormat }}
+                    {% endif %}
+                </span>
             </li>
         </ul>
     </div>
@@ -326,7 +334,15 @@
                 <span class="mtw-stats font-weight-light text-success">{{ in_con_t_term | numberFormat }}</span>
             </li>
             <li class="text-right">
-                <span class="mtw-stats font-weight-light text-info mtw-stats-new">{{ ac_con_t_term | numberFormat }}</span>
+                <span class="mtw-stats font-weight-light text-info mtw-stats-new">
+                    {% if ac_con_t_term > 0 %}
+                        <a href="{{ url_for('new_translations', tlist='nonPrefTermsNonPref') }}"
+                           title="Show newly added nonpreferred terms in nonpreferred concepts"
+                           class="text-info">{{ ac_con_t_term | numberFormat }}</a>
+                    {% else %}
+                        {{ ac_con_t_term | numberFormat }}
+                    {% endif %}
+                </span>
             </li>
         </ul>
     </div>

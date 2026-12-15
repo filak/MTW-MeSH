@@ -5,12 +5,13 @@
             "name": "DEV Server",
             "type": "debugpy",
             "request": "launch",
+            "python": "${workspaceFolder}/.venv/Scripts/python.exe",
+            "cwd": "${workspaceFolder}",
             "module": "flask",
             "justMyCode": true,
             "env": {
-                "FLASK_APP": "application.main:create_app",
+                "FLASK_APP": "application.main:create_app(debug=True)",
                 "PYTHONPATH": "${workspaceFolder}/src",
-                "FLASK_ENV": "development",
                 "FLASK_DEBUG": "1"
             },
             "args": [
@@ -18,7 +19,9 @@
                 //"--port=80",
                 "--port=5900",
                 "--debugger",
-                "--reload"
+                "--reload",
+                "--extra-files",
+                "${workspaceFolder}/instance/conf/mtw.ini"
             ],
             "jinja": true
         },
@@ -26,103 +29,24 @@
             "name": "DEV Worker",
             "type": "debugpy",
             "request": "launch",
+            "python": "${workspaceFolder}/.venv/Scripts/python.exe",
+            "cwd": "${workspaceFolder}",
             "module": "flask",
             "justMyCode": true,
             "env": {
-                "FLASK_APP": "worker:create_app",
+                "FLASK_APP": "worker:create_app(debug=True)",
                 "PYTHONPATH": "${workspaceFolder}/src",
-                "FLASK_ENV": "development",
                 "FLASK_DEBUG": "1"
             },
             "args": [
                 "run",
                 "--port=5903",
                 "--debugger",
-                "--reload"
+                "--reload",
+                "--extra-files",
+                "${workspaceFolder}/instance/conf/mtw.ini"
             ],
             "jinja": true
-        },
-        {
-            "name": "MTW Server",
-            "type": "debugpy",
-            "request": "launch",
-            "program": "${workspaceFolder}/src/mtw-server.py",
-            "justMyCode": false,
-            "env": {
-                //"FLASK_ENV": "development",
-                //"FLASK_DEBUG": "1"
-            },
-            "args": [
-                //"--port", "55930",
-                "--config", "conf/mtw.ini",
-                //"--config", "conf/mtw-fr.ini",
-                "--debug",
-                "--fqdn=test.medvik.cz",
-                //"--relax"
-            ],
-            "jinja": true
-        },
-        {
-            "name": "MTW Worker",
-            "type": "debugpy",
-            "request": "launch",
-            "program": "${workspaceFolder}/src/mtw-worker.py",
-            "justMyCode": false,
-            "env": {
-                //"FLASK_ENV": "development",
-                //"FLASK_DEBUG": "1"
-            },
-            "args": [
-                //"--port", "55933",
-                "--config", "conf/mtw.ini",
-                //"--config", "conf/mtw-fr.ini",
-                "--debug"
-                //"--relax"
-            ],
-            "jinja": true
-        },
-        {
-            "name": "mesh-trx2nt",
-            "type": "debugpy",
-            "request": "launch",
-            "program": "${workspaceFolder}/src/tools/mesh-trx2nt.py",
-            "console": "integratedTerminal",
-            "justMyCode": true,
-            "args": [
-                "tools/trans_only_2023_expanded_fre.txt",
-                "fr",
-                "http://meshfr.medvik.cz/link/"
-            ],
-        },
-        {
-            "name": "mesh-get-inactive",
-            "type": "debugpy",
-            "request": "launch",
-            "program": "${workspaceFolder}/src/tools/mesh-get-inactive.py",
-            "console": "integratedTerminal",
-            "justMyCode": true,
-            "args": [],
-        },
-        {
-            "name": "mesh-extract-deleted",
-            "type": "debugpy",
-            "request": "launch",
-            "program": "${workspaceFolder}/src/tools/mesh-extract-deleted.py",
-            "console": "integratedTerminal",
-            "justMyCode": true,
-            "args": [
-                "mesh_2025-09-22_bkp.nq.gz",
-                "deleted_mh.txt"
-            ],
-        },
-        {
-            "name": "Python Debugger: Current File with Arguments",
-            "type": "debugpy",
-            "request": "launch",
-            "program": "${file}",
-            "console": "integratedTerminal",
-            "justMyCode": true,
-            "args": "${command:pickArgs}"
         }
     ]
 }

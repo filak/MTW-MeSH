@@ -6,8 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 import waitress
-from flask import Flask, request
-from werkzeug.middleware.proxy_fix import ProxyFix
+from flask import Flask, request, url_for
 from werkzeug.test import Client
 
 from mtw.cli import launch
@@ -15,29 +14,39 @@ from shared.logger import configure_log
 
 
 @pytest.mark.parametrize(
-    "component,public_host",
-    [("app", "mtw.example.org"), ("app", None), ("worker", None)],
+    "component,public_host,proxy",
+    [
+        ("app", "mtw.example.org", "127.0.0.1"),
+        ("app", "mtw.example.org", ""),
+        ("app", None, "127.0.0.1"),
+        ("app", None, "192.0.2.1"),
+        ("worker", None, "127.0.0.1"),
+    ],
 )
 def test_launcher_client_ip_reaches_console_and_file_logs(
-    tmp_path, monkeypatch, capsys, component, public_host
+    tmp_path, monkeypatch, capsys, component, public_host, proxy
 ):
-    app = Flask(f"proxy-logging-{component}-{public_host}", instance_path=str(tmp_path))
+    app = Flask(
+        f"proxy-logging-{component}-{public_host}-{proxy}", instance_path=str(tmp_path)
+    )
     app.config["SERVER_NAME"] = public_host
-    if public_host:
-        app.wsgi_app = ProxyFix(
-            app.wsgi_app, x_for=1, x_proto=1, x_host=0, x_port=0, x_prefix=0
-        )
+    monkeypatch.setattr("mtw.cli._wait_for_dependencies", lambda *a: None)
+    trusted = component == "app" and proxy == "127.0.0.1"
     configure_log(app)
 
     @app.get("/")
     def log_request():
         app.logger.info("Client request")
-        return {"ip": request.remote_addr, "scheme": request.scheme}
+        return {
+            "ip": request.remote_addr,
+            "scheme": request.scheme,
+            "url": url_for("log_request", _external=True),
+        }
 
     factory_module = "application.main" if component == "app" else "worker"
     monkeypatch.setattr(f"{factory_module}.create_app", lambda **kwargs: app)
     create_server = waitress.create_server
-    expected_ip = "198.51.100.42" if public_host else "127.0.0.1"
+    expected_ip = "198.51.100.42" if trusted else "127.0.0.1"
 
     def make_server(application, **options):
         # Use the real Waitress middleware without accepting network requests.
@@ -49,14 +58,21 @@ def test_launcher_client_ip_reaches_console_and_file_logs(
                 response = Client(server.application).get(
                     "/",
                     headers={
-                        "X-Forwarded-For": "198.51.100.42",
+                        "X-Forwarded-For": "192.0.2.2, 198.51.100.42",
+                        "X-Forwarded-Host": "spoof.invalid",
+                        "X-Forwarded-Prefix": "/bad",
+                        "X-Forwarded-Port": "9876",
                         "X-Forwarded-Proto": "https",
                     },
                     environ_overrides={"REMOTE_ADDR": "127.0.0.1"},
                 )
                 assert response.json == {
                     "ip": expected_ip,
-                    "scheme": "https" if public_host else "http",
+                    "scheme": "https" if trusted else "http",
+                    "url": ("https" if trusted else "http")
+                    + "://"
+                    + (public_host or "localhost")
+                    + "/",
                 }
             finally:
                 server.task_dispatcher.shutdown()
@@ -66,12 +82,13 @@ def test_launcher_client_ip_reaches_console_and_file_logs(
 
     monkeypatch.setattr(waitress, "create_server", make_server)
     settings = SimpleNamespace(
-        instance_dir=tmp_path, value=lambda key, default: default
+        instance_dir=tmp_path,
+        value=lambda key, default: proxy if key == "APP_TRUSTED_PROXY" else default,
     )
     args = argparse.Namespace(
         command=component,
         host="127.0.0.1",
-        port=0,
+        port=5900,
         prefix="/",
         debug=True,
         threads=1,

@@ -40,7 +40,7 @@ def test_concept_edit_with_optional_relationship(
         lambda *args, **kwargs: {"results": {"bindings": [{}]}},
     )
     monkeypatch.setattr(routes.sparql, "parseDescriptor", lambda data: {})
-    monkeypatch.setattr(routes.mtu, "getParamsForAudit", lambda *args: {})
+    monkeypatch.setattr(routes.mtu, "getParamsForAudit", lambda *args: {"terms": []})
     monkeypatch.setattr(routes.mtu, "getAuditDetail", lambda *args: "Updated")
     sent = []
 

@@ -95,3 +95,13 @@ def test_invalid_new_after_rejects_configuration(local_config, capsys, value):
     local_config.set("appconf", "NEW_AFTER", value)
     assert utils.getLocalConfValue(local_config) is None
     assert "NEW_AFTER must use a valid YYYY-MM-DD date" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("option", ["CACHING", "SESSIONS"])
+def test_server_debug_options_cannot_be_enabled_by_json(local_config, option):
+    local_config.set(
+        "appconf", option, '{"DEBUG": true, "TEMPLATES_AUTO_RELOAD": true}'
+    )
+    values = utils.getLocalConfValue(local_config)
+    assert "DEBUG" not in values
+    assert "TEMPLATES_AUTO_RELOAD" not in values

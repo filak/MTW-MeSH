@@ -1,8 +1,7 @@
 """Checks for namespace replacement shared with the standalone tool."""
 
 import gzip
-from pathlib import Path
-import runpy
+from mtw.cli import main
 
 import pytest
 
@@ -34,13 +33,12 @@ def test_normalization_preserves_nonversioned_prefixes_and_literals(
 
 
 def test_standalone_tool_keeps_namespace_replacement_interface(tmp_path):
-    tool = Path(__file__).resolve().parents[3] / "src/tools/update-ns.py"
     source = tmp_path / "mesh.nt"
     source.write_text("<urn:old:s> <urn:p> <urn:old:o> .\n", encoding="utf-8")
     target = tmp_path / "output.nt.gz"
-    result = runpy.run_path(str(tool))["updateNS"](
-        str(source), "urn:old:", "urn:new:", str(target)
+    assert (
+        main(["tools", "update-ns", str(source), "urn:old:", "urn:new:", str(target)])
+        == 0
     )
-    assert result == {"triplesCount": 1}
     with gzip.open(target, "rt", encoding="utf-8") as stream:
         assert stream.read() == "<urn:new:s> <urn:p> <urn:new:o> .\n"

@@ -1,7 +1,5 @@
 """Offline checks for complete and failed inactive MeSH downloads."""
 
-import importlib.util
-from pathlib import Path
 import re
 from unittest.mock import Mock
 
@@ -12,13 +10,9 @@ from rdflib.plugins.sparql import prepareQuery
 
 @pytest.fixture
 def downloader():
-    path = (
-        Path(__file__).resolve().parents[2] / "src" / "tools" / "mesh-get-inactive.py"
-    )
-    spec = importlib.util.spec_from_file_location("mesh_get_inactive", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    from mtw import get_inactive
+
+    return get_inactive
 
 
 @pytest.mark.parametrize("result_type", ["bytes", "text", "graph"])
@@ -123,7 +117,7 @@ def test_unknown_count_and_zero_results(downloader, monkeypatch, tmp_path):
 
 
 def test_main_skips_existing_file_without_prompt(downloader, monkeypatch, tmp_path):
-    monkeypatch.setattr(downloader, "__file__", str(tmp_path / "downloader.py"))
+    monkeypatch.chdir(tmp_path)
     (tmp_path / "mesh_inactive.ttl").write_text("existing data", encoding="utf-8")
     prompt = Mock(side_effect=AssertionError("Unexpected prompt"))
     count = Mock(side_effect=AssertionError("Unexpected request"))
@@ -138,7 +132,7 @@ def test_main_skips_existing_file_without_prompt(downloader, monkeypatch, tmp_pa
 def test_main_reports_failure_and_uses_original_query(
     downloader, monkeypatch, tmp_path, capsys
 ):
-    monkeypatch.setattr(downloader, "__file__", str(tmp_path / "downloader.py"))
+    monkeypatch.chdir(tmp_path)
     monkeypatch.setattr("builtins.input", lambda _: "yes")
     monkeypatch.setattr(downloader, "count_matching_triples", lambda _: 10)
     retrieve = Mock(side_effect=RuntimeError("incomplete"))

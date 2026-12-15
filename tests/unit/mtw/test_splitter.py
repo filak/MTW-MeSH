@@ -5,6 +5,7 @@ import gzip
 import pytest
 
 from mtw import splitter
+from mtw.cli import main
 
 
 @pytest.mark.parametrize("suffix", [".nq", ".nq.gz", ".NQ.GZ"])
@@ -21,10 +22,11 @@ def test_cli_rejects_nquads_without_output(tmp_path, monkeypatch, capsys):
     source = tmp_path / "backup.nq.gz"
     source.touch()
     monkeypatch.setattr(
-        "sys.argv", ["mesh-nt2trx.py", str(source), "--out", str(tmp_path / "trx")]
+        "sys.argv",
+        ["mtw", "tools", "nt2trx", str(source), "--out", str(tmp_path / "trx")],
     )
     with pytest.raises(SystemExit) as error:
-        splitter.main()
+        main()
     assert error.value.code == 2
     assert "translation.nt.gz from mtw backup" in capsys.readouterr().err
     assert list(tmp_path.iterdir()) == [source]

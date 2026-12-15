@@ -173,13 +173,32 @@ def test_batch_preserves_legacy_czech_term_uri(sparql_app, sent, operation):
 @pytest.mark.parametrize(
     "template,predicate", [("lock", "lock"), ("set_cpid", "mesht:identifier")]
 )
-def test_other_update_templates_serialize_values(sparql_app, sent, template, predicate):
+def test_other_update_templates_serialize_values(
+    sparql_app, sent, template, predicate, monkeypatch
+):
     from application.modules.sparql import updateTriple
 
     text = PAYLOADS[3]
+    graph = Graph()
+
+    def readback(template, query, concept):
+        graph.update(sent[-1])
+        statement = render_template(
+            "sparql/get_cpid.sparql", query=query, concept=concept
+        )
+        return json.loads(graph.query(statement).serialize(format="json"))
+
+    monkeypatch.setattr("application.modules.sparql.getSparqlData", readback)
     assert updateTriple(template, uri=CUSTOM, predicate=predicate, value=text)
     parseUpdate(sent[0])
     assert literal(text) in sent[0]
+    if template == "set_cpid":
+        original = set(graph)
+        assert not updateTriple(
+            template, uri=CUSTOM, predicate=predicate, value="different"
+        )
+        graph.update(sent[-1])
+        assert set(graph) == original
 
 
 @pytest.mark.parametrize("text", PAYLOADS)

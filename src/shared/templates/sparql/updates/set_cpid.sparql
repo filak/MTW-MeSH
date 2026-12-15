@@ -6,11 +6,14 @@
 
 {% if predicate != '' %}
 
-  INSERT DATA {
+  INSERT {
       {{ uri|sparql_resource }}
           mesht:identifier
               {{ value|sparql_literal }}
-      };
+      } WHERE {
+    FILTER NOT EXISTS { {{ uri|sparql_resource }} mesht:identifier ?old }
+    FILTER NOT EXISTS { ?other mesht:identifier {{ value|sparql_literal }} }
+};
 
 {% endif %}
 {# djlint:on #}

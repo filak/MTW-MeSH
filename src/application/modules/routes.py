@@ -11,7 +11,8 @@ import re
 import requests
 from markupsafe import Markup
 
-from contextlib import closing
+from contextlib import closing, ExitStack
+from mtw.locking import busy
 from timeit import default_timer as timer
 from urllib.parse import unquote, urlparse
 
@@ -231,30 +232,42 @@ def todo(tlist):
 @app.route("/new/list:<tlist>", methods=["GET"])
 @login_required
 def new_translations(tlist: str) -> str:
-    """List current term and scope-note additions in the configured MeSH year."""
+    """List current term and scope-note additions across MeSH years by date."""
     if tlist.lower() == "preferred":
         query = mdb.getNewlyTranslatedPreferredDuis()
-        positions = {(dui, ""): index for index, dui in enumerate(query)}
+        positions = {(dui, "", ""): index for index, dui in enumerate(query)}
         template = "reports/new_Preferred"
         list_title = "Preferred concepts: preferred terms"
     elif tlist.lower() == "nonpreferred":
         query = mdb.getNewlyTranslatedNonPreferredConcepts()
         positions = {
-            (item["dui"], item["curi"]): index for index, item in enumerate(query)
+            (item["dui"], item["curi"], ""): index for index, item in enumerate(query)
         }
         template = "reports/new_nonPreferred"
         list_title = "Non-Preferred concepts: preferred terms"
+    elif tlist.lower() in ("nonpreftermspreferred", "nonpreftermsnonpref"):
+        query = mdb.getNewlyAddedNonPreferredTerms()
+        positions = {
+            (item["dui"], item["curi"], item["turi"]): index
+            for index, item in enumerate(query)
+        }
+        template = "reports/new_nonPrefTerms"
+        list_title = (
+            "Preferred concepts: nonpreferred terms"
+            if tlist.lower() == "nonpreftermspreferred"
+            else "Non-Preferred concepts: nonpreferred terms"
+        )
     elif tlist.lower() == "scopenote":
         query = mdb.getNewlyTranslatedScopeNoteConcepts()
         positions = {
-            (item["dui"], item["curi"]): index for index, item in enumerate(query)
+            (item["dui"], item["curi"], ""): index for index, item in enumerate(query)
         }
         template = "reports/new_ScopeNote"
         list_title = "Preferred concepts: scope notes"
     elif tlist.lower() == "nonprefscopenote":
         query = mdb.getNewlyTranslatedScopeNoteConcepts()
         positions = {
-            (item["dui"], item["curi"]): index for index, item in enumerate(query)
+            (item["dui"], item["curi"], ""): index for index, item in enumerate(query)
         }
         template = "reports/new_nonPrefScopeNote"
         list_title = "Non-Preferred concepts: scope notes"
@@ -263,18 +276,31 @@ def new_translations(tlist: str) -> str:
 
     hits = None
     if query:
-        data = shared_sparql.getSparqlData(template, query=query)
+        data = shared_sparql.getSparqlData(
+            template,
+            query=query,
+            status="notpref" if tlist.lower() == "nonpreftermsnonpref" else "",
+        )
         if data is None:
             abort(503)
         hits = sparql.parseSparqlData(data)
         if hits:
             hits["results"]["bindings"].sort(
                 key=lambda row: positions[
-                    (row["d"]["repr"], row.get("c", {}).get("value", ""))
+                    (
+                        row["d"]["repr"],
+                        row.get("c", {}).get("value", ""),
+                        row.get("term", {}).get("value", ""),
+                    )
                 ]
             )
 
-    return render_template("new_translations.html", hits=hits, list_title=list_title)
+    return render_template(
+        "new_translations.html",
+        hits=hits,
+        list_title=list_title,
+        list_category=tlist.lower(),
+    )
 
 
 @app.route("/update_clipboard/", defaults={"dui": ""}, methods=["POST"])
@@ -282,8 +308,19 @@ def new_translations(tlist: str) -> str:
 @login_required
 def update_clipboard(dui):
 
-    if request.form.get("action"):
+    action = request.form.get("action")
+    if action in ("lock", "unlock"):
+        key = dui.replace("?", "").strip()
+        if not re.fullmatch(r"[DQ][0-9]+", key):
+            abort(400)
+        with mtu.editing(), mtu.edit_lock("descriptor_" + key, "Descriptor is busy."):
+            return _update_clipboard(dui)
+    with mtu.edit_lock("clipboard_" + str(session["userid"]), "Clipboard is busy."):
+        return _update_clipboard(dui)
 
+
+def _update_clipboard(dui):
+    if request.form.get("action"):
         session.modified = True
 
         dui = dui.replace("?", "").strip()
@@ -364,8 +401,9 @@ def update_clipboard(dui):
             if dlist:
                 params = mtu.get_uparams(session["userid"])
                 for dui in dlist:
-                    params["selected_check"].remove(dui)
-                    del params["selected"][dui]
+                    if dui in params["selected_check"]:
+                        params["selected_check"].remove(dui)
+                        params["selected"].pop(dui, None)
 
                 mdb.updateUserParams(session["userid"], json.dumps(params))
 
@@ -460,6 +498,7 @@ def _flash_change(message: str, category: str, propose: bool) -> None:
 
 @app.route("/update_concept/dui:<dui>/pref:<pref>", methods=["POST"])
 @login_required
+@mtu.editing()
 def update_concept(dui, pref):
 
     if session["ugroup"] in ["viewer", "disabled", "locked"]:
@@ -496,7 +535,6 @@ def update_concept(dui, pref):
         return redirect(url_for("search", dui=dui))
 
     with mtu.concept_edit_lock(concept):
-
         form_changed = request.form["form_changed"].strip()
         propose = _is_proposal(default=action != "purge")
 
@@ -565,8 +603,22 @@ def update_concept(dui, pref):
         # pp.pprint(term_list)
 
         if form_changed == "true":
+            if action != "insert":
+                previous = params.get("old")
+                if not previous or "terms" not in previous:
+                    abort(503, "Cannot verify the current concept. Reload the page.")
+                revision = request.form.get("concept_revision")
+                if revision is not None and revision != mtu.revision(previous):
+                    abort(409, "Concept changed. Reload the page.")
+                owned = {term.get("rt") for term in previous["terms"]}
+                if any(
+                    t["operation"] != "insert" and t["turi"] not in owned
+                    for t in term_list
+                ):
+                    abort(409, "The term no longer belongs to this concept.")
+            elif any(t["operation"] != "insert" for t in term_list):
+                abort(409, "A new concept cannot modify existing terms.")
 
-            # result_ok = False
             result_ok = sparql.updateSparqlBatch(
                 "concept",
                 concept_list=concept_list,
@@ -577,6 +629,9 @@ def update_concept(dui, pref):
 
             if result_ok:
                 params["new"] = mtu.getParamsForAudit(dui, concept, cui)
+                if event != "purge_concept" and "terms" not in params["new"]:
+                    _report_audit_failure(dui, event)
+                    return redirect(url_for("search", dui=dui))
                 # pp.pprint(params)
 
                 try:
@@ -634,6 +689,7 @@ def update_concept(dui, pref):
 
 @app.route("/add_cpid/dui:<dui>/cui:<cui>", methods=["POST"])
 @login_required
+@mtu.editing()
 def add_cpid(dui, cui):
 
     if shared_utils.getLockFpath("lockdb").is_file():
@@ -659,10 +715,15 @@ def add_cpid(dui, cui):
 def _allocate_cpid(dui: str, cui: str):
     """Allocate an identifier while the caller holds the allocation lock."""
     fpath = app.config["pid_counter_file"]
-    pid_counter = shared_utils.loadJsonFile(fpath, default={})
-    cnt = pid_counter.get("cpid_count", 0) + 1
-    issued = pid_counter.get("issued", [])
-    issued_for = pid_counter.get("issued_for", [])
+    pid_counter = shared_utils.loadJsonFile(fpath)
+    if not mtu.valid_counter(pid_counter):
+        app.logger.error(
+            "Invalid or missing concept counter. Restore the matching counter before allocation."
+        )
+        abort(503, "Cannot verify the concept counter. Contact an administrator.")
+    cnt = pid_counter["cpid_count"] + 1
+    issued = pid_counter["issued"]
+    issued_for = pid_counter["issued_for"]
 
     prefix = app.config["PID_PREFIX_CONCEPT"] + app.config["TARGET_YEAR"]
     cpid = prefix + str(cnt).zfill(4)
@@ -686,7 +747,7 @@ def _allocate_cpid(dui: str, cui: str):
                 503, description="Cannot verify identifier uniqueness. Try again later."
             )
         if cpid_result["results"]["bindings"]:
-            msg = "CUI already exist !"
+            msg = "Identifier already exists in RDF. Check the concept counter before retrying."
             flash(msg, "danger")
             app.logger.error(f"[add_cpid] {msg} : {cpid} for {curi}")
             return redirect(ref_redirect())
@@ -703,7 +764,18 @@ def _allocate_cpid(dui: str, cui: str):
         )
 
         if updated:
-            shared_utils.writeJsonFile(fpath, pid_counter)
+            try:
+                shared_utils.writeJsonFile(fpath, pid_counter)
+            except OSError:
+                app.logger.error(
+                    "RDF identifier %s assigned to %s but counter publication failed. Reconcile before retrying.",
+                    cpid,
+                    curi,
+                )
+                abort(
+                    503,
+                    "RDF changed but the counter was not saved. Contact an administrator.",
+                )
             if not _record_rdf_change(
                 otype="concept",
                 detail=dui,
@@ -731,6 +803,7 @@ def _allocate_cpid(dui: str, cui: str):
 
 @app.route("/update_note/dui:<dui>", methods=["POST"])
 @login_required
+@mtu.editing()
 def update_note(dui):
 
     if session["ugroup"] in ["viewer", "disabled", "locked"]:
@@ -740,6 +813,11 @@ def update_note(dui):
         return render_template("errors/error_page.html", errcode=403, error=msg), 403
 
     _require_descriptor_edit(dui)
+    with mtu.edit_lock("descriptor_" + dui, "Descriptor is busy."):
+        return _save_descriptor_note(dui)
+
+
+def _save_descriptor_note(dui):
     if request.form.get("predicate") and request.form.get("label"):
         dui = dui.replace("?", "").strip()
         predicate = request.form["predicate"].replace("?", "").strip()
@@ -758,7 +836,13 @@ def update_note(dui):
 
         if request.form["tnote_changed"] == "true":
             tnote = mtu.sanitize_input(request.form["tnote"])
-            tnoteo = mtu.sanitize_input(request.form["tnote_original"], normalize=False)
+            tnoteo = sparql.note_value(duri, predicate, app.config["TARGET_LANG"])
+            if tnoteo is None:
+                abort(503, "Cannot read the current note.")
+            if request.form["tnote_original"].replace("\r\n", "\n") != tnoteo.replace(
+                "\r\n", "\n"
+            ):
+                abort(409, "Descriptor note changed. Reload the page.")
 
             insert = True
             if tnote == "":
@@ -771,6 +855,7 @@ def update_note(dui):
                 uri=duri,
                 predicate=predicate,
                 value=tnote,
+                expected=tnoteo,
                 dui=dui,
                 cache=cache,
             )
@@ -827,6 +912,7 @@ def update_note(dui):
 
 @app.route("/update_scopenote/dui:<dui>", methods=["POST"])
 @login_required
+@mtu.editing()
 def update_scopenote(dui):
 
     if session["ugroup"] in ["viewer", "disabled", "locked"]:
@@ -930,6 +1016,7 @@ def _save_concept_notes(
 
 @app.route("/update_audit/", methods=["POST"])
 @login_required
+@mtu.editing()
 def update_audit():
 
     if session["ugroup"] not in ["admin", "manager", "editor"]:
@@ -947,7 +1034,7 @@ def update_audit():
     note = request.form.get("anote", "").strip()
     backlink = request.form.get("backlink", "").strip()
 
-    with mtu.proposal_lock(apid):
+    with mtu.proposal_lock(apid), ExitStack() as edits:
         try:
             audit = mdb.getAuditRecord(apid)
         except mdb.AuditConflict:
@@ -978,7 +1065,7 @@ def update_audit():
         rollback_message = None
         if tstate == "rejected" and event in rollback.AUTOMATIC_EVENTS:
             try:
-                rollback_message = rollback.reverse_proposal(audit, cache)
+                rollback_message = rollback.reverse_proposal(audit, cache, edits)
             except rollback.RollbackCancelled as error:
                 flash(
                     f"Automatic rollback cancelled. {error} The proposal remains pending.",
@@ -1705,19 +1792,16 @@ def manage(action):
         if msg_show == "show":
             lockdb = request.form.get("lockdb")
 
-        lpath = shared_utils.getLockFpath("lockdb")
-        if lockdb:
-            shared_utils.writeTempLock(lpath, "lockdb")
-        else:
-            shared_utils.delTempLock(lpath)
-
-        msg = {}
-        msg["show"] = msg_show
-        msg["text"] = msg_text
-        msg["head"] = msg_head
-
-        mpath = shared_utils.getTempFpath("admin-msg", year=False)
-        shared_utils.writeJsonFile(mpath, msg)
+        with mtu.edit_lock("maintenance", "An edit is in progress. Try again later."):
+            flag = shared_utils.getLockFpath("lockdb")
+            if lockdb:
+                flag.touch(exist_ok=True)
+            mpath = shared_utils.getTempFpath("admin-msg", year=False)
+            shared_utils.writeJsonFile(
+                mpath, dict(show=msg_show, text=msg_text, head=msg_head)
+            )
+            if not lockdb:
+                flag.unlink(missing_ok=True)
 
         return redirect(ref_redirect())
 
@@ -1802,7 +1886,7 @@ def manage(action):
         show_marc_exports = True
 
     lpath = shared_utils.getLockFpath("stats")
-    if lpath.is_file():
+    if busy(lpath):
         msg = "Background worker is RUNNING..."
         flash(msg, "info")
 
@@ -1869,7 +1953,7 @@ def update_stats(stat):
     if request.args.get("force"):
         force = True
 
-    if lpath.is_file():
+    if busy(lpath):
         msg = "Background worker is BUSY - please try again later."
         flash(msg, "warning")
 
@@ -1970,7 +2054,20 @@ def add_user():
         params["insert"].update({"role": ugroup})
 
         res = mdb.addUser(
-            username, firstname, lastname, passwd, ugroup, phone=phone, email=email
+            username,
+            firstname,
+            lastname,
+            passwd,
+            ugroup,
+            phone=phone,
+            email=email,
+            audit=dict(
+                username=session["uname"],
+                userid=session["userid"],
+                opid=username,
+                event="insert",
+                params=json.dumps(params),
+            ),
         )
 
         if res:
@@ -1978,14 +2075,6 @@ def add_user():
             app.logger.error(res + " - uname: " + username)
         else:
             flash("New user successfully added", "info")
-            mdb.addAudit(
-                session["uname"],
-                userid=session["userid"],
-                otype="user",
-                opid=username,
-                event="insert",
-                params=json.dumps(params),
-            )
 
         return redirect(url_for("manage"))
 
@@ -2021,8 +2110,18 @@ def update_user():
         if passwd:
             params["changed"].append("password")
 
+        if action not in ("delete", "update"):
+            abort(400)
+        params[action] = dict(firstname=firstname, lastname=lastname, role=ugroup)
+        audit = dict(
+            username=session["uname"],
+            userid=session["userid"],
+            opid=str(uid) + "_" + username,
+            event=action,
+            params=json.dumps(params),
+        )
         if action == "delete":
-            res = mdb.deleteUser(uid)
+            res = mdb.deleteUser(uid, audit=audit)
         else:
             res = mdb.updateUser(
                 username,
@@ -2033,41 +2132,15 @@ def update_user():
                 uid,
                 phone=phone,
                 email=email,
+                audit=audit,
             )
-
-        opid = str(uid) + "_" + username
-
         if res:
             flash(res, "danger")
             app.logger.error(res + " - uname: " + username)
-
-        if action in ["delete", "update"]:
-            params[action] = {}
-            params[action].update({"firstname": firstname})
-            params[action].update({"lastname": lastname})
-            params[action].update({"role": ugroup})
-
-        if action == "delete":
+        elif action == "delete":
             flash("User " + uid + " successfully DELETED ", "secondary")
-            mdb.addAudit(
-                session["uname"],
-                userid=session["userid"],
-                otype="user",
-                opid=opid,
-                event=action,
-                params=json.dumps(params),
-            )
-
-        elif action == "update":
+        else:
             flash("User " + uid + " successfully UPDATED ", "success")
-            mdb.addAudit(
-                session["uname"],
-                userid=session["userid"],
-                otype="user",
-                opid=opid,
-                event=action,
-                params=json.dumps(params),
-            )
 
         return redirect(url_for("manage"))
 

@@ -1,5 +1,6 @@
 """Web application utilities."""
 
+from mtw.locking import exclusive, LockBusy, shared
 from shared import sparql as shared_sparql
 import datetime
 import hashlib
@@ -10,35 +11,37 @@ from contextlib import contextmanager
 from collections.abc import Iterator
 from functools import reduce
 from urllib import parse as uparse
-from requests_futures.sessions import FuturesSession
 from flask import abort, current_app as app
 from application.modules import sparql
 from application.modules.database import getUserData
 from shared.auth import genApiHeaders, getReqHost
 from shared.utils import getLockFpath, normalize_str
 
-fsession = FuturesSession()
+
+@contextmanager
+def edit_lock(name: str, busy: str) -> Iterator[None]:
+    """Serialize a web edit across threads and processes sharing TEMP_DIR."""
+    try:
+        with exclusive(getLockFpath(name)):
+            yield
+    except LockBusy:
+        abort(409, busy)
 
 
 @contextmanager
-def _edit_lock(name: str, busy: str) -> Iterator[None]:
-    """Serialize a web edit across threads and processes sharing TEMP_DIR."""
-    path = getLockFpath(name)
+def editing() -> Iterator[None]:
     try:
-        lock = path.open("x", encoding="utf-8")
-    except FileExistsError:
-        abort(409, busy)
-    try:
-        with lock:
-            lock.write(name)
-        yield
-    finally:
-        path.unlink()
+        with shared(getLockFpath("maintenance")):
+            if getLockFpath("lockdb").exists():
+                abort(403)
+            yield
+    except LockBusy:
+        abort(409, "Maintenance is changing. Try again later.")
 
 
 @contextmanager
 def concept_identifier_lock() -> Iterator[None]:
-    with _edit_lock("cpid", "Concept identifier allocation is busy. Try again later."):
+    with edit_lock("cpid", "Concept identifier allocation is busy. Try again later."):
         yield
 
 
@@ -51,7 +54,7 @@ def proposal_lock(apid: str) -> Iterator[None]:
         abort(400, "Invalid proposal identifier.")
     if identifier != apid.lower():
         abort(400, "Invalid proposal identifier.")
-    with _edit_lock(
+    with edit_lock(
         f"proposal_{identifier}", "Another reviewer is processing this proposal."
     ):
         yield
@@ -61,7 +64,7 @@ def proposal_lock(apid: str) -> Iterator[None]:
 def concept_edit_lock(uri: str) -> Iterator[None]:
     """Keep edits and automatic rollback of one concept from overlapping."""
     key = hashlib.sha256(uri.encode("utf-8")).hexdigest()
-    with _edit_lock(
+    with edit_lock(
         f"concept_{key}", "Another edit is in progress. Reload the concept."
     ):
         yield
@@ -135,6 +138,26 @@ def sanitize_text_query(text):
     return t
 
 
+def valid_counter(data: object) -> bool:
+    if not isinstance(data, dict):
+        return False
+    count, issued, concepts = (
+        data.get(key) for key in ("cpid_count", "issued", "issued_for")
+    )
+    return (
+        type(count) is int
+        and count >= 0
+        and all(
+            isinstance(items, list)
+            and all(isinstance(x, str) and x for x in items)
+            and len(set(items)) == len(items)
+            for items in (issued, concepts)
+        )
+        and len(issued) == len(concepts)
+        and count >= len(issued)
+    )
+
+
 def getCui(concept):
     if concept == "NEW":
         new_cui = str(uuid.uuid4())
@@ -168,7 +191,6 @@ def get_dui_labels(f, action, with_values=True):
 
 
 def getParamsForAudit(dui, concept, cui):
-    par = {}
     con = concept.replace(app.config["SOURCE_NS"], "mesh:")
     con = con.replace(app.config["TARGET_NS"], "meshx:")
 
@@ -181,8 +203,11 @@ def getParamsForAudit(dui, concept, cui):
 
     citem = concept_orig["concepts"].get(cui)
 
-    par["cui"] = cui
+    return concept_snapshot(citem, cui)
 
+
+def concept_snapshot(citem: dict | None, cui: str) -> dict:
+    par = {"cui": cui}
     if citem:
         par["active"] = citem.get("active", True)
         par["label"] = citem["label"]
@@ -209,6 +234,20 @@ def getParamsForAudit(dui, concept, cui):
             par["tnote"] = citem.get("tnote")
 
     return par
+
+
+def revision(snapshot: dict) -> str:
+    fields = dict(
+        snapshot,
+        terms=sorted(
+            snapshot.get("terms", []), key=lambda t: json.dumps(t, sort_keys=True)
+        ),
+    )
+    return hashlib.sha256(json.dumps(fields, sort_keys=True).encode()).hexdigest()
+
+
+def concept_revision(item: dict) -> str:
+    return revision(concept_snapshot(item, item["cui"]))
 
 
 def getAuditDict(audit_list):
@@ -436,7 +475,6 @@ def callWorker(export=None, stat=None, force=False, params=None):
     worker = app.config["WORKER_HOST"].strip("/")
     endpoint = None
 
-    # future_all = fsession.post(worker+'refresh_stats/get:all')
     if stat:
         endpoint = worker + "/refresh_stats/" + stat
     elif export:
@@ -449,7 +487,24 @@ def callWorker(export=None, stat=None, force=False, params=None):
     headers = genApiHeaders(data=getReqHost())
 
     if endpoint:
-        fsession.post(endpoint, headers=headers, auth=bauth, json=params)
+        future = app.extensions["mtw_worker_requests"].post(
+            endpoint, headers=headers, auth=bauth, json=params, timeout=(5, 600)
+        )
+        logger = app.logger
+
+        def completed(task):
+            if task.cancelled():
+                return
+            try:
+                with task.result() as response:
+                    if not response.ok or response.text.strip() != "OK":
+                        logger.warning(
+                            "Worker did not complete the requested operation"
+                        )
+            except Exception as error:
+                logger.warning("Worker request failed (%s)", type(error).__name__)
+
+        future.add_done_callback(completed)
 
 
 class diff_match_patch(dmp_module.diff_match_patch):

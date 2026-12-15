@@ -461,12 +461,12 @@ def test_migration_cli_checks_by_default_then_upgrades_explicitly(
     monkeypatch.setattr(
         cli, "Flask", lambda *args, **kwargs: Flask(__name__, instance_path=str(root))
     )
-    monkeypatch.setattr(sys, "argv", ["migrate-database", "--vacuum"])
+    monkeypatch.setattr(sys, "argv", ["mtw database migrate", "--vacuum"])
     with pytest.raises(SystemExit) as invalid:
         cli.main()
     assert invalid.value.code == 2
     assert "--vacuum requires --upgrade" in capsys.readouterr().err
-    monkeypatch.setattr(sys, "argv", ["migrate-database", "--config", str(config)])
+    monkeypatch.setattr(sys, "argv", ["mtw database migrate", "--config", str(config)])
     before = path.read_bytes()
     cli.main()
     assert path.read_bytes() == before
@@ -474,7 +474,7 @@ def test_migration_cli_checks_by_default_then_upgrades_explicitly(
     monkeypatch.setattr(
         sys,
         "argv",
-        ["migrate-database", "--config", str(config), "--upgrade", "--vacuum"],
+        ["mtw database migrate", "--config", str(config), "--upgrade", "--vacuum"],
     )
     cli.main()
     assert "Migrated rows" in capsys.readouterr().out
@@ -485,7 +485,7 @@ def test_migration_cli_checks_by_default_then_upgrades_explicitly(
     monkeypatch.setattr(
         sys,
         "argv",
-        ["migrate-database", "--config", str(config), "--upgrade", "--vacuum"],
+        ["mtw database migrate", "--config", str(config), "--upgrade", "--vacuum"],
     )
     cli.main()
     capsys.readouterr()

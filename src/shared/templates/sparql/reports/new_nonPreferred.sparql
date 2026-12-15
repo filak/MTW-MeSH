@@ -1,6 +1,6 @@
 {% include 'sparql/_namespaces.sparql' %}
 
-SELECT DISTINCT ?label ?d ?c ?type ?active ?val ?lockedBy ?tui
+SELECT DISTINCT ?label ?d ?c ?conceptLabel ?type ?active ?val ?lockedBy ?tui
 WHERE {
   VALUES (?d ?c) {
     {% for item in query %}
@@ -17,8 +17,13 @@ WHERE {
   ?c mesht:preferredTerm ?term .
   ?term mesht:prefLabel ?val .
   FILTER(lang(?val) = {{ lang | sparql_literal }})
+  OPTIONAL {
+    ?c meshv:preferredTerm/meshv:prefLabel ?conceptLabel .
+    FILTER(lang(?conceptLabel) = 'en')
+  }
   BIND(STRAFTER(STR(?c), {{ config.SOURCE_NS | sparql_literal }}) AS ?tui)
   BIND(NOT EXISTS { ?d meshv:active false } AS ?active)
   OPTIONAL { ?d mesht:lockedBy ?lockedBy }
 }
 ORDER BY ?label ?d ?c
+LIMIT 1000

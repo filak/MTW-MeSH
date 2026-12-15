@@ -161,13 +161,14 @@ Do not initialize a management database restored from backup.
    Activate the virtual environment in each terminal and run:
 
    ```
-   python src/run-worker-dev.py
+   mtw worker --debug
    ```
 
    ```
-   python src/run-server-dev.py
+   mtw app --debug --prefix /
    ```
 
+   These commands use the development settings. Keep the ports on loopback.
    Open <http://127.0.0.1:5900>
 
    Check login, browsing, and English search.
@@ -237,12 +238,11 @@ The script uses the active virtual environment. If none is active, it uses
 `.venv`, then `venv`. Install `requirements_dev.txt` in that environment.
 If a build fails, check the displayed error and `!build_dist_pyinstaller.rep`.
 
-Use `dist/` as a build output directory. The script replaces static files and
-templates there. Do not build into a live deployment. It packages the app, worker,
-database and administrator commands, `dist/mtw.exe`, and standalone tools in `dist/tools/`.
-It copies shared templates, required resources, and public distribution settings.
-The management CLI includes public preparation defaults and database migrations.
-Run `dist\mtw.exe --help` and test `instance prepare` with an unused instance directory.
+The script builds one console executable,
+`dist/mtw.exe`.
+Use `mtw.exe app` and `mtw.exe worker` in separate processes. Run
+`mtw.exe tools --help` for the standalone tools. 
+Edit `conf/mtw.ini` before starting the services.
 Verify the package before following [Windows deployment](docs/windows.md).
 
 ## Deploy the application with Docker

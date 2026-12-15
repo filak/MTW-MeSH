@@ -34,8 +34,6 @@ def test_database_startup_logs_message_without_traceback(
     from application import main
 
     app = Flask(__name__, instance_path=str(tmp_path))
-    context = app.app_context()
-    monkeypatch.setattr(app, "app_context", lambda: context)
     monkeypatch.setattr(main, "Flask", lambda *args, **kwargs: app)
     monkeypatch.setattr(main.shared_utils, "getConfig", lambda *args, **kwargs: True)
     monkeypatch.setattr(
@@ -48,7 +46,9 @@ def test_database_startup_logs_message_without_traceback(
     monkeypatch.setattr(main, "load_private_settings", lambda: {})
 
     def require_migration(app):
-        raise error_type("Database requires UTC migration. Run migrate-database first.")
+        raise error_type(
+            "Database requires UTC migration. Run mtw database migrate first."
+        )
 
     monkeypatch.setattr(main, "configure_database", require_migration)
     try:
@@ -56,7 +56,6 @@ def test_database_startup_logs_message_without_traceback(
             main.create_app(debug=True)
         assert stopped.value.code == 1
     finally:
-        context.pop()
         for handler in app.logger.handlers[:]:
             app.logger.removeHandler(handler)
             handler.close()
@@ -64,7 +63,7 @@ def test_database_startup_logs_message_without_traceback(
     errors = [line for line in log.splitlines() if " - ERROR - " in line]
     assert len(errors) == 1
     assert errors[0].endswith(
-        "Database requires UTC migration. Run migrate-database first."
+        "Database requires UTC migration. Run mtw database migrate first."
     )
     assert "Traceback" not in log
     console = capsys.readouterr().err

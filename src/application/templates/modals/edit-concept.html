@@ -151,6 +151,9 @@
                         </div>
                     {% endif %}
                     <input type="hidden" name="concept" value="{{ item['rc'] }}">
+                    <input type="hidden"
+                           name="concept_revision"
+                           value="{{ concept_revision(item) }}">
                     <input type="hidden" name="cpid" value="{{ item['cpid'] }}">
                     <input type="hidden"
                            id="editConcept-{{ item['cui'] }}-action"

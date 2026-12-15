@@ -3,12 +3,15 @@
 import argparse
 from contextlib import ExitStack
 import errno
+from http.client import HTTPException
+import ipaddress
 import logging
-import os
 from pathlib import Path
+import re
 import signal
-import sys
+import time
 from urllib.error import URLError
+from urllib.parse import urlsplit
 from urllib.request import urlopen
 
 from mtw.config import Settings, rdf_arguments, resolve
@@ -18,6 +21,16 @@ from mtw.rdf import RdfManager
 from shared.logger import configure_cli_log
 
 LOG = logging.getLogger("mtw")
+
+
+def _ntriples_input(filename: str) -> str:
+    from mtw.splitter import validate_input
+
+    try:
+        validate_input(filename)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(str(error)) from error
+    return filename
 
 
 def parser() -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]:
@@ -47,6 +60,36 @@ def parser() -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]:
         description=__doc__, parents=[common], allow_abbrev=False
     )
     commands = result.add_subparsers(dest="command", required=True)
+    tools = commands.add_parser("tools", help="Standalone RDF tools").add_subparsers(
+        dest="operation", required=True
+    )
+    split = tools.add_parser(
+        "nt2trx", help="Extract translation triples from N-Triples"
+    )
+    split.add_argument(
+        "inputFile", type=_ntriples_input, help="Plain or gzip N-Triples"
+    )
+    split.add_argument("--out", default="mtw-trx", help="Output filename prefix")
+    convert = tools.add_parser("trx2nt", help="Convert extended UMLS TSV to N-Triples")
+    convert.add_argument("inputFile")
+    convert.add_argument("langCode")
+    convert.add_argument("meshxPrefix")
+    convert.add_argument("--out", default="mesh-trx", help="Output filename prefix")
+    ns = tools.add_parser("update-ns", help="Replace a namespace in N-Triples")
+    ns.add_argument("inputFile", type=Path)
+    ns.add_argument("ns_old")
+    ns.add_argument("ns_new")
+    ns.add_argument("outputFile", type=Path)
+    extract = tools.add_parser(
+        "extract-deleted",
+        help="Extract inactive records from a gzip backup and a deletion report",
+    )
+    extract.add_argument("meshrdf")
+    extract.add_argument("deleted")
+    extract.add_argument("--out", default="mesh_inactive_new.nt")
+    tools.add_parser(
+        "get-inactive", help="Fetch inactive NLM records into mesh_inactive.ttl"
+    )
     rdf = commands.add_parser("rdf").add_subparsers(dest="operation", required=True)
     for operation in ("serve", "ensure", "clean", "restore", "update", "backup"):
         p = rdf.add_parser(operation)
@@ -95,8 +138,17 @@ def parser() -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]:
         if operation == "update-year":
             p.add_argument("--target-year", dest="year", type=int, required=True)
         if operation == "set-admin":
-            p.add_argument("--login", required=True)
-            p.add_argument("--password-file", type=Path)
+            action = p.add_mutually_exclusive_group(required=True)
+            action.add_argument("--login")
+            action.add_argument(
+                "--worker", action="store_true", help="Rotate only the worker API key"
+            )
+            password = p.add_mutually_exclusive_group()
+            password.add_argument("--password-file", type=Path)
+            password.add_argument(
+                "--pwd",
+                help="Legacy password option. Prefer the prompt or --password-file.",
+            )
     database = commands.add_parser("database").add_subparsers(
         dest="operation", required=True
     )
@@ -114,7 +166,7 @@ def parser() -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]:
         if name.startswith("app"):
             p.add_argument("--prefix")
         if name in {"app", "worker"}:
-            p.add_argument("--threads", type=int, default=2)
+            p.add_argument("--threads", type=int)
             p.add_argument("--debug", action="store_true")
             p.add_argument(
                 "--relax",
@@ -126,20 +178,114 @@ def parser() -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]:
     return common, result
 
 
+def _tool(args: argparse.Namespace) -> int:
+    if args.operation in {"nt2trx", "trx2nt"} and not Path(args.inputFile).is_file():
+        raise ValueError(f"Input file not found: {args.inputFile}")
+    if args.operation == "nt2trx":
+        from mtw.splitter import getSubset
+
+        getSubset(args.inputFile, args.out)
+    elif args.operation == "trx2nt":
+        from mtw.trx2nt import procFile
+
+        procFile(args.inputFile, args.meshxPrefix, args.out, args.langCode)
+    elif args.operation == "update-ns":
+        from mtw.namespaces import replace_namespaces
+
+        if args.inputFile.resolve() == args.outputFile.resolve():
+            raise ValueError("Select a different output file")
+        count = replace_namespaces(
+            args.inputFile,
+            args.outputFile,
+            re.compile(re.escape("<" + args.ns_old)),
+            "<" + args.ns_new,
+        )
+        print({"triplesCount": count})
+    elif args.operation == "extract-deleted":
+        from mtw.extract_deleted import extract_deleted
+
+        extract_deleted(args.meshrdf, args.deleted, args.out)
+    else:
+        from mtw.get_inactive import main
+
+        return main()
+    return 0
+
+
 def endpoint(settings: Settings, args: argparse.Namespace) -> tuple[str, int, str]:
     """Share host, port, and prefix resolution between serving and health checks."""
     component = args.command.split("-")[0].upper()
     default_port = {"APP": 5900, "WORKER": 5903, "FUSEKI": 3030}[component]
-    host = args.host or settings.value(component + "_BIND", "127.0.0.1")
+    host = (
+        args.host
+        if args.host is not None
+        else settings.value(component + "_BIND", "127.0.0.1")
+    )
+    if not re.fullmatch(r"[a-zA-Z0-9._:-]+", host):
+        raise ValueError(f"Invalid {component}_BIND host")
+    if ":" in host:
+        ipaddress.IPv6Address(host)
     port = (
         args.port
         if args.port is not None
-        else int(settings.value(component + "_PORT", str(default_port)))
+        else settings.value(component + "_PORT", str(default_port))
     )
+    port = _number(component + "_PORT", port, 1, 65535)
+    if component != "APP":
+        return host, port, "/"
     prefix = getattr(args, "prefix", None)
     if prefix is None:
         prefix = settings.value("APP_PREFIX", "mtw")
-    return host, port, "/" + prefix.strip().strip("/")
+    prefix = prefix.strip().strip("/")
+    if re.search(r"[?#\\\s\x00-\x1f]", prefix) or any(
+        part in {".", ".."} for part in prefix.split("/")
+    ):
+        raise ValueError("Invalid APP_PREFIX")
+    return host, port, "/" + prefix
+
+
+def _number(name: str, raw: str | int, minimum: int, maximum: int) -> int:
+    if str(raw).isdecimal() and minimum <= int(raw) <= maximum:
+        return int(raw)
+    raise ValueError(f"{name} must be an integer from {minimum} to {maximum}")
+
+
+def _interrupt(signum, frame):
+    raise KeyboardInterrupt
+
+
+def _wait_for_dependencies(
+    settings: Settings, config: dict, attempts: int, delay: int
+) -> None:
+    for service, key in (("worker", "WORKER_HOST"), ("fuseki", "SPARQL_HOST")):
+        base = config[key]
+        parts = urlsplit(base)
+        if (
+            parts.scheme not in {"http", "https"}
+            or not parts.hostname
+            or parts.username is not None
+            or parts.query
+            or parts.fragment
+        ):
+            raise ValueError(f"Invalid {key} service URL")
+        probe = argparse.Namespace(command=service + "-health")
+        for attempt in range(1, attempts + 1):
+            try:
+                health(settings, probe, base_url=base)
+                break
+            except (OSError, ValueError, HTTPException) as error:
+                LOG.warning(
+                    "%s health check failed (%s), attempt %d/%d",
+                    service,
+                    type(error).__name__,
+                    attempt,
+                    attempts,
+                )
+                if attempt == attempts:
+                    raise ValueError(
+                        f"{service} unavailable. Check {key} and start {service} before the app."
+                    ) from error
+                time.sleep(delay)
 
 
 def launch(
@@ -149,6 +295,38 @@ def launch(
     from waitress import create_server
 
     host, port, prefix = endpoint(settings, args)
+    name = args.command.upper() + "_THREADS"
+    threads = args.threads if args.threads is not None else settings.value(name, "2")
+    server_options = dict(
+        host=host,
+        port=port,
+        threads=_number(name, threads, 1, 256),
+        expose_tracebacks=False,
+        clear_untrusted_proxy_headers=True,
+        asyncore_loop_timeout=1,
+    )
+    if args.command == "app":
+        proxy = settings.value("APP_TRUSTED_PROXY", "").strip()
+        if proxy:
+            try:
+                address = ipaddress.ip_address(proxy)
+            except ValueError:
+                raise ValueError(
+                    "APP_TRUSTED_PROXY requires one proxy IP address"
+                ) from None
+            if address.is_unspecified or address.is_multicast:
+                raise ValueError("APP_TRUSTED_PROXY requires a unicast address")
+            server_options.update(
+                trusted_proxy=str(address),
+                trusted_proxy_count=1,
+                trusted_proxy_headers={"x-forwarded-for", "x-forwarded-proto"},
+            )
+        attempts = _number(
+            "STARTUP_ATTEMPTS", settings.value("STARTUP_ATTEMPTS", "5"), 1, 60
+        )
+        delay = _number(
+            "STARTUP_INTERVAL", settings.value("STARTUP_INTERVAL", "2"), 0, 60
+        )
     options = dict(
         debug=args.debug,
         port=port,
@@ -167,40 +345,65 @@ def launch(
         app = create_app(**options, relax=args.relax)
     if app is None:
         raise ValueError("Application configuration was rejected")
-    server_options = dict(host=host, port=port, threads=args.threads)
     if args.command == "app":
+        _wait_for_dependencies(settings, app.config, attempts, delay)
         server_options["url_prefix"] = prefix.rstrip("/")
-        if app.config.get("SERVER_NAME"):
-            # ProxyFix owns forwarded headers behind the restricted app endpoint.
-            server_options["clear_untrusted_proxy_headers"] = False
         if not (args.debug or args.relax):
             server_options.update(
                 url_scheme="https", ident=None, server_name=app.config["SERVER_NAME"]
             )
     server = create_server(app, **server_options)
-
-    def interrupt(signum, frame):
-        raise KeyboardInterrupt
-
-    previous = signal.signal(signal.SIGTERM, interrupt)
     try:
         server.run()
     finally:
-        server.close()
-        signal.signal(signal.SIGTERM, previous)
+        # A second signal must not unwind the lifetime lock during draining.
+        signals = [signal.SIGTERM, signal.SIGINT]
+        if hasattr(signal, "SIGBREAK"):
+            signals.append(signal.SIGBREAK)
+        with ExitStack() as stack:
+            for sig in signals:
+                previous = signal.signal(sig, signal.SIG_IGN)
+                stack.callback(signal.signal, sig, previous)
+            try:
+                server.close()
+            finally:
+                _drain(server, app)
 
 
-def health(settings: Settings, args: argparse.Namespace) -> None:
-    """Reuse existing service endpoints without creating application sessions."""
-    host, port, prefix = endpoint(settings, args)
+def _drain(server, app) -> None:
+    from waitress.task import ThreadedTaskDispatcher
+
+    dispatcher = server.task_dispatcher
+    if isinstance(dispatcher, ThreadedTaskDispatcher):
+        # Waitress 3.0.2 can return from shutdown with active tasks after 5 s.
+        dispatcher.shutdown(cancel_pending=True, timeout=0)
+        with dispatcher.thread_exit_cv:
+            dispatcher.thread_exit_cv.wait_for(lambda: not dispatcher.threads)
+    requests = getattr(app, "extensions", {}).get("mtw_worker_requests")
+    if requests is not None:
+        requests.executor.shutdown(wait=True, cancel_futures=True)
+        requests.close()
+
+
+def health(
+    settings: Settings, args: argparse.Namespace, *, base_url: str | None = None
+) -> None:
+    """Check a local listener or the app's configured upstream URL."""
+    if base_url is None:
+        host, port, prefix = endpoint(settings, args)
+        if ":" in host:
+            host = f"[{host}]"
+        base_url = f"http://{host}:{port}"
+    else:
+        prefix = "/"
     suffix = {
         "fuseki-health": "/$/ping",
         "worker-health": "/",
         "app-health": prefix.rstrip("/") + "/assets-mtw/img/favicon.ico",
     }[args.command]
-    with urlopen(f"http://{host}:{port}{suffix}", timeout=3) as response:
+    with urlopen(base_url.rstrip("/") + suffix, timeout=3) as response:
         if response.status != 200 or (
-            args.command == "worker-health" and response.read() != b"MTW Worker API"
+            args.command == "worker-health" and response.read(15) != b"MTW Worker API"
         ):
             raise ValueError("Service is not ready")
 
@@ -278,7 +481,16 @@ def dispatch(settings: Settings, args: argparse.Namespace) -> None:
                     rdf.set_owner(settings.fuseki_base)
             return
         if args.command in {"app", "worker"}:
-            with exclusive(settings.instance_dir / ("." + args.command + ".lock")):
+            with ExitStack() as stack:
+                signals = [signal.SIGTERM, signal.SIGINT]
+                if hasattr(signal, "SIGBREAK"):
+                    signals.append(signal.SIGBREAK)
+                for sig in signals:
+                    previous = signal.signal(sig, _interrupt)
+                    stack.callback(signal.signal, sig, previous)
+                stack.enter_context(
+                    exclusive(settings.instance_dir / ("." + args.command + ".lock"))
+                )
                 launch(settings, args, manager)
             return
         if args.command == "instance":
@@ -327,12 +539,13 @@ def dispatch(settings: Settings, args: argparse.Namespace) -> None:
             elif args.operation == "set-admin":
                 from mtw import admin
 
-                parameters = [
-                    "--instance-dir",
-                    str(settings.instance_dir),
-                    "--login",
-                    args.login,
-                ]
+                parameters = ["--instance-dir", str(settings.instance_dir)]
+                if args.worker:
+                    parameters.append("--worker")
+                else:
+                    parameters.extend(["--login", args.login])
+                if args.pwd is not None:
+                    parameters.append("--pwd=" + args.pwd)
                 if args.password_file:
                     parameters.extend(["--password-file", str(args.password_file)])
                 admin.main(parameters)
@@ -365,7 +578,11 @@ def main(argv: list[str] | None = None) -> int:
     # Common options can appear before or after a subcommand.
     options, remaining = common.parse_known_args(argv)
     args = command.parse_args(remaining, namespace=options)
+    if getattr(args, "worker", False) and (args.password_file or args.pwd is not None):
+        command.error("--worker does not accept a password")
     try:
+        if args.command == "tools":
+            return _tool(args)
         settings = resolve(args)
         configure_cli_log(settings.instance_dir)
         dispatch(settings, args)
@@ -373,11 +590,17 @@ def main(argv: list[str] | None = None) -> int:
             print("OK")
         return 0
     except KeyboardInterrupt:
+        if args.command in {"app", "worker"}:
+            LOG.info("%s startup interrupted", args.command)
+            return 130
         LOG.error(
             "Operation interrupted. Retain backups and inspect incomplete destinations"
         )
         return 130
     except Exception as error:
+        if args.command == "tools":
+            LOG.error("%s failed (%s): %s", args.operation, type(error).__name__, error)
+            return 1
         if args.command == "fuseki-health" and isinstance(error, URLError):
             reason = error.reason
             if isinstance(reason, OSError) and (
@@ -393,26 +616,3 @@ def main(argv: list[str] | None = None) -> int:
         if isinstance(error, ValueError):
             LOG.error("%s", error)
         return 1
-
-
-def legacy_database(operation: str) -> None:
-    """Retain instance-relative --config behavior for existing database scripts."""
-    argv = sys.argv[1:]
-    if "--config" in argv:
-        index = argv.index("--config") + 1
-        path = Path(argv[index])
-        if not path.is_absolute():
-            argv[index] = str(Path(os.getenv("MTW_INSTANCE_DIR", "instance")) / path)
-    raise SystemExit(main(["database", operation, *argv]))
-
-
-def legacy_server(component: str) -> int:
-    """Keep instance-relative explicit paths and use shared configuration defaults."""
-    argv = sys.argv[1:]
-    instance = Path(os.getenv("MTW_INSTANCE_DIR", "instance"))
-    if "--config" in argv:
-        index = argv.index("--config") + 1
-        path = Path(argv[index])
-        if not path.is_absolute():
-            argv[index] = str(instance / path)
-    return main([component, *argv])

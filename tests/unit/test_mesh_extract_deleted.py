@@ -2,8 +2,6 @@
 
 import csv
 import gzip
-import importlib.util
-from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -16,11 +14,9 @@ BASE = "http://id.nlm.nih.gov/mesh/"
 
 @pytest.fixture
 def extractor():
-    path = Path(__file__).resolve().parents[2] / "src/tools/mesh-extract-deleted.py"
-    spec = importlib.util.spec_from_file_location("mesh_extract_deleted", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    from mtw import extract_deleted
+
+    return extract_deleted
 
 
 @pytest.fixture
@@ -169,13 +165,23 @@ def test_no_english_rows_skips_archive(extractor, inputs, monkeypatch):
     assert output.read_bytes() == b""
 
 
-def test_main_reports_failure(extractor, inputs, monkeypatch, capsys):
+def test_main_reports_failure(extractor, inputs, monkeypatch, capsys, caplog):
     source, report, output = inputs
     monkeypatch.setattr(
         "sys.argv",
-        ["mesh-extract-deleted.py", str(source), str(report), "--out", str(output)],
+        [
+            "mtw",
+            "tools",
+            "extract-deleted",
+            str(source),
+            str(report),
+            "--out",
+            str(output),
+        ],
     )
-    assert extractor.main() == 1
+    from mtw.cli import main
+
+    assert main() == 1
     captured = capsys.readouterr()
-    assert "Extraction failed:" in captured.err
+    assert "extract-deleted failed" in caplog.text
     assert "Saved" not in captured.out

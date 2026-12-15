@@ -1,6 +1,5 @@
 """MTW worker application factory."""
 
-import os
 import sys
 from pathlib import Path
 
@@ -40,8 +39,7 @@ def create_app(
     app.jinja_env.trim_blocks = True
     app.jinja_env.lstrip_blocks = True
 
-    if debug or os.getenv("FLASK_DEBUG") == "1":
-        app.debug = True
+    app.debug = bool(debug)
 
     app.config.update(
         APP_NAME="MTW Worker",

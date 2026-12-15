@@ -1,5 +1,6 @@
 """Configuration, paths, and data helpers shared by both processes."""
 
+from mtw.files import staged
 import configparser
 import csv
 import gzip
@@ -36,7 +37,7 @@ def getConfig(cfg_file, admin=False):
         app.logger.error(error)
         print("ERROR: " + error)
         if admin:
-            print("Run the set-mtw-admin tool !")
+            print("Run mtw instance set-admin --login LOGIN.")
         return
     try:
         config = configparser.ConfigParser(interpolation=None)
@@ -82,6 +83,9 @@ def getLocalConfValue(conf, fp=""):
         for key, val in json.loads(conf.get(section, "SESSIONS", fallback={})).items():
             d[key] = val
 
+        # Session and cache JSON must not override the launcher's debug settings.
+        d.pop("DEBUG", None)
+        d.pop("TEMPLATES_AUTO_RELOAD", None)
         d["SERVER_NAME"] = conf.get(section, "SERVER_NAME", fallback=None)
         from shared.database_config import database_settings
 
@@ -266,32 +270,11 @@ def fileOld(fpath, interval_min):
         return True
 
 
-def writeTempLock(lpath, stat, *, exclusive: bool = False):
-    # print('writing lock')
-    try:
-        with open(str(lpath), mode="x" if exclusive else "w", encoding="utf-8") as ft:
-            ft.write(stat)
-        return True
-    except:  # noqa: E722
-        return False
-
-
-def delTempLock(lpath):
-    # print('removing lock')
-    try:
-        lpath.unlink()
-        return True
-    except:  # noqa: E722
-        return False
-
-
 def writeJsonFile(fpath, data, comp=False):
-    if comp:
-        with gzip.open(str(fpath) + ".gz", mode="wt", encoding="utf-8") as ft:
-            ft.write(json.dumps(data))
-    else:
-        with open(str(fpath), mode="w", encoding="utf-8") as ft:
-            ft.write(json.dumps(data))
+    target = Path(str(fpath) + ".gz") if comp else Path(fpath)
+    opener = gzip.open if comp else open
+    with staged(target) as pending, opener(pending, mode="wt", encoding="utf-8") as ft:
+        json.dump(data, ft)
 
 
 def loadJsonFile(fpath, default=None):

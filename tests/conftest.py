@@ -48,7 +48,6 @@ def worker_factory(monkeypatch):
 @pytest.fixture(scope="session")
 def web_app(tmp_path_factory):
     """Share one web app because route decorators register on the first factory call."""
-    from flask.globals import _cv_app
     from flask import Flask
     from application import main
     from application.modules.auth import hash_pwd
@@ -102,6 +101,7 @@ def web_app(tmp_path_factory):
                 "TRX_NS_VOCAB": "http://www.medvik.cz/schema/mesh/vocab/#",
                 "TARGET_NS": "http://example.test/mesh/",
                 "TARGET_YEAR": "2026",
+                "TARGET_LANG": "fr",
                 "PID_PREFIX_CONCEPT": "F",
                 "CACHE_TYPE": "NullCache",
                 "CACHE_NO_NULL_WARNING": True,
@@ -113,7 +113,6 @@ def web_app(tmp_path_factory):
             },
         )
         app = main.create_app(debug=True)
-        _cv_app.get().pop()
     app.config["TESTING"] = True
     yield app
 
@@ -138,6 +137,9 @@ def web_client(web_app, tmp_path, monkeypatch):
     )
     with web_app.app_context():
         limiter.reset()
+    (tmp_path / "pid_counter.json").write_text(
+        '{"cpid_count": 0, "issued": [], "issued_for": []}', encoding="utf-8"
+    )
     client = web_app.test_client()
     client.get("/login/")
     token = client.get_cookie(web_app.config["CSRF_COOKIE_NAME"])

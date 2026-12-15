@@ -64,7 +64,9 @@ def configure_database(
     if url.drivername == "sqlite" and not initialize:
         path = Path(app.config["DATABASE"])
         if not path.is_file():
-            raise ValueError("SQLite database does not exist. Run init-database first.")
+            raise ValueError(
+                "SQLite database does not exist. Run mtw database init first."
+            )
         # SQLite must not create a replacement if the file disappears after validation.
         url = URL.create(
             "sqlite",
@@ -172,7 +174,7 @@ def validate_database(require_utc: bool = True) -> None:
             if not inspector.has_table(table.name):
                 raise DatabaseValidationError(
                     f"Missing database table: {table.name}. Check the selected database "
-                    "and schema. For a new empty database, run init-database first. "
+                    "and schema. For a new empty database, run mtw database init first. "
                     "Changing DATABASE_TYPE does not transfer existing data."
                 )
             columns = {column["name"] for column in inspector.get_columns(table.name)}

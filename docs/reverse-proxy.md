@@ -10,6 +10,9 @@ Use [Windows deployment](windows.md) or [Docker installation](docker.md) first.
 In the selected main INI, set:
 
 ```ini
+[management]
+APP_TRUSTED_PROXY = 127.0.0.1
+
 [appconf]
 SERVER_NAME = mtw.example.org
 CSRF_COOKIE_SECURE = True
@@ -28,7 +31,13 @@ Preserve the existing app command's other arguments,
 networking, volumes, health checks, and private configuration. Review the resolved
 Compose configuration before deployment. See [CLI configuration](cli.md#select-configuration).
 
-The app trusts one forwarded client address and scheme when `SERVER_NAME` is set.
+By default, the app ignores forwarded headers, even with `SERVER_NAME` set.
+Set `APP_TRUSTED_PROXY` to the immediate proxy IP address seen by the app.
+For Docker, check the actual peer address inside the app container. Do not
+trust a shared gateway if other clients can use it to reach the app.
+Set `MTW_APP_TRUSTED_PROXY` in the app service environment to override the INI.
+Waitress accepts only `X-Forwarded-For` and `X-Forwarded-Proto` from that peer.
+It uses one hop. The worker always ignores forwarded headers.
 Restrict app access to the trusted proxy. Replace incoming forwarding headers at
 that proxy. Keep the public host and app hostname consistent.
 The prefix is selected by the app command; `X-Forwarded-Prefix` does not select it.

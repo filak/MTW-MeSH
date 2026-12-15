@@ -1,6 +1,7 @@
 """Verify live RDF before reversing a pending proposal."""
 
 import json
+from contextlib import ExitStack, nullcontext
 
 from flask import current_app as app
 from werkzeug.exceptions import BadRequest
@@ -157,7 +158,7 @@ def _restore_concept(event, params, uri, dui, cache):
     return "Concept RESTORED" if restore else "Concept proposal REJECTED"
 
 
-def reverse_proposal(audit: dict, cache) -> str:
+def reverse_proposal(audit: dict, cache, edits: ExitStack | None = None) -> str:
     """Return a success message only after the guarded rollback succeeds."""
     try:
         params = json.loads(audit.get("params") or "{}")
@@ -167,7 +168,8 @@ def reverse_proposal(audit: dict, cache) -> str:
         resource(uri)
         event = audit["event"]
         dui = audit["dui"]
-        with utils.concept_edit_lock(uri):
+        with nullcontext(edits) if edits is not None else ExitStack() as stack:
+            stack.enter_context(utils.concept_edit_lock(uri))
             if event in NOTE_EVENTS:
                 return _restore_note(event, params, uri, dui, cache)
             if event == "set_notrx":

@@ -5,6 +5,7 @@ import json
 import pytest
 from flask import Flask
 
+from mtw.locking import busy, exclusive
 from shared.utils import getLockFpath, getStatsFpath, getTempFpath
 from worker import services
 
@@ -28,7 +29,8 @@ def test_busy_export_preserves_existing_lock(processing_app, monkeypatch, export
 
     monkeypatch.setattr(services, "backStatsProcess", unexpected)
     monkeypatch.setattr(services, "exportCsvFile", unexpected)
-    services.exportData(export)
+    with exclusive(lock):
+        assert services.exportData(export) is False
     assert lock.read_text(encoding="utf-8") == "other-owner"
 
 
@@ -37,18 +39,18 @@ def test_export_holds_lock_through_conversion(processing_app, monkeypatch):
 
     def generate(path, lock_path, stat):
         assert lock_path == lock
-        assert lock.exists()
+        assert busy(lock)
         path.write_text("test input", encoding="utf-8")
 
     def convert(*args, **kwargs):
-        assert lock.exists()
+        assert busy(lock)
         raise RuntimeError("conversion failed")
 
     monkeypatch.setattr(services, "backStatsProcess", generate)
     monkeypatch.setattr(services, "exportCsvFile", convert)
     with pytest.raises(RuntimeError, match="conversion failed"):
         services.exportData("training_base")
-    assert not lock.exists()
+    assert not busy(lock)
 
 
 @pytest.mark.parametrize("operation", ["stats", "lookup"])
@@ -56,7 +58,7 @@ def test_processing_failure_releases_lock(processing_app, monkeypatch, operation
     lock = getLockFpath("stats")
 
     def fail(*args, **kwargs):
-        assert lock.exists()
+        assert busy(lock)
         raise RuntimeError("processing failed")
 
     if operation == "stats":
@@ -74,7 +76,7 @@ def test_processing_failure_releases_lock(processing_app, monkeypatch, operation
 
     with pytest.raises(RuntimeError, match="processing failed"):
         run()
-    assert not lock.exists()
+    assert not busy(lock)
 
 
 def test_english_only_statistics_write_initial_and_actual_files(
@@ -119,7 +121,7 @@ def test_english_only_statistics_write_initial_and_actual_files(
         assert data["trx_lang"] == "cs"
         assert all(data[key] == {} for key in translations)
     assert all(queries.count("stats/" + key) == 2 for key in translations)
-    assert not getLockFpath("stats").exists()
+    assert not busy(getLockFpath("stats"))
 
 
 def test_empty_duplicate_statistics_are_valid(processing_app, monkeypatch):
@@ -147,4 +149,4 @@ def test_failed_statistics_query_does_not_publish_file(
     )
     services.refreshStats("initial")
     assert not getStatsFpath("initial").exists()
-    assert not getLockFpath("stats").exists()
+    assert not busy(getLockFpath("stats"))

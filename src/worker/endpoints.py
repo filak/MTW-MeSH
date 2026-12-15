@@ -29,7 +29,8 @@ def refresh_stats(stat: str) -> str:
     if stat in ["initial", "actual", "all", "duplicates", "lookups", "lookups_rest"]:
 
         app.logger.info("Stats gen started  ...")
-        services.refreshStats(stat, force=force)
+        if services.refreshStats(stat, force=force) is False:
+            return "ERROR"
         app.logger.info("Stats gen finished ...")
 
         return "OK"
@@ -57,6 +58,7 @@ def export_data(export: str) -> str:
 
         app.logger.info("Export " + export + " started  ...")
 
+        result = False
         if export in [
             "umls",
             "umls_all",
@@ -64,17 +66,21 @@ def export_data(export: str) -> str:
             "training_base",
             "training_notes",
         ]:
-            services.exportData(export)
+            result = services.exportData(export)
         else:
             if request.method == "POST":
                 if request.is_json:
                     if request.json.get(export):
-                        services.exportLookup(export, params=request.json.get(export))
+                        result = services.exportLookup(
+                            export, params=request.json.get(export)
+                        )
                 else:
-                    services.exportLookup(export)
+                    result = services.exportLookup(export)
             else:
-                services.exportLookup(export)
+                result = services.exportLookup(export)
 
+        if result is False:
+            return "ERROR"
         app.logger.info("Export " + export + " finished ...")
 
         return "OK"

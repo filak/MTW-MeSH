@@ -6,9 +6,11 @@ import uuid
 from flask import current_app as app
 from sqlalchemy import delete, func, insert, literal_column, select, union, update
 from sqlalchemy.exc import SQLAlchemyError
+from werkzeug.exceptions import BadRequest
 from application.modules.auth import hash_pwd
 from application.modules.extensions import db
 from application.modules.models import Audit, User
+from shared.sparql_terms import resource as validate_resource
 
 _AUDIT_FIELDS = (
     "dui",
@@ -47,12 +49,28 @@ class AuditConflict(Exception):
     """A proposal decision requires exactly one pending audit record."""
 
 
-def _write(statement, *, require_one=False):
+def _write(statement, *, require_one=False, audit=None, existing_user=False):
     try:
         result = db.session.execute(statement)
         if require_one and result.rowcount != 1:
             db.session.rollback()
             raise AuditConflict
+        if existing_user and result.rowcount != 1:
+            db.session.rollback()
+            return "The user changed or no longer exists. Reload the page."
+        if audit is not None:
+            db.session.execute(
+                insert(Audit).values(
+                    **audit,
+                    otype="user",
+                    apid=str(uuid.uuid4()),
+                    targetyear=app.config["TARGET_YEAR"],
+                    detail="",
+                    label="",
+                    dui="",
+                    tstate="updated",
+                )
+            )
         db.session.commit()
     except SQLAlchemyError as error:
         db.session.rollback()
@@ -75,7 +93,9 @@ def _ordered(statement, column, sort, limit):
     return statement.order_by(order).limit(max(0, min(limit, 500)))
 
 
-def addUser(username, firstname, lastname, passwd, ugroup, phone="", email=""):
+def addUser(
+    username, firstname, lastname, passwd, ugroup, phone="", email="", *, audit=None
+):
     if passwd:
         passwd = hash_pwd(passwd)
     return _write(
@@ -87,7 +107,8 @@ def addUser(username, firstname, lastname, passwd, ugroup, phone="", email=""):
             ugroup=ugroup,
             phone=phone,
             email=email,
-        )
+        ),
+        audit=audit,
     )
 
 
@@ -128,7 +149,16 @@ def addAudit(
 
 
 def updateUser(
-    username, firstname, lastname, passwd, ugroup, userid, phone="", email=""
+    username,
+    firstname,
+    lastname,
+    passwd,
+    ugroup,
+    userid,
+    phone="",
+    email="",
+    *,
+    audit=None,
 ):
     values = dict(
         username=username,
@@ -140,7 +170,11 @@ def updateUser(
     )
     if passwd:
         values["passwd"] = hash_pwd(passwd)
-    return _write(update(User).where(User.id == userid).values(**values))
+    return _write(
+        update(User).where(User.id == userid).values(**values),
+        existing_user=True,
+        audit=audit,
+    )
 
 
 def updateUserTheme(userid, theme):
@@ -229,12 +263,11 @@ def getTargetYears():
     )
 
 
-def getNewlyTranslatedPreferredDuis(targetyear: int | None = None) -> list[str]:
+def getNewlyTranslatedPreferredDuis() -> list[str]:
     """Return descriptors by latest preferred translation addition, newest first."""
     statement = (
         select(Audit.dui)
         .where(
-            Audit.targetyear == _year(targetyear),
             Audit.otype == "concept",
             Audit.event == "update_concept",
             Audit.detail.like("NEW => %"),
@@ -244,20 +277,18 @@ def getNewlyTranslatedPreferredDuis(targetyear: int | None = None) -> list[str]:
         )
         .group_by(Audit.dui)
         .order_by(func.max(Audit.created).desc(), Audit.dui)
+        .limit(1000)
     )
     if app.config.get("NEW_AFTER") is not None:
         statement = statement.where(Audit.created >= app.config["NEW_AFTER"])
     return list(db.session.scalars(statement))
 
 
-def getNewlyTranslatedNonPreferredConcepts(
-    targetyear: int | None = None,
-) -> list[dict[str, str]]:
+def getNewlyTranslatedNonPreferredConcepts() -> list[dict[str, str]]:
     """Return source concept additions from audit snapshots, newest first."""
     statement = (
         select(Audit.dui, Audit.opid, Audit.params)
         .where(
-            Audit.targetyear == _year(targetyear),
             Audit.otype == "concept",
             Audit.event == "update_concept",
             Audit.tstate.in_(("updated", "pending", "approved")),
@@ -266,6 +297,7 @@ def getNewlyTranslatedNonPreferredConcepts(
             Audit.params.is_not(None),
         )
         .order_by(Audit.created.desc(), Audit.dui, Audit.opid, Audit.id.desc())
+        .limit(1000)
     )
     if app.config.get("NEW_AFTER") is not None:
         statement = statement.where(Audit.created >= app.config["NEW_AFTER"])
@@ -322,14 +354,77 @@ def getNewlyTranslatedNonPreferredConcepts(
     return result
 
 
-def getNewlyTranslatedScopeNoteConcepts(
-    targetyear: int | None = None,
-) -> list[dict[str, str]]:
+def getNewlyAddedNonPreferredTerms() -> list[dict[str, str]]:
+    """Return added target nonpreferred term IDs from valid audit snapshots."""
+    statement = (
+        select(Audit.dui, Audit.opid, Audit.params)
+        .where(
+            Audit.otype == "concept",
+            Audit.event == "update_concept",
+            Audit.tstate.in_(("updated", "pending", "approved")),
+            Audit.dui.is_not(None),
+            Audit.dui != "",
+            Audit.params.is_not(None),
+        )
+        .order_by(Audit.created.desc(), Audit.dui, Audit.opid, Audit.id.desc())
+        .limit(1000)
+    )
+    if app.config.get("NEW_AFTER") is not None:
+        statement = statement.where(Audit.created >= app.config["NEW_AFTER"])
+    result = []
+    seen = set()
+    for row in _rows(statement):
+        if not re.fullmatch(r"M[0-9]{6,9}", row["opid"] or ""):
+            continue
+        try:
+            params = json.loads(row["params"])
+        except (ValueError, TypeError):
+            continue
+        curi = app.config["SOURCE_NS"] + row["opid"]
+        if not isinstance(params, dict) or params.get("curi") != curi:
+            continue
+        old, new = params.get("old"), params.get("new")
+        if not isinstance(old, dict) or not isinstance(new, dict):
+            continue
+        old_terms, new_terms = old.get("terms"), new.get("terms")
+        if not isinstance(old_terms, list) or not isinstance(new_terms, list):
+            continue
+        if not all(
+            isinstance(term, dict)
+            and term.get("ttype") in ("B", "N")
+            and isinstance(term.get("prefLabel"), str)
+            and isinstance(term.get("lang"), str)
+            and isinstance(term.get("rt"), str)
+            for term in old_terms + new_terms
+        ):
+            continue
+        try:
+            for term in old_terms + new_terms:
+                validate_resource(term["rt"])
+        except BadRequest:
+            continue
+        old_uris = {term["rt"] for term in old_terms}
+        for term in new_terms:
+            key = (row["dui"], curi, term["rt"])
+            if (
+                term["ttype"] == "N"
+                and term["lang"].lower() == app.config["TARGET_LANG"].lower()
+                and term["prefLabel"].strip()
+                and term["rt"] not in old_uris
+                and key not in seen
+            ):
+                result.append({"dui": row["dui"], "curi": curi, "turi": term["rt"]})
+                seen.add(key)
+                if len(result) == 1000:
+                    return result
+    return result
+
+
+def getNewlyTranslatedScopeNoteConcepts() -> list[dict[str, str]]:
     """Return source concepts by latest translated scope-note addition."""
     statement = (
         select(Audit.dui, Audit.opid)
         .where(
-            Audit.targetyear == _year(targetyear),
             Audit.otype == "concept",
             Audit.event == "insert_scopeNoteTrx",
             Audit.tstate.in_(("updated", "pending", "approved")),
@@ -338,6 +433,7 @@ def getNewlyTranslatedScopeNoteConcepts(
         )
         .group_by(Audit.dui, Audit.opid)
         .order_by(func.max(Audit.created).desc(), Audit.dui, Audit.opid)
+        .limit(1000)
     )
     if app.config.get("NEW_AFTER") is not None:
         statement = statement.where(Audit.created >= app.config["NEW_AFTER"])
@@ -478,6 +574,7 @@ def getAuditLocked(dui):
             Audit.tstate == "locked",
             Audit.otype == "descriptor",
         )
+        .order_by(Audit.id.desc())
         .limit(1)
     )
 
@@ -567,5 +664,7 @@ def getReport(view=None, targetyear=None, userid=None, mon=None):
     )
 
 
-def deleteUser(userid):
-    return _write(delete(User).where(User.id == userid))
+def deleteUser(userid, *, audit=None):
+    return _write(
+        delete(User).where(User.id == userid), existing_user=True, audit=audit
+    )

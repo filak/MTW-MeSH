@@ -12,6 +12,7 @@ from flask import Flask, has_app_context, render_template
 
 from shared.auth import genApiToken
 from shared.resources import register_shared_templates
+from mtw.locking import busy
 from shared.utils import getLockFpath, getStatsFpath, getTempFpath
 from worker import services
 
@@ -41,6 +42,11 @@ def test_factory_registers_routes_for_each_app(worker_factory):
         assert response.text == "MTW Worker API is NOT secured ! Debug: False"
 
 
+def test_environment_cannot_enable_worker_debug(worker_factory, monkeypatch):
+    monkeypatch.setenv("FLASK_DEBUG", "1")
+    assert not worker_factory().debug
+
+
 def test_factory_keeps_source_templates_and_instance(worker_factory):
     app = worker_factory()
     root = Path(__file__).resolve().parents[3]
@@ -58,7 +64,7 @@ def test_factory_keeps_frozen_resources(worker_factory, monkeypatch, tmp_path):
     template_source = Path(__file__).resolve().parents[3] / "src/shared/templates"
     shutil.copytree(template_source, tmp_path / "templates")
     monkeypatch.setattr(sys, "frozen", True, raising=False)
-    monkeypatch.setattr(sys, "executable", str(tmp_path / "mtw-worker.exe"))
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "mtw.exe"))
     app = worker_factory()
     assert (
         Path(app.blueprints["shared_templates"].template_folder)
@@ -155,7 +161,7 @@ def test_worker_generates_stats_at_shared_paths(tmp_path, monkeypatch):
         assert path.name == "2026_actual.json"
         data = json.loads(path.read_text(encoding="utf-8"))
         assert data["mesht_pref"] == {"count": 7}
-        assert not getLockFpath("stats").exists()
+        assert not busy(getLockFpath("stats"))
         assert getTempFpath("lookups").name == "2026_lookups.json"
 
 
@@ -179,7 +185,7 @@ def test_worker_training_export_keeps_gzip_csv(tmp_path, monkeypatch):
         assert output.is_file()
         with gzip.open(output, "rt", encoding="utf-8") as stream:
             assert "Test" in stream.read()
-        assert not getLockFpath("stats").exists()
+        assert not busy(getLockFpath("stats"))
 
 
 def test_worker_and_shared_modules_do_not_import_application():

@@ -20,6 +20,11 @@ if errorlevel 1 (
     exit /b 1
 )
 
+if /I "%~1"=="--non-interactive" (
+    set "testRun=1"
+    goto:build
+)
+
 echo.
 choice /C AN /M "Activate Python VENV ?  A/N"
 if errorlevel 2 goto:start
@@ -41,6 +46,7 @@ if errorlevel 1 set testRun=1
 if errorlevel 2 set testRun=0
 
 echo.
+:build
 echo Building using pyinstaller : %python%
 
 set resDir=instance\resources
@@ -48,21 +54,22 @@ set srcDir=src\application
 set sharedTemplates=src\shared\templates
 set migrationData=--add-data src/application/migrations;application/migrations
 set postgresData=--hidden-import sqlalchemy.dialects.postgresql.psycopg --collect-all psycopg --collect-all psycopg_binary
-set codeDir=src\
 set targetDir=dist
-set subdir=
 set logFile=!build_dist_pyinstaller.rep
 
 echo.
 echo Cleaning static files %targetDir% ...
-RMDIR %targetDir%\static /S /Q
-RMDIR %targetDir%\templates /S /Q
+if exist %targetDir%\static RMDIR %targetDir%\static /S /Q
+if exist %targetDir%\templates RMDIR %targetDir%\templates /S /Q
 
 echo.
 echo Copying files from: static, templates, resources ...
 xcopy %srcDir%\static %targetDir%\static /I /E /Q /Y
+if errorlevel 1 exit /b 1
 xcopy %srcDir%\templates %targetDir%\templates /I /E /Q /Y
+if errorlevel 1 exit /b 1
 xcopy %sharedTemplates% %targetDir%\templates /I /E /Q /Y
+if errorlevel 1 exit /b 1
 if not exist "%resDir%\mtw\structure.json" (
     echo ERROR: Missing %resDir%\mtw\structure.json >&2
     exit /b 1
@@ -86,115 +93,28 @@ if not exist %targetDir%\instance\db mkdir %targetDir%\instance\db
 
 echo. > %logFile%
 
-set fileHandle=mtw
 set extras=--paths src --add-data %resDir%/pyuca/*.txt;pyuca %migrationData% %postgresData% --add-data instance/conf/mtw-dist.ini;mtw/defaults/conf --add-data instance/conf/mesh.ttl;mtw/defaults/conf --add-data instance/conf/mesh_tree_top_*.json;mtw/defaults/conf --add-data instance/conf/norm_chars_table.tsv.txt;mtw/defaults/conf --add-data %resDir%/pyuca;mtw/defaults/resources/pyuca --add-data %resDir%/mtw;mtw/defaults/resources/mtw
-set subdir=
-call:buildFiles
-if errorlevel 1 exit /b 1
-
-set fileHandle=mtw-server
-set extras=--add-data %resDir%/pyuca/*.txt;pyuca %migrationData% %postgresData%
-set subdir=
-call:buildFiles
-if errorlevel 1 exit /b 1
-
-set fileHandle=mtw-worker
-set extras=--add-data %resDir%/pyuca/*.txt;pyuca
-set subdir=
-call:buildFiles
-if errorlevel 1 exit /b 1
-
-set fileHandle=set-mtw-admin
-set extras=
-set subdir=
-call:buildFiles
-if errorlevel 1 exit /b 1
-
-set fileHandle=init-database
-set extras=%migrationData% %postgresData%
-set subdir=
-call:buildFiles
-if errorlevel 1 exit /b 1
-
-set fileHandle=migrate-database
-set extras=%migrationData% %postgresData%
-set subdir=
-call:buildFiles
-if errorlevel 1 exit /b 1
-
-set fileHandle=mesh-extract-deleted
-set extras=
-set subdir=tools\
-call:buildFiles
-if errorlevel 1 exit /b 1
-
-set fileHandle=mesh-get-inactive
-set extras=
-set subdir=tools\
-call:buildFiles
-if errorlevel 1 exit /b 1
-
-set fileHandle=mesh-nt2trx
-set extras=
-set subdir=tools\
-call:buildFiles
-if errorlevel 1 exit /b 1
-
-set fileHandle=mesh-trx2nt
-set extras=
-set subdir=tools\
-call:buildFiles
-if errorlevel 1 exit /b 1
-
-set fileHandle=mesh-xml2trx
-set extras=
-set subdir=tools\
-call:buildFiles
-if errorlevel 1 exit /b 1
-
-set fileHandle=update-ns
-set extras=
-set subdir=tools\
-call:buildFiles
-if errorlevel 1 exit /b 1
-
-echo.
-echo Finished !!!
-echo.
-
-title Finished building!
-goto:eof
-
-:buildFiles
-set srcFile=%codeDir%%subdir%%fileHandle%.py
-if "%fileHandle%"=="mtw" set srcFile=%codeDir%mtw\__main__.py
-echo.
-echo Building %srcFile%
-title Building %srcFile%
-
-CALL "%python%" -m PyInstaller %buildClean% --log-level ERROR --onefile --name %fileHandle% %extras% --distpath %targetDir%\%subdir% %srcFile% >> "%logFile%" 2>&1
+echo Building mtw.exe
+"%python%" -m PyInstaller %buildClean% --noconfirm --log-level ERROR --onefile --console --name mtw %extras% --distpath %targetDir% src\mtw\__main__.py >> "%logFile%" 2>&1
 if errorlevel 1 (
-    echo ERROR: Build failed for %srcFile%. See %logFile%. >&2
+    echo ERROR: Build failed for mtw.exe. See %logFile%. >&2
     type "%logFile%" >&2
     exit /b 1
 )
 
-if %testRun%==1 call:runTestHelp
-if errorlevel 1 exit /b 1
-goto:eof
-
-:runTestHelp
-echo.
-set binFile=%subdir%%fileHandle%.exe
-echo Running %targetDir%\%binFile% ...
-CALL "%targetDir%\%binFile%" -h
-if errorlevel 1 (
-    echo ERROR: Help test failed for %binFile%. >&2
-    exit /b 1
+if "%testRun%"=="1" (
+    "%targetDir%\mtw.exe" --help
+    if errorlevel 1 exit /b 1
 )
-echo.
-echo Done.
-echo.
-goto:eof
 
-endlocal
+rem Remove only superseded binaries. Keep instance data and tool output.
+for %%F in (mtw-server mtw-worker set-mtw-admin init-database migrate-database) do (
+    if exist "%targetDir%\%%F.exe" del /q "%targetDir%\%%F.exe"
+    if exist "%targetDir%\%%F.exe" exit /b 1
+)
+for %%F in (mesh-extract-deleted mesh-get-inactive mesh-nt2trx mesh-trx2nt mesh-xml2trx update-ns) do (
+    if exist "%targetDir%\tools\%%F.exe" del /q "%targetDir%\tools\%%F.exe"
+    if exist "%targetDir%\tools\%%F.exe" exit /b 1
+)
+echo Finished building mtw.exe
+exit /b 0

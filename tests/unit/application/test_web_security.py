@@ -4,6 +4,7 @@ import re
 import sqlite3
 
 import pytest
+from mtw.locking import busy
 from flask import Flask
 
 from application.main import validate_security_config
@@ -312,6 +313,7 @@ def test_note_edit_allows_another_users_descriptor_flag(
     assert web_client.post("/login/", data=account).status_code == 302
     monkeypatch.setitem(web_app.config, "DESC_NOTES", ["annotation"])
     monkeypatch.setitem(web_app.config, "CHAR_NORM_MAP", [])
+    monkeypatch.setattr(routes.sparql, "note_value", lambda *a: "Old note")
     owner = {"lockedBy": ""}
     monkeypatch.setattr(
         routes.shared_sparql,
@@ -405,9 +407,9 @@ def test_identifier_lookup_failure_blocks_allocation(
     )
     path = "/add_cpid/dui:D000001/cui:00000000-0000-0000-0000-000000000001"
     assert web_client.post(path).status_code == 503
-    assert not Path(web_app.config["pid_counter_file"]).exists()
+    assert '"cpid_count": 0' in Path(web_app.config["pid_counter_file"]).read_text()
     with web_app.app_context():
-        assert not getLockFpath("cpid").exists()
+        assert not busy(getLockFpath("cpid"))
         assert not routes.mdb.getAuditForItem("D000001")
 
 
@@ -458,15 +460,15 @@ def test_identifier_allocation_serializes_overlapping_requests(
     calls = []
 
     def lookup(*args, **kwargs):
-        assert getLockFpath("cpid").exists()
+        assert busy(getLockFpath("cpid"))
         if not calls:
             response = web_client.post(second)
             assert response.status_code == 409
-            assert getLockFpath("cpid").exists()
+            assert busy(getLockFpath("cpid"))
         return {"results": {"bindings": []}}
 
     def update(**kwargs):
-        assert getLockFpath("cpid").exists()
+        assert busy(getLockFpath("cpid"))
         calls.append(kwargs["value"])
         return True
 
@@ -474,7 +476,7 @@ def test_identifier_allocation_serializes_overlapping_requests(
     monkeypatch.setattr(routes.sparql, "updateTriple", update)
     assert web_client.post(first).status_code == 302
     with web_app.app_context():
-        assert not getLockFpath("cpid").exists()
+        assert not busy(getLockFpath("cpid"))
     assert web_client.post(second).status_code == 302
     assert calls == ["F20260001", "F20260002"]
     counter = Path(web_app.config["pid_counter_file"]).read_text()
@@ -500,7 +502,7 @@ def test_identifier_allocation_releases_lock_after_failure(
     )
 
     def fail(*args, **kwargs):
-        assert getLockFpath("cpid").exists()
+        assert busy(getLockFpath("cpid"))
         raise RuntimeError("lookup failed")
 
     monkeypatch.setattr(routes.shared_sparql, "getSparqlData", fail)
@@ -509,7 +511,7 @@ def test_identifier_allocation_releases_lock_after_failure(
             "/add_cpid/dui:D000001/cui:00000000-0000-0000-0000-000000000001"
         )
     with web_app.app_context():
-        assert not getLockFpath("cpid").exists()
+        assert not busy(getLockFpath("cpid"))
 
 
 @pytest.mark.parametrize("approved", ["true", "false"])

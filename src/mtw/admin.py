@@ -6,7 +6,7 @@ import configparser
 import bcrypt
 from pathlib import Path
 
-appname = "set-mtw-admin"
+appname = "mtw instance set-admin"
 appversion = "1.3.1"
 appdesc = "(re)Set Admin credentials and SecKeys in MTW Admin Config"
 appusage = "Help:   " + appname + " -h "
@@ -23,7 +23,7 @@ def main(argv: list[str] | None = None) -> None:
     print("********************************************\n")
 
     parser = argparse.ArgumentParser(
-        description=appdesc, prog=appname, usage="%(prog)s --login ... -pwd ... "
+        description=appdesc, prog=appname, usage="%(prog)s (--login LOGIN | --worker)"
     )
     parser.add_argument("--login", type=str, help="Admin login")
     parser.add_argument("--pwd", type=str, help="Admin password")
@@ -51,7 +51,7 @@ def main(argv: list[str] | None = None) -> None:
         procFile(args)
 
     else:
-        print("ERROR : missing params !")
+        raise ValueError("Administrator login and password are required")
 
 
 def procFile(args: argparse.Namespace) -> None:
@@ -96,7 +96,7 @@ def procFile(args: argparse.Namespace) -> None:
         print("\nYou MUST restart the App for changes to take effect ! \n")
 
     else:
-        print("ERROR: Cannot write config file: ", str(configFile))
+        raise ValueError(f"Cannot update administrator file: {configFile}")
 
 
 if __name__ == "__main__":

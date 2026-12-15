@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from mtw.process import child, java_command
 from mtw.instance import InstanceManager
 from mtw.config import Settings
+from mtw.files import staged
 from mtw.locking import exclusive
 from mtw.splitter import getSubsetFrom
 from mtw.translations import extract_nquads
@@ -307,9 +308,8 @@ class RdfManager:
                             )
             if args.management_db:
                 self.restore_management(args.management_db, args.management_name)
-            (self.DATA / "ready.json").write_text(
-                json.dumps(manifest, indent=2), encoding="utf-8"
-            )
+            with staged(self.DATA / "ready.json") as pending:
+                pending.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
             (self.DATA / "preparing").unlink()
         LOG.info(
             "Dataset prepared. Start Fuseki, the MTW app, and the worker. "

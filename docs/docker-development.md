@@ -77,7 +77,7 @@ docker compose run --rm --no-deps mtw rdf update --target-year 2027 --mesh /inpu
 ```
 
 For MTW 1.8.0, use the translation file from the portable backup.
-Do not run the legacy `mesh-nt2trx.py` tool for this workflow.
+Do not run the legacy `mtw tools nt2trx` tool for this workflow.
 See [CLI input limits](cli.md#commands) for legacy N-Triples inputs.
 
 Before enabling writes, verify translations and review `/data/databases/mesh/missing-source.tsv`.

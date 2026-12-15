@@ -40,8 +40,10 @@ Java, Jena, Fuseki, and external database drivers remain separate prerequisites.
 | `mtw.ini` | Active instance configuration for the MTW app, worker, and management commands | Review and edit this file for the deployment. |
 
 Run `mtw instance prepare --instance-dir PATH` before configuring a new instance.
-Preparation creates a missing `conf/mtw.ini` from the supplied defaults.
-It preserves an existing `conf/mtw.ini`. After an upgrade, review new template
+With `mtw.exe`, manually copy `conf/mtw-dist.ini` to `conf/mtw.ini` in the new
+instance. Edit the copy before initialization. See [Windows setup](windows.md#prepare-a-new-installation).
+Python package and Docker preparation create a missing `conf/mtw.ini` from the supplied defaults.
+All installations preserve an existing `conf/mtw.ini`. After an upgrade, review new template
 settings and apply the required changes to the active configuration.
 
 ### Required instance resources
@@ -57,15 +59,16 @@ Use `--instance-dir PATH` or `MTW_INSTANCE_DIR`. The default is `instance` in th
 current directory. Use an absolute path for scheduled tasks and production services.
 Use `--config PATH` or `MTW_CONFIG` to select the main INI. The default is
 `INSTANCE/conf/mtw.ini`.
-The packaged `mtw-server.exe` and `mtw-worker.exe` use the same default and
-configuration environment variables. They do not select `mtw-dist.ini` automatically.
+The Windows executable uses the same defaults and environment variables.
+The Windows executable rejects `mtw-dist.ini` as the active server configuration.
 If the selected INI is missing, app and worker startup fails with a preparation
 instruction. Use `--config` to select an alternative INI explicitly.
 Explicit CLI paths are relative to the current directory, except for RDF input
 filenames without a directory (see [RDF input filenames](#rdf-input-filenames)). Paths from INI settings
 are relative to the selected INI directory. Common options can follow a subcommand.
-Compatibility executables retain instance-relative paths for explicit `--config`
-arguments, such as `--config conf/mtw.ini`.
+When migrating a legacy wrapper, change `--config conf/mtw.ini` to
+`--config instance/conf/mtw.ini` from the package directory, or omit it
+for the default instance. Absolute paths also work.
 
 Resolve values in this order: CLI argument, environment variable, INI value, default.
 Use `--set SECTION.OPTION=VALUE` to override a public INI setting for one command.
@@ -183,15 +186,34 @@ RDF preparation requires a local file. The CLI does not download MeSH data.
 The year comes from `--target-year`, `MTW_TARGET_YEAR`, or `[appconf] TARGET_YEAR`.
 The source namespace comes from `--source-ns`, `MTW_SOURCE_NS`, or `[sparqlconf] SOURCE_NS`.
 
-Use `--host`, `--port`, and app `--prefix` for serving and health commands.
-Their defaults are loopback, the existing service ports, and app prefix `mtw`.
-Environment/INI names are `MTW_APP_BIND`/`APP_BIND`, `MTW_WORKER_BIND`/`WORKER_BIND`,
-`MTW_APP_PORT`/`APP_PORT`, `MTW_WORKER_PORT`/`WORKER_PORT`, and `MTW_APP_PREFIX`/`APP_PREFIX`.
-Fuseki uses `MTW_FUSEKI_PORT`/`FUSEKI_PORT`.
+### Server options
 
-Default ports are `5900` for the app, `5903` for the worker, and `3030` for Fuseki.
-The app's default prefix is `/mtw/`. App and worker commands accept `--threads`
-(default `4`), `--debug`, and `--relax`. App also accepts `--fqdn`.
+Use `--host`, `--port`, and app `--prefix` for serving and health commands.
+Use `--threads` for the app and worker. The highest priority is the dedicated
+CLI option, then `--set management.NAME=VALUE`, then `MTW_NAME`, then
+`[management] NAME`, then the default.
+
+| INI name | Default | Accepted value |
+| --- | --- | --- |
+| `APP_BIND`, `WORKER_BIND`, `FUSEKI_BIND` | `127.0.0.1` | Hostname or IP address. `FUSEKI_BIND` selects the health check host. |
+| `APP_PORT`, `WORKER_PORT`, `FUSEKI_PORT` | `5900`, `5903`, `3030` | 1 to 65535 |
+| `APP_PREFIX` | `mtw` | URL path. Use `/` for root. |
+| `APP_THREADS`, `WORKER_THREADS` | `2` each | 1 to 256 |
+| `APP_TRUSTED_PROXY` | Empty | One direct proxy IP address. See [HTTPS proxy](reverse-proxy.md). |
+| `STARTUP_ATTEMPTS` | `5` | 1 to 60 attempts per dependency, including the first check |
+| `STARTUP_INTERVAL` | `2` | 0 to 60 seconds between failed attempts |
+
+Start Fuseki, then the worker, then the app. The app checks the database,
+the worker root at `[worker] WORKER_HOST`, and `$/ping` under
+`[sparqlconf] SPARQL_HOST`. Include the trailing slash on both base URLs.
+These addresses must be reachable from the app. If you change a listener,
+update its service URL too. Health requests use a three-second socket timeout.
+If checks fail after the last attempt, the app exits with code `1`.
+Correct the service address or start the missing service before retrying.
+
+App `--fqdn` overrides `SERVER_NAME`. Only explicit `--debug` enables debug
+mode. Keep it off in production. The servers disable reloading and traceback
+exposure. Use Ctrl+C to stop a console process. Linux and Docker can use SIGTERM.
 Use `--relax` only for local HTTP app evaluation; it bypasses worker authentication
 when supplied to the worker. Keep the worker's `--relax` option disabled.
 See [worker authentication](#worker-authentication) for public and private modes.
@@ -228,7 +250,7 @@ Do not use the worker's `--relax` option in private mode.
 
 | Command | Purpose |
 | --- | --- |
-| `mtw instance prepare` | Copy missing public defaults. Create input and backup directories. |
+| `mtw instance prepare` | Copy missing public defaults. Create input and backup directories. With `mtw.exe`, create `conf/mtw.ini` manually after preparation. |
 | `mtw instance validate` | Validate installation configuration without migrating data. |
 | `mtw instance init` | Initialize a new SQLite installation or validate an existing installation. Preserve keys and counter. |
 | `mtw database init` | Initialize an empty selected SQLite, MSSQL, or PostgreSQL database. |
@@ -245,6 +267,8 @@ Do not use the worker's `--relax` option in private mode.
 | `mtw rdf update --target-year YEAR --mesh FILE --translations FILE` | Combine new English RDF with retained translations. |
 | `mtw rdf update --target-year YEAR --mesh FILE --backup FILE` | Combine new English RDF with retained full MTW dataset backup. |
 | `mtw rdf serve [--ui]` | Serve completed RDF storage. Use the anonymous UI only on loopback. |
+| `mtw instance set-admin --worker` | Rotate only the worker API key in the existing administrator file. Restart both services. |
+| `mtw tools COMMAND` | Run a [standalone RDF tool](../src/tools/README.md) without instance configuration. |
 | `mtw app`, `mtw worker` | Start separate existing Flask/Waitress services. |
 | `mtw app-health`, `mtw worker-health`, `mtw fuseki-health` | Check existing service endpoints. Fuseki uses `/$/ping`. |
 | `mtw backup [--name NAME]` | Create a matching SQLite, RDF, configuration, resource, and key bundle. |
@@ -317,7 +341,9 @@ destination: restore refuses an instance that already contains that file.
 Keep selecting `restore.ini` in subsequent commands. For bundle restore, omit
 `--config` to restore the bundled main INI into the new instance's `conf/mtw.ini`.
 `--password-file FILE` can supply a private administrator password for `set-admin`
-without placing it in the command line.
+without placing it in the command line. The legacy `--pwd` option remains available.
+Prefer the prompt or a protected password file. Command-line values can appear in
+process listings and shell history.
 
 ### RDF input filenames
 
@@ -436,4 +462,5 @@ the service account and administrators; POSIX permission bits do not configure A
 Keep previous storage for rollback.
 
 Exit codes are `0` for success, `1` for an operation failure, `2` for invalid syntax,
-and `130` for interruption. Logs use standard output/error and do not print passwords.
+and `130` for interruption outside the active server loop.
+A normal console or SIGTERM stop during serving returns `0`. Logs use standard output/error and do not print passwords.

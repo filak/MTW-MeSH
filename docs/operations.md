@@ -192,6 +192,7 @@ after a shutdown, stop all web processes before removing a stale
 | --- | --- |
 | Configuration validation fails | Check the selected instance and INI. Use absolute paths in services. Check year history, language, namespace, and required workflow settings. |
 | App refuses database startup | Check the configured database and migration state. Restore a missing database. Do not initialize an empty replacement. |
+| App exits during startup | Check the failing service and attempt count in the log. Verify the app can reach the configured worker and Fuseki URLs. See [server options](cli.md#server-options). |
 | Worker returns 403 | Check `API_STATUS`, matching keys, and optional basic-authentication values in both processes. Keep the worker's `--relax` option disabled. |
 | Login fails or redirects repeat | Check public hostname, prefix, HTTPS, cookies, and forwarded headers in the proxy guide. |
 | Search fails after RDF loading | Check the selected RDF directory and prepared index. Review preparation output and the source namespace. |

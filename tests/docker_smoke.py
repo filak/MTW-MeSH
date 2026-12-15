@@ -13,6 +13,8 @@ import subprocess
 import tempfile
 import uuid
 
+from application.modules.database_migrations import latest_revision
+
 ROOT = Path(__file__).resolve().parents[1]
 MESH = "http://id.nlm.nih.gov/mesh/"
 VOCAB = MESH + "vocab#"
@@ -45,6 +47,10 @@ def main() -> None:
             encoding="utf-8",
         )
         with closing(sqlite3.connect(root / "backup.db")) as connection, connection:
+            connection.execute("CREATE TABLE alembic_version (version_num TEXT)")
+            connection.execute(
+                "INSERT INTO alembic_version VALUES (?)", (latest_revision(),)
+            )
             connection.execute("CREATE TABLE audit (id INTEGER, snapshot TEXT)")
             connection.execute("INSERT INTO audit VALUES (42, 'keep')")
         env = dict(os.environ)
@@ -58,11 +64,6 @@ def main() -> None:
         base = ["docker", "compose", "--env-file", ".env.example", "-p", project]
 
         def compose(*args: str, success: bool = True) -> str:
-            args = list(args)
-            if "run" in args and "mtw" in args:
-                index = args.index("mtw") + 1
-                if index < len(args) and args[index] != "backup":
-                    args.insert(index, "rdf")
             result = subprocess.run(
                 [*base, *args],
                 cwd=ROOT,
@@ -99,7 +100,9 @@ def main() -> None:
                 volume = project + "-" + operation
                 volumes.append(volume)
                 env["MTW_DATA_VOLUME"] = volume
-                compose("run", "--rm", "mtw", "serve", success=False)
+                if operation == "clean":
+                    compose("run", "--rm", "mtw", "instance", "prepare")
+                compose("run", "--rm", "mtw", "rdf", "serve", success=False)
                 if operation == "clean":
                     args = [
                         "clean",
@@ -130,8 +133,8 @@ def main() -> None:
                         args += ["--backup", "/input/backup.nt"]
                     else:
                         args += ["--translations", "/input/translation.nt"]
-                compose("run", "--rm", "mtw", *args)
-                compose("run", "--rm", "mtw", *args, success=False)
+                compose("run", "--rm", "mtw", "rdf", *args)
+                compose("run", "--rm", "mtw", "rdf", *args, success=False)
                 compose("up", "-d", "--wait", "--wait-timeout", "60", "fuseki")
                 label = "Replacement" if operation.startswith("update") else "Original"
                 assert ask(f'<{MESH}T1> <{VOCAB}prefLabel> "{label}"@en')

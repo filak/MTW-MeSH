@@ -9,6 +9,10 @@ FileSystemCache backend using msgspec for serialization
 Based on FileSystemCacheGzJson (custom MOD).
 """
 
+from functools import wraps
+from pathlib import Path
+from mtw.files import replace
+from mtw.locking import serialized
 import errno
 import logging
 import mmh3
@@ -23,6 +27,15 @@ import msgspec
 from flask_caching.backends.base import BaseCache
 
 logger = logging.getLogger(__name__)
+
+
+def _synchronized(method):
+    @wraps(method)
+    def locked(self, *args, **kwargs):
+        with serialized(self._mutex):
+            return method(self, *args, **kwargs)
+
+    return locked
 
 
 class FileSystemCacheMsgspec(BaseCache):
@@ -49,6 +62,8 @@ class FileSystemCacheMsgspec(BaseCache):
             default_timeout, ignore_delete_many_errors=ignore_delete_many_errors
         )
         self._path = cache_dir
+        directory = Path(cache_dir).resolve()
+        self._mutex = directory.with_name("." + directory.name + ".lock")
         self._threshold = threshold
         self._mode = mode
         self.ignore_errors = ignore_errors
@@ -62,7 +77,8 @@ class FileSystemCacheMsgspec(BaseCache):
                 raise
 
         if self._threshold != 0:
-            self._update_count(value=len(self._list_dir()))
+            with serialized(self._mutex):
+                self._update_count(value=len(self._list_dir()))
 
     @classmethod
     def factory(cls, app, config, args, kwargs):
@@ -83,7 +99,7 @@ class FileSystemCacheMsgspec(BaseCache):
 
     @property
     def _file_count(self):
-        return self.get(self._fs_count_file) or 0
+        return self._get(self._fs_count_file) or 0
 
     def _update_count(self, delta=None, value=None):
         if self._threshold == 0:
@@ -92,7 +108,7 @@ class FileSystemCacheMsgspec(BaseCache):
             new_count = self._file_count + delta
         else:
             new_count = value or 0
-        self.set(self._fs_count_file, new_count, mgmt_element=True)
+        self._set(self._fs_count_file, new_count, mgmt_element=True)
 
     def _normalize_timeout(self, timeout):
         timeout = BaseCache._normalize_timeout(self, timeout)
@@ -156,6 +172,7 @@ class FileSystemCacheMsgspec(BaseCache):
         self._update_count(value=len(self._list_dir()))
         logger.debug("evicted %d key(s)", nremoved)
 
+    @_synchronized
     def clear(self):
         for fname in self._list_dir():
             try:
@@ -166,13 +183,17 @@ class FileSystemCacheMsgspec(BaseCache):
         self._update_count(value=0)
         return True
 
+    @_synchronized
     def get(self, key):
+        return self._get(key)
+
+    def _get(self, key):
         filename = self._get_filename(key)
         try:
             with open(filename, "rb") as f:
                 expires, value = self._deserialize(f.read())
             if expires != 0 and expires < time():
-                self.delete(key)
+                self._delete(key)
                 return None
             return value
         except FileNotFoundError:
@@ -181,7 +202,11 @@ class FileSystemCacheMsgspec(BaseCache):
             logger.error("get key %r -> %s", key, exc)
             return None
 
+    @_synchronized
     def set(self, key, value, timeout=None, mgmt_element=False):
+        return self._set(key, value, timeout, mgmt_element)
+
+    def _set(self, key, value, timeout=None, mgmt_element=False):
         if mgmt_element:
             timeout = 0
         else:
@@ -199,7 +224,7 @@ class FileSystemCacheMsgspec(BaseCache):
                 tmpname = f.name
                 f.write(data)
             is_new_file = not os.path.exists(filename)
-            os.replace(tmpname, filename)
+            replace(Path(tmpname), Path(filename))
             if sys.platform == "win32":
                 os.chmod(filename, stat.S_IWRITE)
             else:
@@ -214,13 +239,20 @@ class FileSystemCacheMsgspec(BaseCache):
             self._update_count(delta=1)
         return True
 
+    @_synchronized
     def add(self, key, value, timeout=None):
         filename = self._get_filename(key)
+        if os.path.exists(filename):
+            self._get(key)  # Remove an expired entry under the same mutex.
         if not os.path.exists(filename):
-            return self.set(key, value, timeout)
+            return self._set(key, value, timeout)
         return False
 
+    @_synchronized
     def delete(self, key, mgmt_element=False):
+        return self._delete(key, mgmt_element)
+
+    def _delete(self, key, mgmt_element=False):
         try:
             os.remove(self._get_filename(key))
             if not mgmt_element:
@@ -232,13 +264,14 @@ class FileSystemCacheMsgspec(BaseCache):
             logger.error("delete key %r -> %s", key, exc)
             return False
 
+    @_synchronized
     def has(self, key):
         filename = self._get_filename(key)
         try:
             with open(filename, "rb") as f:
                 expires, _ = self._deserialize(f.read())
             if expires != 0 and expires < time():
-                self.delete(key)
+                self._delete(key)
                 return False
             return True
         except FileNotFoundError:

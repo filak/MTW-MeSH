@@ -16,7 +16,7 @@ def test_exports_use_instance_out_directory(
 ):
     app = Flask(__name__, instance_path=str(tmp_path / "host-instance"))
     monkeypatch.setattr(sys, "frozen", frozen, raising=False)
-    monkeypatch.setattr(sys, "executable", str(tmp_path / "mtw-worker.exe"))
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "mtw.exe"))
     monkeypatch.setattr(utils, "loadJsonFile", lambda *a, **k: {})
     monkeypatch.setattr(utils, "readDataTsv", lambda *a, **k: [])
     config = configparser.ConfigParser(interpolation=None)

@@ -10,13 +10,13 @@ SELECT * {
     WHERE {
       {{ concept|sparql_resource }} mesht:identifier ?cpid_exist
     }
-    LIMIT 1
+    LIMIT 2
     } UNION {
     SELECT ?cpid_exist
     WHERE {
        ?cpid_exist mesht:identifier {{ query|sparql_literal }}
     }
-    LIMIT 1
+    LIMIT 2
   }
 }
 {# djlint:on #}

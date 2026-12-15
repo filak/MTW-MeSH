@@ -30,6 +30,16 @@ Preserve stored resource identifiers during updates.
 ## Runtime and source layout
 
 For native development, run the MTW app and worker on the Windows host.
+The CLI owns both Waitress lifecycles. Keep Waitress out of the Flask factories.
+Waitress 3.0.2 `serve()` returns no server handle. On a single socket,
+`run()` stops the task dispatcher on KeyboardInterrupt but leaves the listener
+open. A loopback connection succeeded after `serve()` returned with garbage
+collection disabled. Use `create_server()` and explicitly close the listener
+before releasing the storage lock. Convert SIGTERM, SIGINT and Windows
+SIGBREAK to KeyboardInterrupt and restore previous handlers on exit.
+See the [entry point](https://github.com/Pylons/waitress/blob/v3.0.2/src/waitress/__init__.py)
+and [server loop](https://github.com/Pylons/waitress/blob/v3.0.2/src/waitress/server.py).
+
 Use the existing Flask application factories and Waitress production servers.
 
 - `src/application/` contains the MTW app factory, routes, login, database access,
@@ -91,7 +101,7 @@ Create these directories during preparation. Mount the backup parent at `/backup
 Refuse existing backup destinations. Take portable backups with writers and Fuseki stopped.
 Include an integrity-checked SQLite copy, full RDF dump, default-graph translations,
 configuration, resources, administrator keys, counter, version metadata, and checksums.
-Exclude sessions, caches, stale locks, and generated exports.
+Exclude sessions, caches, mutex files, the maintenance flag, and generated exports.
 Verify checksums and SQLite schema before restoring into unused storage.
 Use native backend procedures for MSSQL and PostgreSQL restores.
 Keep matching snapshots for rollback.
@@ -102,7 +112,7 @@ The MTW app requests statistics and exports through the worker HTTP API.
 The worker runs each operation in its request thread. There is no job queue.
 
 Preserve the existing API paths, HTTP methods, authentication, and response bodies.
-Preserve the entry script names, CLI options, default ports, and version values.
+Use the single `mtw` entry point. Preserve server CLI options, default ports, and version values.
 
 ## Relational database
 
@@ -251,28 +261,74 @@ Preserve output filenames, compression formats, refresh intervals, and file lock
 
 ## New translation listings
 
-Require login. Select audit additions for `TARGET_YEAR` in the MTW app.
+Require login. Select audit additions across all target years in the MTW app.
+Use `NEW_AFTER` to define the editorial period. Do not filter these listings by
+`TARGET_YEAR`. Keep `TARGET_YEAR` for recording work against the annual edition.
 The worker must not read audit data.
 Parse optional `[appconf] NEW_AFTER` as strict `YYYY-MM-DD` at midnight UTC.
-Reject invalid dates at configuration load. An absent or empty value disables the limit.
+Reject invalid dates at configuration load. An absent or empty value disables the date cutoff.
 Apply `Audit.created >= NEW_AFTER` before grouping or deduplication.
 Include `updated`, `pending`, and `approved` states. Exclude rejected records.
 Order by the latest qualifying addition, newest first, then descriptor ID.
 Preserve this order after RDF lookup. Later edits and approvals do not change selection dates.
+Limit each SQL selection and each RDF query to 1000 results.
+Apply the SQL limit after date and state filtering and ordering.
+For preferred terms and scope notes, group additions before the SQL limit.
+For nonpreferred terms, limit audit rows before snapshot validation and deduplication.
+For nonpreferred translation-term additions, also limit expanded term selections to 1000.
+Invalid snapshots, duplicate additions, and current RDF checks can reduce the listing size.
+An absent or empty `NEW_AFTER` permits all dates but retains the limits.
 
 | Route | Selection contract |
 | --- | --- |
-| `/new/list:Preferred` | `update_concept` with `NEW => ` detail; distinct descriptors with a current preferred translation; no ToDo result limit |
+| `/new/list:Preferred` | `update_concept` with `NEW => ` detail; distinct descriptors with a current preferred translation |
 | `/new/list:nonPreferred` | `update_concept` snapshots contain a target preferred term only in the new snapshot; exact source nonpreferred descriptor/concept pairs; no not-translatable flag |
 | `/new/list:ScopeNote` | `insert_scopeNoteTrx`; exact source preferred descriptor/concept pairs with a current target scope note |
 | `/new/list:nonPrefScopeNote` | Same note events; exact source nonpreferred descriptor/concept pairs with a current target scope note |
+| `/new/list:nonPrefTermsPreferred` | `update_concept` snapshots contain a new target `N` term ID absent from all old terms; exact source preferred descriptor/concept/term triples with a current target nonpreferred term |
+| `/new/list:nonPrefTermsNonPref` | Same term additions; exact source nonpreferred descriptor/concept/term triples with a current target nonpreferred term |
 
 Deduplicate descriptor/concept pairs by their latest qualifying addition.
 Skip missing or malformed snapshots and custom target concepts in snapshot and
 scope-note selections. Resolve current RDF values with `TARGET_LANG`.
 Scope-note listings do not require a translated preferred term.
+Use the same descriptor row layout for preferred-term and preferred-scope-note listings:
+show the English descriptor label, its target preferred term when available, and descriptor ID.
+Use the same concept row layout for nonpreferred-term and nonpreferred-scope-note listings:
+show the concept's English preferred term when available and its concept ID.
+Show its target preferred term when available. Keep separate concepts
+under one descriptor as separate rows, including concepts without a translated preferred term.
+In the nonpreferred-scope-note listing, use `text-success` for the descriptor name
+when its preferred concept has a current target-language preferred translation.
+Use the concept row layout for both nonpreferred translation-term addition listings.
+Show one row per added term. Put that term's current target label in brackets.
+Identify additions by full term URI (`rt`) in complete old and new audit term lists.
+Require valid term URIs. Exclude edits and preferred-to-nonpreferred role changes of existing terms.
+Deduplicate descriptor/concept/term triples by their latest qualifying addition.
+Resolve the current concept role and `mesht:term` membership in RDF. Exclude not-translatable concepts.
+Link positive NonPrefTerms additions in both Concepts-Preferred and Concepts-NonPref statistics.
 Statistics measure net change from initial totals. Listings measure recorded additions
 that still have translations. Their counts can differ.
+
+## File mutexes
+
+Use `mtw.locking.exclusive()` for storage, editing, identifier allocation,
+proposal resolution, and worker processing mutexes. Use non-blocking
+operating-system locks on Windows and POSIX systems. Each acquisition must
+open a separate handle to the same persistent file on shared storage.
+Exclude competing threads and independent processes for the full operation.
+
+Only the operating-system lock establishes ownership. Never use file existence
+to determine whether a mutex is busy. Never unlink or replace a mutex file.
+Release the lock and close the handle on all exit paths, including exceptions.
+If the owner process terminates, the operating system releases the lock.
+The next operation must be able to acquire it without manual file cleanup.
+Distinguish contention from storage and permission errors.
+
+Keep the `_lockdb.lock` maintenance flag and the RDF `preparing` and
+`ready.json` markers separate from mutexes. Their state persists across
+process termination. Follow the maintenance and recovery rules before
+changing or removing them.
 
 ## Proposal permissions
 
@@ -284,10 +340,9 @@ descriptor notes directly.
 ## Concept proposal rejection
 
 Serialize approval and rejection by proposal UUID. All web processes that
-resolve the same proposals must share the temporary directory. Exclusively
-create `_proposal_<apid>.lock` with the lowercase UUID before reading the audit
-record. Hold the lock through RDF rollback and the audit commit. Release it
-on all exit paths, including exceptions.
+resolve the same proposals must share the temporary directory. Acquire the
+mutex on `_proposal_<apid>.lock` with the lowercase UUID before reading the
+audit record. Hold the lock through RDF rollback and the audit commit.
 
 Require one pending concept or descriptor record with no resolver. Check the
 state and resolver again in the SQL update. Roll back the SQL transaction if
@@ -309,8 +364,9 @@ require the flag, no target term links and no reuse of the previous term URIs.
 If the state differs, the previous value is already present, or verification
 fails, warn the reviewer and leave the proposal pending for review.
 
-Serialize concept edits and automatic rollback with a shared temporary
-`_concept_<hash>.lock` file. Use the SHA-256 digest of the concept URI.
+Serialize concept edits and automatic rollback with the mutex on
+`_concept_<hash>.lock` in the shared temporary directory.
+Use the SHA-256 digest of the concept URI.
 Acquire this lock after the proposal or identifier lock when both are needed.
 This lock covers MTW writers that share the same temporary directory.
 Supported rollbacks cover `set_notrx`, concept insertions and deletions, scope
@@ -340,9 +396,11 @@ Rate limit counters reset when the process restarts.
 Before adding MTW app server processes, configure a shared rate limit backend.
 Allow access to the MTW app server only through the trusted reverse proxy in production.
 The proxy must replace forwarded client address and scheme headers.
-When `SERVER_NAME` is set, the app uses `ProxyFix` to trust one forwarded
-client address and scheme. The app launcher preserves these headers through
-Waitress. Request logs use the resulting `request.remote_addr`.
+The bundled app uses Waitress to trust one explicit direct peer IP
+(`APP_TRUSTED_PROXY`). Trust only the last forwarded client address and the
+scheme. Clear untrusted proxy headers. Never install ProxyFix in the factories.
+`SERVER_NAME` selects the public host independently. Waitress sets the script
+root from the configured prefix. Request logs use `request.remote_addr`.
 
 Production startup rejects disabled CSRF protection and insecure session or CSRF cookies.
 Development settings require debug mode or the explicit `--relax` option.
@@ -365,17 +423,16 @@ If an audit write fails after an RDF change, log the descriptor and event.
 Tell the user that the RDF changed and the audit write failed.
 Do not show a success message for that change.
 
-Serialize custom concept identifier allocation with exclusive creation of
+Serialize custom concept identifier allocation with the mutex on
 `_cpid.lock` in the configured temporary directory. Keep the lock through the
 counter read, SPARQL lookup, SPARQL update, and counter write. Return HTTP 409
 if another allocation holds the lock. Allocate only when the uniqueness lookup
 returns an empty bindings list. Return HTTP 503 for a missing or malformed
 lookup result. Keep the counter unchanged in this case.
 
-Acquire worker processing locks with exclusive file creation.
-Keep the lock until statistics processing and export conversion finish.
-For both allocation and worker processing, release the lock on exceptions.
-After abrupt process termination, check for a stale lock before starting another operation.
+Use one mutex on `_stats.lock` in the shared temporary directory for statistics,
+lookup generation, and exports. Hold the lock through processing and export
+conversion. Use the same mutex path for application and worker status checks.
 
 In debug mode, also write a separate debug log file.
 Do not log request headers or request environments.
@@ -394,6 +451,15 @@ Preserve Lucene search syntax inside the serialized SPARQL search literal.
 ## Management CLI
 
 Register `mtw` through `[project.scripts]` with setuptools packaging.
+Dispatch `mtw tools` before resolving instance settings or configuring file logging.
+Keep tool implementations in `src/mtw/`. Share namespace replacement and translation
+extraction with the existing modules. Only a new inactive download needs NLM access.
+
+Before binding the app, validate the database through the factory and probe
+the configured worker root and Fuseki `/$/ping` with the CLI health checks.
+Use bounded retries. Release the instance lock and temporary configuration
+on failure. Leave ongoing service supervision to the deployment environment.
+
 Use `app` for the Flask GUI and `worker` for its separate processing service.
 
 Use the same management services on native Windows, Linux, and in Docker.
@@ -459,7 +525,7 @@ For `rdf clean`, initial `rdf ensure`, and `rdf update`, detect four-digit
 versioned MeSH URI prefixes in the English N-Triples or Turtle input.
 Normalize them to `http://id.nlm.nih.gov/mesh/` in a temporary
 gzip copy before loading. Share the streaming replacement implementation with
-`src/tools/update-ns.py`. Preserve the original input and record its checksum.
+`mtw tools update-ns`. Preserve the original input and record its checksum.
 Require a local MeSH input file and validate the normalized RDF.
 
 Accept plain and gzip-compressed N-Triples and Turtle for English MeSH and
@@ -532,11 +598,13 @@ Verify Jena archives against published SHA512 checksums during the build.
 
 ### Windows
 
-Write application executables to `dist/` and standalone tools to `dist/tools/`.
+Build one console executable with PyInstaller `--onefile`. Keep the two server processes separate.
 Build `dist/mtw.exe` from `src/mtw/__main__.py`. Include the database migrations,
 PostgreSQL runtime modules, and public preparation defaults under `mtw/defaults`.
-Bundle `mtw-dist.ini` instead of the local `mtw.ini`. During instance preparation,
-use this distribution configuration only when no packaged `mtw.ini` exists.
+Bundle only the public `mtw-dist.ini` template. During Windows instance preparation,
+copy the template under its original name if missing. Never create or overwrite
+`mtw.ini` during Windows preparation. Do not select the template as the active INI.
+The operator must copy the template to `conf/mtw.ini` and edit the copy before startup.
 Preserve an existing target configuration. Bundle only the public configuration
 files listed by the build and the `resources/pyuca` and `resources/mtw` data. Exclude credentials,
 databases, and runtime counters.

@@ -122,9 +122,8 @@ def retrieve_all_rdf(
 
 def main() -> int:
     endpoint_url = "https://id.nlm.nih.gov/mesh/sparql"
-    script_dir = Path(__file__).resolve().parent
 
-    output_file_path = script_dir / "mesh_inactive.ttl"
+    output_file_path = Path.cwd() / "mesh_inactive.ttl"
 
     if output_file_path.exists():
         print(f"Using existing file: {output_file_path}. Skipping download.")
@@ -164,7 +163,3 @@ def main() -> int:
 
             print(f"Output: {output_file_path}")
     return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

@@ -10,7 +10,7 @@ def edit_client(web_client, web_app, monkeypatch):
     monkeypatch.setitem(web_app.config, "CHAR_NORM_MAP", [])
     monkeypatch.setitem(web_app.config, "TARGET_LANG", "fr")
     monkeypatch.setattr(routes, "_require_descriptor_edit", lambda dui: None)
-    monkeypatch.setattr(routes.mtu, "getParamsForAudit", lambda *args: {})
+    monkeypatch.setattr(routes.mtu, "getParamsForAudit", lambda *args: {"terms": []})
     monkeypatch.setattr(routes.mtu, "getTermList", lambda *args: [])
     monkeypatch.setattr(routes.mtu, "getAuditDetail", lambda *args: "change")
     monkeypatch.setattr(
@@ -127,7 +127,9 @@ def test_rdf_audit_failure_replaces_success_alert(
     monkeypatch.setattr(
         routes.sparql,
         "note_value",
-        lambda uri, predicate, lang: "Old" if predicate == "scopeNote" else "",
+        lambda uri, predicate, lang: (
+            "Old" if predicate in ("scopeNote", "annotation") else ""
+        ),
     )
     monkeypatch.setattr(routes.mdb, "_write", lambda statement: "Database error")
     data = {

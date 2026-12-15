@@ -185,6 +185,7 @@ def updateTriple(
     else:
         choice(predicate, {"mesht:identifier"})
 
+    identifier = template == "set_cpid"
     template = "sparql/updates/" + template + ".sparql"
 
     if not lang:
@@ -222,6 +223,17 @@ def updateTriple(
 
             if stat == 200 or stat == 204:
                 clear_cached(dui=dui, cache=cache)
+                if identifier:
+                    result = getSparqlData("get_cpid", query=value, concept=uri)
+                    try:
+                        rows = result["results"]["bindings"]
+                        matches = [
+                            (row["cpid_exist"]["type"], row["cpid_exist"]["value"])
+                            for row in rows
+                        ]
+                    except (KeyError, TypeError):
+                        return False
+                    return sorted(matches) == [("literal", value), ("uri", uri)]
                 if expected is not None:
                     return note_value(uri, predicate, lang) == (value if insert else "")
                 return True

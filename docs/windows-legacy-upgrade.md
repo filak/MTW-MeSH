@@ -6,7 +6,7 @@ to 2027. Use your actual years and input filenames.
 
 Keep `SPARQL_DATASET`, `FUSEKI_BASE`, and the dataset paths unchanged.
 Use the full Fuseki backup directly with `mtw rdf update --backup`.
-You do not need to convert N-Quads to N-Triples or run `mesh-nt2trx.py`.
+You do not need to convert N-Quads to N-Triples or run `mtw tools nt2trx`.
 
 Use the [legacy data transfer checklist](legacy-data-migration.md) for the required
 files and configuration comparison. Its separate old-year validation sequence
@@ -101,13 +101,15 @@ Remove environment overrides that select the old package, INI, or database.
 mtw instance prepare
 ```
 
-Compare the new `instance/conf/mtw.ini` with the old INI using the
+If the new package has no `instance/conf/mtw.ini`, [copy the template manually](windows.md#prepare-a-new-installation).
+Keep any existing configuration. Edit the new `instance/conf/mtw.ini`.
+Compare it with the old INI using the
 [configuration transfer table](legacy-data-migration.md#3-transfer-configuration-into-the-new-defaults).
 Create the private settings file as specified there.
 Keep the old year until step 5. Preserve the language, namespaces, and workflow settings.
 Use the same main INI for the app and worker.
 Copy the original administrator key file and counter to the same relative paths
-in the new instance. Do not run `set-mtw-admin.exe`.
+in the new instance. Do not run `mtw instance set-admin`.
 
 Verify that the CLI selects the installed Java, Jena, and Fuseki and the existing
 `FUSEKI_BASE`. Keep settings that already resolve correctly. Add only missing
@@ -152,7 +154,7 @@ Restore the migrated copy. CLI restore rejects unversioned legacy databases:
 mtw instance restore-sqlite --database D:/MTW/upgrade-work/db/management.db
 ```
 
-Do not run `init-database.exe` or `mtw database init` on the restored database.
+Do not run `mtw database init` on the restored database.
 
 ## 5. Retain the old RDF storage and import the new year
 
@@ -212,7 +214,7 @@ Do not run `init-database.exe` or `mtw database init` on the restored database.
 Configure the new app and worker services using [Windows service setup](windows.md#install-windows-services).
 Keep the old definitions available but stopped. Prevent their automatic restart.
 Set the new services' startup directory to the new package directory.
-Use `--config conf/mtw.ini` in both packaged app and worker arguments.
+Use `--config instance/conf/mtw.ini` in both packaged app and worker arguments.
 Give the service accounts access to the instance, RDF storage, and backup paths.
 
 For Fuseki, use the new package's `mtw.exe` with these service arguments:

@@ -2,6 +2,7 @@
 
 import argparse
 import configparser
+from mtw.files import staged
 from contextlib import closing
 from datetime import datetime, timezone
 import hashlib
@@ -92,19 +93,33 @@ class InstanceManager:
 
     def write_config(self, config: configparser.ConfigParser, path: Path) -> None:
         """Replace a configuration file after writing it completely."""
-        temporary = path.with_suffix(".pending")
-        with temporary.open("x", encoding="utf-8") as stream:
+        with staged(path) as pending, pending.open("w", encoding="utf-8") as stream:
             config.write(stream)
-        temporary.replace(path)
+
+    def _template_only(self) -> bool:
+        """The Windows package supplies only the public INI template."""
+        conf = self.DEFAULTS / "conf"
+        return (conf / "mtw-dist.ini").is_file() and not (conf / "mtw.ini").is_file()
+
+    def _config_instructions(self) -> str:
+        if self._template_only():
+            return (
+                "Copy conf/mtw-dist.ini to conf/mtw.ini manually and edit conf/mtw.ini."
+            )
+        return "Review conf/mtw.ini."
 
     def selected_config(self) -> Path:
         """Use the prepared host configuration for every installation stage."""
         path = self.settings.config_path
+        if path.name.lower() == "mtw-dist.ini" and self._template_only():
+            raise ValueError(
+                f"{path} is an installation template. {self._config_instructions()}"
+            )
         if not path.is_file():
             raise ValueError(
                 f"Missing configuration file: {path}. "
-                f'Run mtw instance prepare --instance-dir "{self.INSTANCE}", '
-                "then review conf/mtw.ini. "
+                f'Run mtw instance prepare --instance-dir "{self.INSTANCE}". '
+                f"{self._config_instructions()} "
                 "If you selected a different INI, correct --config or MTW_CONFIG."
             )
         return path
@@ -136,17 +151,15 @@ class InstanceManager:
     def prepare(self) -> None:
         """Create host directories and copy missing defaults without opening databases."""
         legacy = self.INSTANCE / "conf/mtw-docker.ini"
-        if legacy.is_file() and (not (self.INSTANCE / "conf/mtw.ini").exists()):
-            self.copy_new(legacy, self.INSTANCE / "conf/mtw.ini")
-        distribution_config = self.DEFAULTS / "conf/mtw-dist.ini"
+        template_only = self._template_only()
         if (
-            distribution_config.is_file()
-            and not (self.DEFAULTS / "conf/mtw.ini").is_file()
+            not template_only
+            and legacy.is_file()
             and not (self.INSTANCE / "conf/mtw.ini").exists()
         ):
-            self.copy_new(distribution_config, self.INSTANCE / "conf/mtw.ini")
+            self.copy_new(legacy, self.INSTANCE / "conf/mtw.ini")
         patterns = (
-            "conf/mtw.ini",
+            "conf/mtw-dist.ini" if template_only else "conf/mtw.ini",
             "conf/mesh.ttl",
             "conf/mesh_tree_top_cs.json",
             "conf/mesh_tree_top_fr.json",
@@ -179,7 +192,9 @@ class InstanceManager:
         if structure.is_file() and not output_structure.exists():
             self.copy_new(structure, output_structure)
         self.own_files()
-        LOG.info("Instance prepared. Review instance/conf/mtw.ini before installation")
+        LOG.info("Instance prepared at %s", self.INSTANCE)
+        if not self.settings.config_path.is_file():
+            LOG.info(self._config_instructions())
 
     def validate(self) -> None:
         """Reject incomplete application configuration before RDF preparation."""
@@ -289,7 +304,10 @@ class InstanceManager:
         if database is not None and not database.exists():
             counter = self.INSTANCE / "conf/pid_counter.json"
             if not counter.exists():
-                with counter.open("x", encoding="utf-8") as stream:
+                with (
+                    staged(counter) as pending,
+                    pending.open("w", encoding="utf-8") as stream,
+                ):
                     json.dump({"cpid_count": 0, "issued": [], "issued_for": []}, stream)
                 counter.chmod(384)
             (self.INSTANCE / ".docker-database-initialized").touch(exist_ok=True)
@@ -306,14 +324,16 @@ class InstanceManager:
             marker = self.INSTANCE / ".docker-rdf.sha256"
             if not marker.is_file() or marker.read_text(encoding="utf-8") != signature:
                 self.clear_cache()
-                marker.write_text(signature, encoding="utf-8")
+                with staged(marker) as pending:
+                    pending.write_text(signature, encoding="utf-8")
         from application.version import SERVER_VERSION
         from worker.version import WORKER_VERSION
 
-        (self.INSTANCE / ".docker-image.json").write_text(
-            json.dumps({"app": SERVER_VERSION, "worker": WORKER_VERSION}),
-            encoding="utf-8",
-        )
+        with staged(self.INSTANCE / ".docker-image.json") as pending:
+            pending.write_text(
+                json.dumps({"app": SERVER_VERSION, "worker": WORKER_VERSION}),
+                encoding="utf-8",
+            )
         self.own_files()
         if hasattr(os, "chown") and os.geteuid() == 0:
             uid, gid = (

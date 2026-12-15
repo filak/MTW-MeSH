@@ -276,7 +276,7 @@ docker compose -f compose.install.yaml up -d --wait
 ```
 
 Use `translation.nt.gz` from the portable backup set.
-Do not run the legacy `mesh-nt2trx.py` tool for MTW 1.8.0 annual updates.
+Do not run the legacy `mtw tools nt2trx` tool for MTW 1.8.0 annual updates.
 English MeSH and reviewed translation inputs also accept `.ttl` and `.ttl.gz`.
 See [RDF input formats](cli.md#rdf-input-formats) for supported inputs and graph limits.
 Review namespace changes separately; use `--source-ns` for a versioned source namespace.

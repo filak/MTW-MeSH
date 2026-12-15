@@ -10,7 +10,8 @@ from werkzeug.exceptions import Forbidden
 
 from shared.auth import genApiToken, get_headers_log
 from shared.logger import configure_cli_log, configure_log
-from shared.utils import safe_join, writeTempLock
+from shared.utils import safe_join
+from mtw.locking import exclusive, busy
 
 
 def test_safe_join_rejects_sibling_and_absolute_escape(tmp_path):
@@ -27,15 +28,9 @@ def test_safe_join_rejects_sibling_and_absolute_escape(tmp_path):
 
 def test_exclusive_lock_acquisition_has_one_owner(tmp_path):
     path = tmp_path / "_stats.lock"
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        results = list(
-            pool.map(
-                lambda stat: writeTempLock(path, stat, exclusive=True),
-                ["first", "second"],
-            )
-        )
-    assert sorted(results) == [False, True]
-    assert path.read_text(encoding="utf-8") in ("first", "second")
+    with ThreadPoolExecutor(max_workers=2) as pool, exclusive(path):
+        assert pool.submit(busy, path).result(timeout=5)
+    assert path.is_file() and not busy(path)
 
 
 def test_worker_host_failure_does_not_log_credentials(worker_factory, caplog):

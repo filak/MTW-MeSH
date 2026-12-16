@@ -165,7 +165,7 @@ Do not initialize a management database restored from backup.
    ```
 
    ```
-   mtw app --debug --prefix /
+   mtw app --debug
    ```
 
    These commands use the development settings. Keep the ports on loopback.

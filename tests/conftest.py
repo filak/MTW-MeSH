@@ -2,6 +2,7 @@
 
 import sys
 import sqlite3
+from contextlib import nullcontext
 from pathlib import Path
 
 import pytest
@@ -118,9 +119,19 @@ def web_app(tmp_path_factory):
 
 
 @pytest.fixture
-def web_client(web_app, tmp_path, monkeypatch):
+def web_client(web_app, tmp_path, monkeypatch, request):
     """Reset the isolated database and rate limit counters for each test."""
     from application.modules.extensions import db, limiter
+    from application.modules import term_lookup
+
+    if not request.node.get_closest_marker("real_term_lookup"):
+        # Existing route units isolate the new persistent RDF-derived service.
+        # Integration regressions opt in to its real locking and storage path.
+        monkeypatch.setattr(term_lookup, "edit_session", nullcontext)
+        monkeypatch.setattr(
+            term_lookup, "filter_conflicts", lambda terms, dui: (terms, [])
+        )
+        monkeypatch.setattr(term_lookup, "run_update", lambda write, *args: write())
 
     with web_app.app_context():
         db.session.remove()

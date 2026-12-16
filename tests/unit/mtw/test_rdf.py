@@ -244,6 +244,17 @@ def test_serve_uses_fuseki_base_without_changing_parent_environment(
 @pytest.fixture(autouse=True)
 def manager(tmp_path, monkeypatch):
     global manage
+    from shared.term_lookup import TermLookup
+
+    monkeypatch.setattr(
+        RdfManager,
+        "translation_lookup",
+        lambda self: TermLookup(
+            self.settings.instance_dir,
+            {"TARGET_LANG": "cs", "TARGET_NS": "http://example.test/mesh/"},
+        ),
+    )
+    monkeypatch.setattr(RdfManager, "rebuild_term_lookup", lambda *args, **kwargs: None)
     monkeypatch.delenv("FUSEKI_BASE", raising=False)
     monkeypatch.chdir(tmp_path)
     assembler = tmp_path / "conf/mesh.ttl"

@@ -6,6 +6,7 @@ from contextlib import closing
 from flask import render_template
 from flask import current_app as app
 from application.modules import utils as mtu
+from application.modules import term_lookup
 from shared.sparql import clearPredicateUri, getSparqlData
 from shared.sparql_terms import choice, language, predicate as validate_predicate
 from shared.utils import getSparqlEndpoint
@@ -121,20 +122,21 @@ def updateSparqlBatch(
 
     # app.logger.debug(sparql)
 
-    try:
-        with closing(
-            requests.post(
-                endpoint, headers=headers, data=sparql.encode("utf-8"), timeout=60
-            )
-        ) as r:
-            stat = r.status_code
+    def write() -> bool:
+        try:
+            with closing(
+                requests.post(
+                    endpoint, headers=headers, data=sparql.encode("utf-8"), timeout=60
+                )
+            ) as response:
+                if response.status_code in (200, 204):
+                    clear_cached(dui=dui, cache=cache)
+                    return True
+        except requests.exceptions.RequestException as err:
+            app.logger.error("%s \n\n %s \n\n %s", endpoint, template, str(err))
+        return False
 
-            if stat == 200 or stat == 204:
-                clear_cached(dui=dui, cache=cache)
-                return True
-
-    except requests.exceptions.RequestException as err:
-        app.logger.error("%s \n\n %s \n\n %s", endpoint, template, str(err))
+    return term_lookup.run_update(write, concept_list, term_list, dui)
 
 
 def note_value(uri: str, predicate: str, lang: str) -> str | None:

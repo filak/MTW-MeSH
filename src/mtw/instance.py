@@ -179,6 +179,7 @@ class InstanceManager:
             "temp",
             "logs",
             "_data/out",
+            "_data/lookups",
             "conf/cred",
             "_data/imports/db",
             "_data/imports/rdf",
@@ -187,6 +188,10 @@ class InstanceManager:
             "_data/backups/sets",
         ):
             (self.INSTANCE / directory).mkdir(parents=True, exist_ok=True)
+        for name in (".app.lock", ".worker.lock", ".setup.lock"):
+            # Docker overlays these exact files as writable coordination points.
+            with (self.INSTANCE / name).open("a+b"):
+                pass
         structure = self.INSTANCE / "resources/mtw/structure.json"
         output_structure = self.INSTANCE / "_data/out/structure.json"
         if structure.is_file() and not output_structure.exists():

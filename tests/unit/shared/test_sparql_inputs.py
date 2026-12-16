@@ -32,7 +32,10 @@ PAYLOADS = [
 
 
 @pytest.fixture
-def sparql_app():
+def sparql_app(monkeypatch):
+    from application.modules import term_lookup
+
+    monkeypatch.setattr(term_lookup, "run_update", lambda write, *args: write())
     app = Flask(__name__)
     app.config.update(
         SOURCE_NS=SOURCE,
@@ -455,6 +458,70 @@ def test_all_templates_compile_with_registered_filters(sparql_app):
         otype="Qualifier",
     )
     parseQuery(query)
+
+
+@pytest.mark.parametrize(
+    ("report", "term_namespace", "language"),
+    [
+        ("todo_duplicates", "mesht", "cs"),
+        ("todo_duplicates_eng", "meshv", "en"),
+    ],
+)
+@pytest.mark.parametrize("record_type", ["TopicalDescriptor", "Qualifier"])
+@pytest.mark.parametrize(
+    ("first_label", "second_label", "duplicate"),
+    [
+        ("Adiuretin", "adiuretin", True),
+        ("Žluč", "žluč", True),
+        ("adiuretin", "adiuretin", True),
+        ("žluč", "zluc", False),
+    ],
+)
+def test_todo_duplicates_groups_labels_without_case(
+    sparql_app,
+    report,
+    term_namespace,
+    language,
+    record_type,
+    first_label,
+    second_label,
+    duplicate,
+):
+    other_type = (
+        "Qualifier" if record_type == "TopicalDescriptor" else "TopicalDescriptor"
+    )
+    graph = Graph().parse(
+        data=f"""
+        @prefix mesh: <{SOURCE}> .
+        @prefix meshv: <{SOURCE}vocab#> .
+        @prefix mesht: <http://example.test/vocab/> .
+        mesh:D1 a meshv:{record_type} ; meshv:identifier "D1" ;
+            meshv:preferredConcept mesh:M1 .
+        mesh:D2 a meshv:{record_type} ; meshv:identifier "D2" ;
+            meshv:concept mesh:M2 .
+        mesh:D3 a meshv:{other_type} ; meshv:identifier "D3" ;
+            meshv:preferredConcept mesh:M3 .
+        mesh:M1 {term_namespace}:preferredTerm mesh:T1 .
+        mesh:M2 {term_namespace}:term mesh:T2 .
+        mesh:M3 {term_namespace}:preferredTerm mesh:T3 .
+        mesh:T1 {term_namespace}:prefLabel "{first_label}"@{language} .
+        mesh:T2 {term_namespace}:prefLabel "{second_label}"@{language} .
+        mesh:T3 {term_namespace}:prefLabel "{first_label}"@{language} .
+        """,
+        format="turtle",
+    )
+    query = render_template(f"sparql/reports/{report}.sparql")
+    parseQuery(query)
+    rows = list(graph.query(query))
+    assert len(rows) == int(duplicate)
+    if duplicate:
+        row = rows[0].asdict()
+        assert str(row["trx"]) == first_label.lower()
+        assert str(row["ttype"]) == (
+            "qualifiers" if record_type == "Qualifier" else "descriptors"
+        )
+        assert int(row["cnt"]) == 2
+        assert set(str(row["ids"]).split("~")) == {"D1", "D2"}
 
 
 @pytest.mark.parametrize("target_lang", ["cs", "fr", "de"])

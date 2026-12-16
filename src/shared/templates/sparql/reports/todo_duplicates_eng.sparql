@@ -15,11 +15,11 @@ WHERE {
   ?d meshv:preferredConcept|meshv:concept ?c .
   ?c meshv:preferredTerm|meshv:term ?t .
   ?t meshv:prefLabel ?val .
-  BIND(STR(?val) AS ?trx)
+  BIND(LCASE(STR(?val)) AS ?trx)
   BIND('descriptors' AS ?ttype)
 }
 GROUP BY ?trx ?ttype
-HAVING (?cnt > 1)
+HAVING (COUNT(*) > 1)
 } UNION
 {
 SELECT ?trx ?ttype (count(*) as ?cnt)
@@ -32,11 +32,11 @@ WHERE {
   ?d meshv:preferredConcept|meshv:concept ?c .
   ?c meshv:preferredTerm|meshv:term ?t .
   ?t meshv:prefLabel ?val .
-  BIND(STR(?val) AS ?trx)
+  BIND(LCASE(STR(?val)) AS ?trx)
   BIND('qualifiers' AS ?ttype)
 }
 GROUP BY ?trx ?ttype
-HAVING (?cnt > 1)
+HAVING (COUNT(*) > 1)
 }
 } ORDER BY ?ttype ?trx
 {# djlint:on #}

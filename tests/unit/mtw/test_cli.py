@@ -30,6 +30,17 @@ def copy_assembler(instance):
 
 @pytest.fixture(autouse=True)
 def isolated_rdf_paths(tmp_path, monkeypatch):
+    from shared.term_lookup import TermLookup
+
+    monkeypatch.setattr(
+        RdfManager,
+        "translation_lookup",
+        lambda self: TermLookup(
+            self.settings.instance_dir,
+            {"TARGET_LANG": "cs", "TARGET_NS": "http://example.test/mesh/"},
+        ),
+    )
+    monkeypatch.setattr(RdfManager, "rebuild_term_lookup", lambda *args, **kwargs: None)
     monkeypatch.setenv("FUSEKI_BASE", str(tmp_path / "runtime"))
     copy_assembler(tmp_path)
 

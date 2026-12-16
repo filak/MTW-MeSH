@@ -19,7 +19,9 @@
                     </li>
                     <li class="list-inline-item float-right"></li>
                 </ul>
-                {% if tlist_check in ["duplicates","duplicates_eng"] %}
+                {% if tlist_check == "duplicates_sql" %}
+                    {% include "snips/duplicates_sql.html" %}
+                {% elif tlist_check in ["duplicates","duplicates_eng"] %}
                     {% set link_target = "_blank" %}
                     {% include "snips/duplicates.html" %}
                 {% elif tlist_check == "mesht_predicates" %}

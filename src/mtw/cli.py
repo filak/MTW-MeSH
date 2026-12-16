@@ -91,7 +91,15 @@ def parser() -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]:
         "get-inactive", help="Fetch inactive NLM records into mesh_inactive.ttl"
     )
     rdf = commands.add_parser("rdf").add_subparsers(dest="operation", required=True)
-    for operation in ("serve", "ensure", "clean", "restore", "update", "backup"):
+    for operation in (
+        "serve",
+        "ensure",
+        "clean",
+        "restore",
+        "update",
+        "backup",
+        "rebuild-lookup",
+    ):
         p = rdf.add_parser(operation)
         if operation == "serve":
             p.add_argument(
@@ -102,6 +110,8 @@ def parser() -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]:
             p.add_argument("--port", type=int)
         elif operation == "backup":
             p.add_argument("--name")
+        elif operation == "rebuild-lookup":
+            pass
         else:
             for name in ("mesh", "backup", "translations", "management-db"):
                 p.add_argument("--" + name, type=Path)
@@ -464,6 +474,9 @@ def dispatch(settings: Settings, args: argparse.Namespace) -> None:
                 elif args.operation == "backup":
                     with offline(settings):
                         rdf.backup_rdf(args.name)
+                elif args.operation == "rebuild-lookup":
+                    with offline(settings):
+                        rdf.rebuild_term_lookup()
                 else:
                     rdf_arguments(settings, args)
                     args.management_name = args.management_name or (
@@ -471,13 +484,11 @@ def dispatch(settings: Settings, args: argparse.Namespace) -> None:
                         if args.management_db
                         else "mtw.db"
                     )
-                    if args.management_db:
-                        with offline(settings):
+                    with offline(settings):
+                        if args.operation == "ensure":
+                            rdf.ensure(args)
+                        else:
                             rdf.prepare(args)
-                    elif args.operation == "ensure":
-                        rdf.ensure(args)
-                    else:
-                        rdf.prepare(args)
                     rdf.set_owner(settings.fuseki_base)
             return
         if args.command in {"app", "worker"}:

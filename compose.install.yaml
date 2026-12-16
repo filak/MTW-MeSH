@@ -68,6 +68,11 @@ services:
       - ${MTW_INPUT_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data/imports}:/input:ro
       - ${MTW_INSTANCE_DIR:-./instance}:/app/instance:ro
       - ${MTW_INSTANCE_DIR:-./instance}/logs:/app/instance/logs
+      - ${MTW_INSTANCE_DIR:-./instance}/_data/lookups:/app/instance/_data/lookups
+      - ${MTW_INSTANCE_DIR:-./instance}/temp:/app/instance/temp
+      - ${MTW_INSTANCE_DIR:-./instance}/.app.lock:/app/instance/.app.lock
+      - ${MTW_INSTANCE_DIR:-./instance}/.worker.lock:/app/instance/.worker.lock
+      - ${MTW_INSTANCE_DIR:-./instance}/.setup.lock:/app/instance/.setup.lock
 
   fuseki:
     <<: *rdf

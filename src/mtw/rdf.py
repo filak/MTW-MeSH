@@ -1,6 +1,7 @@
 """Management services shared by native and container commands."""
 
 import argparse
+import csv
 import gzip
 import hashlib
 import json
@@ -20,6 +21,8 @@ from mtw.locking import exclusive
 from mtw.splitter import getSubsetFrom
 from mtw.translations import extract_nquads
 from mtw.namespaces import normalize_mesh
+from shared.term_lookup import DEFAULTS, FIELDS, TermLookup, render_query
+from shared.utils import getCharMap, readDataTsv
 
 LOG = logging.getLogger("mtw.rdf")
 
@@ -104,6 +107,67 @@ class RdfManager:
         """Compute a file checksum without loading the file into memory."""
         with path.open("rb") as stream:
             return hashlib.file_digest(stream, "sha256").hexdigest()
+
+    def translation_lookup(self) -> TermLookup:
+        """Resolve the derived lookup independently of the management backend."""
+        config = {
+            key: self.settings.value(key, default, section="sparqlconf")
+            for key, default in dict(DEFAULTS, TARGET_LANG="", TARGET_NS="").items()
+        }
+        if not config["TARGET_LANG"] or not config["TARGET_NS"]:
+            raise ValueError(
+                "Translation lookup requires TARGET_LANG and TARGET_NS in [sparqlconf]"
+            )
+        filename = self.settings.config.get(
+            "appconf", "CHAR_NORM_FILE", fallback="norm_chars_table.tsv.txt"
+        )
+        config["CHAR_NORM_MAP"] = getCharMap(
+            readDataTsv(str(self.settings.instance_dir / "conf" / filename))
+        )
+        return TermLookup(self.settings.instance_dir, config)
+
+    def rebuild_term_lookup(
+        self, generation: str | None = None, preparing: bool = False
+    ) -> None:
+        """Recreate the lookup from the loaded default graph with Jena offline."""
+        if not preparing:
+            self._require_storage()
+        lookup = self.translation_lookup()
+        with lookup.locked():
+            generation = lookup.invalidate(generation)
+        with tempfile.TemporaryDirectory(prefix="mtw-term-lookup-") as temporary:
+            query = Path(temporary) / "terms.rq"
+            output = Path(temporary) / "terms.csv"
+            query.write_text(render_query(lookup.config), encoding="utf-8")
+            with output.open("w", encoding="utf-8", newline="") as stream:
+                with self._child(
+                    [
+                        "tdb2.tdbquery",
+                        f"--loc={self.database_dir}",
+                        f"--query={query}",
+                        "--results=CSV",
+                    ],
+                    stdout=stream,
+                ) as process:
+                    if process.wait():
+                        raise subprocess.CalledProcessError(
+                            process.returncode, "tdbquery"
+                        )
+            with output.open(encoding="utf-8", newline="") as stream:
+                rows = csv.DictReader(stream)
+                if tuple(rows.fieldnames or ()) != FIELDS:
+                    raise ValueError("Invalid translation lookup query output")
+                lookup.rebuild(rows, generation)
+        duplicates = lookup.duplicate_count()
+        report = lookup.write_duplicate_report()
+        self.set_owner(lookup.directory)
+        LOG.info("Translation lookup rebuilt for descriptors and qualifiers")
+        LOG.info("Translation duplicate report saved: %s", report)
+        if duplicates:
+            LOG.warning(
+                "Translation lookup contains %s existing duplicate label groups; translations were retained",
+                duplicates,
+            )
 
     def restore_management(
         self, source: Path, name: str, directory: Path | None = None
@@ -243,6 +307,9 @@ class RdfManager:
             "inputs": [],
         }
         (self.DATA / "preparing").touch()
+        lookup = self.translation_lookup()
+        with lookup.locked():
+            manifest["generation"] = lookup.invalidate()
         with tempfile.TemporaryDirectory(prefix="mtw-mesh-") as temporary:
             staging = Path(temporary)
             inputs = []
@@ -308,6 +375,7 @@ class RdfManager:
                             )
             if args.management_db:
                 self.restore_management(args.management_db, args.management_name)
+            self.rebuild_term_lookup(manifest["generation"], preparing=True)
             with staged(self.DATA / "ready.json") as pending:
                 pending.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
             (self.DATA / "preparing").unlink()

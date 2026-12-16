@@ -555,7 +555,7 @@ def test_added_nonpreferred_term_listings_show_each_added_term(
     assert len(rows) == 2
     for row, label in zip(rows, ["Newer synonym", "Older synonym"]):
         assert "English concept label" in row
-        assert f" [{label}]" in row
+        assert f" [ {label} ]" in row
         assert "M000001" in row
         assert "Current preferred translation" not in row
     checkbox_ids = re.findall(r'id="(customCheckAppend-[^"]+)"', response.text)

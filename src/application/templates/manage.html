@@ -20,8 +20,17 @@
                 </ul>
                 <div class="row mb-3">
                     <div class="col">
-                        <h5>Duplicate terms in translation</h5>
+                        <h5>Duplicate terms in translation  (RDF)</h5>
                         <a href="{{ url_for('todo', tlist='duplicates') }}"
+                           class="btn btn-danger"
+                           role="button">Check</a>
+                        <span class="text-danger">[MUST be 0 within active concepts]</span>
+                    </div>
+                </div>
+                <div class="row mb-3">
+                    <div class="col">
+                        <h5>Duplicate terms in translation (SQL)</h5>
+                        <a href="{{ url_for('todo', tlist='duplicates_sql') }}"
                            class="btn btn-danger"
                            role="button">Check</a>
                         <span class="text-danger">[MUST be 0 within active concepts]</span>

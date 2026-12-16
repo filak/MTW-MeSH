@@ -8,6 +8,252 @@ from rdflib import Graph, Literal, Namespace
 from rdflib.plugins.sparql.parser import parseQuery, parseUpdate
 
 
+@pytest.mark.parametrize("action", ["insert", "update"])
+@pytest.mark.parametrize("dui", ["D000001", "Q000001"])
+@pytest.mark.parametrize(
+    "labels,duplicates,remaining",
+    [
+        (["Biolink", "biolink"], ["Biolink", "biolink"], []),
+        (["Biolink", "Biolink"], ["Biolink"], []),
+        (
+            ["Protein", "Biolink", " biolink "],
+            ["Biolink", "biolink"],
+            ["Protein"],
+        ),
+        (["Žluč", "žluč"], ["Žluč", "žluč"], []),
+        (["Žluč", "z\u030cluc\u030c"], ["Žluč", "z\u030cluc\u030c"], []),
+        (["Žluč", "zluc"], [], ["Žluč", "zluc"]),
+        (["Biolink", "", ""], [], ["Biolink"]),
+        (["Bio link", "Bio   link"], ["Bio link"], []),
+        (["Bio–link", "bio-link"], ["Bio-link", "bio-link"], []),
+        (
+            ["Protein", "Biolink", "biolink", "Enzyme", "enzyme"],
+            ["Biolink", "biolink", "Enzyme", "enzyme"],
+            ["Protein"],
+        ),
+        (["Biolink", "biolink", "Protein"], ["Biolink", "biolink"], ["Protein"]),
+    ],
+)
+def test_submitted_duplicates_are_skipped_before_writing(
+    web_client,
+    web_app,
+    account,
+    monkeypatch,
+    action,
+    dui,
+    labels,
+    duplicates,
+    remaining,
+):
+    from application.modules import routes
+
+    assert web_client.post("/login/", data=account).status_code == 302
+    monkeypatch.setitem(web_app.config, "CHAR_NORM_MAP", [("–", "-")])
+    monkeypatch.setattr(
+        routes.shared_sparql,
+        "getSparqlData",
+        lambda *args, **kwargs: {"results": {"bindings": [{}]}},
+    )
+    monkeypatch.setattr(routes.sparql, "parseDescriptor", lambda data: {})
+    existing_uri = web_app.config["TARGET_NS"] + "00000000-0000-0000-0000-000000000002"
+    monkeypatch.setattr(
+        routes.mtu,
+        "getParamsForAudit",
+        lambda *args: {
+            "terms": [
+                {"rt": existing_uri, "ttype": "B", "prefLabel": "Original preferred"}
+            ]
+        },
+    )
+    monkeypatch.setattr(routes.mtu, "getAuditDetail", lambda *args: "Updated")
+    writes = []
+    audits = []
+    monkeypatch.setattr(
+        routes.sparql,
+        "updateSparqlBatch",
+        lambda *args, **kwargs: writes.append(kwargs) or True,
+    )
+    monkeypatch.setattr(
+        routes, "_record_rdf_change", lambda **kwargs: audits.append(kwargs) or True
+    )
+    data = {
+        "action": action,
+        "concept": (
+            web_app.config["TARGET_NS"] + "00000000-0000-0000-0000-000000000001"
+            if action == "insert"
+            else "http://id.nlm.nih.gov/mesh/M000001"
+        ),
+        "label": "Test concept",
+        "form_changed": "true",
+        "prefTermNew": "row0",
+    }
+    for index, label in enumerate(labels):
+        data[f"term{index}___rowid"] = f"row{index}"
+        data[f"term{index}___prefLabel"] = label
+        data[f"term{index}___lexicalTag"] = "NON"
+    if action == "update":
+        data["term0___turi"] = existing_uri
+
+    response = web_client.post(f"/update_concept/dui:{dui}/pref:M000001", data=data)
+
+    saves = bool(remaining) and (
+        not duplicates or labels[0] in remaining or action == "update"
+    )
+    assert response.status_code == 302
+    assert len(writes) == int(saves)
+    assert len(audits) == int(saves)
+    if saves:
+        assert [term["prefLabel"] for term in writes[0]["term_list"]] == remaining
+    if duplicates:
+        with web_client.session_transaction() as session:
+            warnings = [
+                message
+                for category, message in session.get("_flashes", [])
+                if category == "warning" and "Duplicate terms" in message
+            ]
+            assert warnings
+            assert warnings[0].startswith(
+                "Duplicate terms skipped: " + "; ".join(duplicates) + "."
+            )
+            if remaining and not saves:
+                assert "preferred term" in warnings[0]
+
+
+@pytest.mark.parametrize("duplicate_existing", ["preferred", "synonym"])
+@pytest.mark.parametrize("selected_preferred", ["preferred", "protein"])
+def test_partial_save_preserves_skipped_rdf_and_preferred_term(
+    web_client, web_app, account, monkeypatch, duplicate_existing, selected_preferred
+):
+    from application.modules import routes
+
+    assert web_client.post("/login/", data=account).status_code == 302
+    source = Namespace("http://id.nlm.nih.gov/mesh/")
+    target = Namespace(web_app.config["TARGET_NS"])
+    vocab = Namespace(web_app.config["TRX_NS_VOCAB"])
+    for key, value in {
+        "TARGET_LANG": "cs",
+        "SOURCE_NS_VOCAB": str(source) + "vocab#",
+        "SPARQL_HOST": "http://example.test/",
+        "SPARQL_DATASET": "mesh",
+        "CHAR_NORM_MAP": [],
+    }.items():
+        monkeypatch.setitem(web_app.config, key, value)
+    monkeypatch.setattr(
+        routes.shared_sparql,
+        "getSparqlData",
+        lambda *args, **kwargs: {"results": {"bindings": [{}]}},
+    )
+    monkeypatch.setattr(routes.sparql, "parseDescriptor", lambda data: {})
+    concept = source.M000001
+    graph = Graph()
+    existing = {
+        "preferred": target["00000000-0000-0000-0000-000000000001"],
+        "synonym": target["00000000-0000-0000-0000-000000000002"],
+    }
+    for role, uri in existing.items():
+        relation = vocab.preferredTerm if role == "preferred" else vocab["term"]
+        graph.add((concept, relation, uri))
+        graph.add((uri, vocab.prefLabel, Literal("Existing " + role, lang="cs")))
+    original = set(graph)
+
+    def snapshot(*args):
+        return {
+            "terms": [
+                {
+                    "rt": str(uri),
+                    "ttype": ttype,
+                    "prefLabel": str(graph.value(uri, vocab.prefLabel)),
+                    "lang": "cs",
+                }
+                for relation, ttype in (
+                    (vocab.preferredTerm, "B"),
+                    (vocab["term"], "N"),
+                )
+                for uri in graph.objects(concept, relation)
+            ]
+        }
+
+    monkeypatch.setattr(routes.mtu, "getParamsForAudit", snapshot)
+    monkeypatch.setattr(routes.mtu, "getAuditDetail", lambda *args: "Updated")
+    sent = []
+    audits = []
+
+    def post(url, **kwargs):
+        update = kwargs["data"].decode("utf-8")
+        parseUpdate(update)
+        sent.append(update)
+        graph.update(update)
+        return SimpleNamespace(status_code=204, close=lambda: None)
+
+    monkeypatch.setattr(routes.sparql.requests, "post", post)
+    monkeypatch.setattr(
+        routes, "_record_rdf_change", lambda **kwargs: audits.append(kwargs) or True
+    )
+    data = {
+        "action": "update",
+        "concept": str(concept),
+        "label": "Test concept",
+        "form_changed": "true",
+        "prefTermNew": selected_preferred,
+    }
+    labels = {
+        "preferred": "Existing preferred",
+        "synonym": "Existing synonym",
+        "duplicate": "biolink",
+        "protein": "Protein",
+    }
+    labels[duplicate_existing] = "Biolink"
+    for row, label in labels.items():
+        data[f"{row}___rowid"] = row
+        data[f"{row}___prefLabel"] = label
+        data[f"{row}___lexicalTag"] = "NON"
+        if row in existing:
+            data[f"{row}___turi"] = str(existing[row])
+
+    response = web_client.post("/update_concept/dui:D000001/pref:M000001", data=data)
+
+    allowed = not (
+        duplicate_existing == "preferred" and selected_preferred == "protein"
+    )
+    assert response.status_code == 302
+    assert len(sent) == int(allowed)
+    assert len(audits) == int(allowed)
+    if allowed:
+        assert {str(label) for label in graph.objects(None, vocab.prefLabel)} == {
+            "Existing preferred",
+            "Existing synonym",
+            "Protein",
+        }
+        preferred = list(graph.objects(concept, vocab.preferredTerm))
+        assert len(preferred) == 1
+        assert str(graph.value(preferred[0], vocab.prefLabel)) == (
+            "Protein" if selected_preferred == "protein" else "Existing preferred"
+        )
+        skipped = existing[duplicate_existing]
+        assert set(graph.triples((skipped, None, None))) == {
+            triple for triple in original if triple[0] == skipped
+        }
+        new_terms = json.loads(audits[0]["params"])["new"]["terms"]
+        assert {term["prefLabel"] for term in new_terms} == {
+            "Existing preferred",
+            "Existing synonym",
+            "Protein",
+        }
+    else:
+        assert set(graph) == original
+    with web_client.session_transaction() as session:
+        warnings = [
+            message
+            for category, message in session.get("_flashes", [])
+            if category == "warning" and "Duplicate terms" in message
+        ]
+        assert any(
+            "Biolink" in message and "biolink" in message for message in warnings
+        )
+        if not allowed:
+            assert "preferred term" in warnings[0]
+
+
 @pytest.mark.parametrize(
     "concept,relationship",
     [

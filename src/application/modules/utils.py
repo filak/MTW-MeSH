@@ -8,6 +8,7 @@ import diff_match_patch as dmp_module
 import json
 import uuid
 from contextlib import contextmanager
+from collections import Counter
 from collections.abc import Iterator
 from functools import reduce
 from urllib import parse as uparse
@@ -16,6 +17,7 @@ from application.modules import sparql
 from application.modules.database import getUserData
 from shared.auth import genApiHeaders, getReqHost
 from shared.utils import getLockFpath, normalize_str
+from shared.term_lookup import comparison_key
 
 
 @contextmanager
@@ -311,6 +313,49 @@ def getAuditDetail(event, params):
         detail = "PURGED"
 
     return detail
+
+
+def filter_duplicate_terms(
+    terms: list[dict[str, str]],
+) -> tuple[list[dict[str, str]], list[str]]:
+    """Skip every repeated submitted label, ignoring case but preserving accents."""
+    keys = [
+        (
+            comparison_key(term["prefLabel"])
+            if term.get("operation") != "delete" and term.get("prefLabel")
+            else None
+        )
+        for term in terms
+    ]
+    counts = Counter(key for key in keys if key is not None)
+    accepted = []
+    duplicates = []
+    for term, key in zip(terms, keys):
+        if key is not None and counts[key] > 1:
+            duplicates.append(term["prefLabel"])
+        else:
+            accepted.append(term)
+    return accepted, duplicates
+
+
+def has_unique_preferred_term(
+    previous: list[dict[str, str]], terms: list[dict[str, str]]
+) -> bool:
+    """Check that accepted operations leave exactly one nonempty preferred term."""
+    preferred = {
+        term["rt"]
+        for term in previous
+        if term.get("ttype") == "B" and term.get("prefLabel")
+    }
+    for term in terms:
+        preferred.discard(term["turi"])
+        if (
+            term["operation"] != "delete"
+            and term["rel"] == "preferredTerm"
+            and term.get("prefLabel")
+        ):
+            preferred.add(term["turi"])
+    return len(preferred) == 1
 
 
 def getTermList(f, concept, dui):

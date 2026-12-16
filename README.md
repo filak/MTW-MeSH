@@ -183,7 +183,6 @@ Stop Fuseki Docker with:
 
 ## Management CLI
 
-Install the repository with `python -m pip install .`. Use `python -m pip install -e .` for development.
 Use the same `mtw` commands on Windows, Linux, and inside Docker.
 See [Management CLI](docs/cli.md) for configuration, migrations, backup, and remote Docker operations.
 
@@ -241,7 +240,7 @@ If a build fails, check the displayed error and `!build_dist_pyinstaller.rep`.
 The script builds one console executable,
 `dist/mtw.exe`.
 Use `mtw.exe app` and `mtw.exe worker` in separate processes. Run
-`mtw.exe tools --help` for the standalone tools. 
+`mtw.exe tools --help` for the standalone tools.
 Edit `conf/mtw.ini` before starting the services.
 Verify the package before following [Windows deployment](docs/windows.md).
 

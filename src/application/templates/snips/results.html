@@ -78,7 +78,7 @@
                             {% if show_concept_details and row.c %}
                                 <span class="d-block font-weight-normal">
                                     {% if row.conceptLabel %}{{ row['conceptLabel']['value'] }}{% endif %}
-                                    {% if row.val %}{{ " [" }}{{ row['val']['value']|truncate(50, True) }}]{% endif %}
+                                    {% if row.val %}{{ " [ " }}{{ row['val']['value']|truncate(50, True) }} ]{% endif %}
                                     <span class="align-middle text-muted concept">{{ row['c']['repr'] }}</span>
                                 </span>
                             {% else %}

@@ -379,6 +379,80 @@ For `set_notrx`, clear the not-translatable flag and restore the previous
 target-language terms from the audit snapshot in one SPARQL batch.
 Restore their saved identifiers, relationships, and metadata.
 
+## Submitted translation terms
+
+Before writing a concept edit, check all submitted preferred and nonpreferred
+translation terms for duplicate labels. Compare labels after the existing input
+normalization, Unicode case folding, and NFC normalization. Ignore case and
+preserve accents. Exclude empty labels and terms marked for deletion.
+Skip every submitted term in each duplicate group. Save the remaining operations
+and list each distinct skipped spelling once in a flashed warning.
+Leave stored values unchanged
+for skipped existing terms. Do not select a preferred term automatically.
+If skipping duplicates leaves no term operations or does not leave exactly one
+nonempty preferred term, flash a warning and save no RDF or audit changes.
+Check surviving operations against the persistent translation lookup under the
+translation write mutex. Exclude only the term resources being replaced or
+deleted. Recheck after skipping an operation because its original value remains
+stored. Keep descriptors and qualifiers in separate uniqueness groups.
+Do not store comparison keys in RDF.
+
+## Persistent translation lookup
+
+Use a rebuildable SQLite lookup in `instance/_data/lookups/<dataset>.sqlite3`.
+Use Python `sqlite3` with short transactions and separate connections per
+operation. This derived storage is independent of the management database and
+its Alembic schema. Keep it outside the general cache directory.
+Index group, target language, and the normalized comparison key. Store original
+labels and term, concept, and descriptor URIs. Store whether each term is preferred
+in its concept. Preserve multiple existing matches. Rebuild lookups from older
+schema versions before use.
+Use Unicode NFC normalization and case folding without removing accents.
+Apply the configured character and whitespace normalization to lookup keys.
+
+Build the lookup from the loaded default graph with an offline Jena query.
+Select active descriptors, qualifiers, concepts, and translation terms, including
+custom target concepts. Include preferred and nonpreferred target-language terms.
+Report existing duplicate key groups without removing imported translations.
+After every successful lookup rebuild, execute the packaged duplicate-analysis
+SQL and publish a timestamped CSV in the lookup directory. Use UTC with
+microseconds in the filename and UTF-8 with a byte order mark for the content.
+Stream rows through a read-only SQLite connection. Publish the report only after
+writing completes. Never overwrite an existing report. Include the header when
+no duplicate groups exist. Log the report path and retain previous reports.
+Keep the standalone diagnostic query aligned with the packaged query.
+The authenticated `todo/list:duplicates_sql` listing reads duplicate groups from
+this lookup through the packaged SQL. It makes no RDF requests. Show each group's
+comparison key and distinct term count. Link each matching stored spelling and
+descriptor identifier to its descriptor. Use `text-success` for preferred terms.
+Keep descriptors and qualifiers separate. Exclude repeated references to the same
+term within one descriptor from the displayed links. Reject unavailable, stale,
+or pending lookups instead of showing an empty result.
+Recreate the lookup after `clean`, `restore`, `update`, and initial `ensure`.
+Publish it before `ready.json`. Keep completed `ensure` read-only.
+Provide `rdf rebuild-lookup` for existing datasets and synchronization recovery.
+Require stopped Fuseki and app/worker instance locks for offline rebuilding.
+
+Serialize complete translation edit sequences with the lookup's operating-system
+mutex. Acquire it after the concept mutex. Keep SQLite transactions short.
+Before each RDF term write, commit the affected concepts as pending in the lookup.
+After a successful update, read the current RDF without a cache and replace the
+affected entries in one SQLite transaction. Clear pending state in that transaction.
+Include deletions, concept removal, not-translatable changes, and proposal rollback.
+Do not resolve a proposal if lookup synchronization or a uniqueness check fails.
+Keep the lookup pending after failed or indeterminate RDF writes and failed reads.
+Block term edits for missing, incompatible, incomplete, or pending lookups.
+Validate the dataset generation, namespace configuration, language, and
+normalization identity. Retain the previous lookup file until the replacement
+has been built and validated.
+External RDF changes require an explicit rebuild. Share a writable lookup
+directory between RDF preparation and the app in Docker. Do not initialize a
+management database engine in the worker.
+Keep the RDF initializer's instance mount read-only. Overlay only the lookup,
+temporary-lock directory, logs, and the `.app.lock`, `.worker.lock`, and
+`.setup.lock` files as writable. Instance preparation creates these mutex files
+without replacing existing inodes.
+
 ## Concept source notes
 
 Store concept source notes in `mesht:sourceNote` with `TARGET_LANG`.

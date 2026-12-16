@@ -264,6 +264,7 @@ Do not use the worker's `--relax` option in private mode.
 | `mtw rdf restore --backup FILE` | Restore all RDF graphs into unused storage. |
 | `mtw rdf ensure` | Keep a matching prepared dataset; otherwise initialize unused RDF storage. |
 | `mtw rdf backup [--name NAME.nq.gz]` | Dump all graphs from a stopped triplestore. |
+| `mtw rdf rebuild-lookup` | Recreate the translation duplicate lookup for an existing dataset. |
 | `mtw rdf update --target-year YEAR --mesh FILE --translations FILE` | Combine new English RDF with retained translations. |
 | `mtw rdf update --target-year YEAR --mesh FILE --backup FILE` | Combine new English RDF with retained full MTW dataset backup. |
 | `mtw rdf serve [--ui]` | Serve completed RDF storage. Use the anonymous UI only on loopback. |
@@ -323,6 +324,43 @@ into the default graph. Use N-Quads backups to preserve named graphs.
 Use native backend backup and restore
 procedures for MSSQL and PostgreSQL. Portable bundles currently require SQLite.
 Do not treat backend selection as data conversion.
+
+### Translation duplicate lookup
+
+`rdf clean`, `rdf restore`, `rdf update`, and initial `rdf ensure` recreate the
+translation lookup. Preparation succeeds only after the lookup is complete.
+Descriptor and qualifier translations have separate uniqueness checks.
+Comparison ignores case and preserves accents. Existing imported duplicates are
+retained and their group count is reported.
+Each successful rebuild also writes a CSV report and logs its path:
+`INSTANCE/_data/lookups/<dataset>-duplicates_YYYY-MM-DD_HH-MM-SS_ffffffZ.csv`.
+The timestamp uses UTC. Reports use UTF-8 with a byte order mark.
+Each report lists the labels and term, concept, and descriptor URIs for all
+duplicate groups. The `preferred` field identifies preferred terms within each
+concept. If there are no duplicates, the file contains only the header.
+Existing report files are retained. Completed `rdf ensure` does not create a report.
+
+Use the [duplicate lookup analysis query](translation-duplicates.sql) to inspect
+these groups in `INSTANCE/_data/lookups/<SPARQL_DATASET>.sqlite3`. The query lists
+each matching label, term, concept, and descriptor. It uses the same stored keys
+and distinct-term counting rule as the reported count.
+The maintained query is packaged in `shared/templates/sql/translation-duplicates.sql`.
+
+For an existing installation without a lookup or with an older lookup schema,
+run `mtw rdf rebuild-lookup`.
+Use this command after direct RDF changes or a lookup synchronization warning.
+Stop the MTW app, worker, and Fuseki before running it. Use the same instance,
+configuration, and RDF storage selection as the installation.
+The command accepts the common CLI options and no RDF loading arguments.
+It does not reload RDF or change translation labels. It returns `0` on success
+and the standard nonzero exit code on failure. An incomplete RDF preparation
+still requires the documented preparation recovery operation.
+
+Before using the updated complete Docker Compose installation, run
+`mtw instance prepare` with the matching version through its `app-prepare` service.
+The lookup is stored under `INSTANCE/_data/lookups/`. Do not copy an old lookup
+over a current installation. Missing, stale, or unsynchronized lookups block
+translation term edits until a successful rebuild.
 
 ### Instance restore and administrator options
 

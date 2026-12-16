@@ -21,6 +21,7 @@ from flask import current_app as app
 from application.main import cache, limiter
 from application.modules import database as mdb
 from application.modules import rollback
+from application.modules import term_lookup
 from application.modules import sparql as sparql
 from application.modules import utils as mtu
 from application.modules.descriptor_view import parse_adview
@@ -202,8 +203,12 @@ def settings():
 def todo(tlist):
 
     hits = None
+    duplicates_sql = None
     tlist_check = tlist.lower()
-    if tlist_check in [
+    if tlist_check == "duplicates_sql":
+        session["tlist"] = tlist
+        duplicates_sql = term_lookup.duplicate_listing()
+    elif tlist_check in [
         "preferred",
         "nonpreferred",
         "preftermmissing",
@@ -226,7 +231,13 @@ def todo(tlist):
         session.pop("tlist", None)
         tlist = "Select a list"
 
-    return render_template("todo.html", tlist_check=tlist_check, tlist=tlist, hits=hits)
+    return render_template(
+        "todo.html",
+        tlist_check=tlist_check,
+        tlist=tlist,
+        hits=hits,
+        duplicates_sql=duplicates_sql,
+    )
 
 
 @app.route("/new/list:<tlist>", methods=["GET"])
@@ -534,7 +545,7 @@ def update_concept(dui, pref):
     else:
         return redirect(url_for("search", dui=dui))
 
-    with mtu.concept_edit_lock(concept):
+    with mtu.concept_edit_lock(concept), term_lookup.edit_session():
         form_changed = request.form["form_changed"].strip()
         propose = _is_proposal(default=action != "purge")
 
@@ -618,6 +629,25 @@ def update_concept(dui, pref):
                     abort(409, "The term no longer belongs to this concept.")
             elif any(t["operation"] != "insert" for t in term_list):
                 abort(409, "A new concept cannot modify existing terms.")
+
+            term_list, duplicates = mtu.filter_duplicate_terms(term_list)
+            term_list, stored_duplicates = term_lookup.filter_conflicts(term_list, dui)
+            duplicates.extend(stored_duplicates)
+            if duplicates:
+                warning = (
+                    "Duplicate terms skipped: "
+                    + "; ".join(dict.fromkeys(duplicates))
+                    + "."
+                )
+                if not term_list or not mtu.has_unique_preferred_term(
+                    params.get("old", {}).get("terms", []), term_list
+                ):
+                    warning += " No changes saved."
+                    if term_list:
+                        warning += " Select one valid preferred term."
+                    flash(warning, "warning")
+                    return redirect(url_for("search", dui=dui))
+                flash(warning, "warning")
 
             result_ok = sparql.updateSparqlBatch(
                 "concept",

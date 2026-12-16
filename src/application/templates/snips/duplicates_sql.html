@@ -1,0 +1,27 @@
+<ul class="list-inline mb-2">
+    <li class="list-inline-item mt-2">
+        <h4>Results <small class="{{ 'text-warning' if duplicates_sql else 'text-info' }}">{{ duplicates_sql | length }}</small></h4>
+    </li>
+</ul>
+{% for duplicate in duplicates_sql %}
+    <p>
+        <a href="{{ url_for('search', q='"' ~ duplicate.label ~ '"', status='all', lang='all') }}"
+           target="_blank"
+           title="{{ duplicate.group }} | Search for term">
+            <span class="{{ 'text-danger' if duplicate.group == 'descriptors' else 'text-warning' }}">{{ duplicate.label }}</span> {{ duplicate.count }}
+        </a> :
+        {% for match in duplicate.matches %}
+            <a href="{{ url_for('search', dui=match.descriptor) }}"
+               target="_blank"
+               title="Show descriptor/qualifier">
+                {% if match.preferred %}
+                    <span class="align-middle text-success">{{ match.label }}</span>
+                {% else %}
+                    {{ match.label }}
+                {% endif %}
+                <span class="align-middle text-muted concept">{{ match.descriptor }}</span>
+            </a>
+            {% if not loop.last %}|{% endif %}
+        {% endfor %}
+    </p>
+{% endfor %}

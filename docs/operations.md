@@ -35,7 +35,7 @@ Prevent user writes until validation is complete.
 
 ## Back up a native installation
 
-For SQLite installations with RDF prepared by the management CLI:
+For SQLite installations, check the [Fuseki storage requirements](cli.md#fuseki-storage).
 
 1. Stop all writers and Fuseki.
 2. Select the live RDF directory and an unused backup name:
@@ -70,10 +70,9 @@ Keep all writers stopped while taking the matching database, RDF, and instance
 snapshots. The portable `mtw backup` bundle supports SQLite only.
 Check native database backups by restoring to a separate database.
 
-For legacy Jena storage without management CLI preparation metadata, export a full
-RDF dump with the compatible legacy Jena/Fuseki tools. Keep the original data.
-Use that dump as input to the new restore procedure. Do not copy raw TDB files
-between Jena versions or expect `mtw backup` to adopt an unprepared legacy triplestore.
+For incompatible legacy Jena storage, [export a full RDF dump](legacy-data-migration.md#full-fuseki-backup)
+with the matching legacy tools. Keep the original data. Do not copy raw TDB
+files between Jena versions.
 
 ## Restore a native installation
 
@@ -109,14 +108,8 @@ Review each service's instance, configuration, and RDF path before switching it.
 Start Fuseki, then the worker, then the app.
 Complete [validation](#validate-before-enabling-writes) before enabling writes.
 
-For separate legacy files, first copy the source INI to
-`NEW-INSTANCE/conf/restore.ini`. Use that copy with
-`instance restore --database FILE --config NEW-INSTANCE/conf/restore.ini
---admin FILE --counter FILE`. Keep selecting this INI in subsequent commands.
-The explicit restore command uses `--config` as both its source and output path.
-Do not pass the original backup INI. Use a new instance and copy matching private
-settings into its `conf/cred/`.
-See [CLI restore details](cli.md#commands).
+For separate files, follow the [explicit instance restore instructions](cli.md#instance-restore-and-administrator-options).
+Keep the original backup INI unchanged. Use the restored configuration for all later commands.
 For server databases, restore with native backend tools and configure the new
 database name. Do not use the SQLite bundle procedure.
 
@@ -201,7 +194,7 @@ after a shutdown, stop all web processes before removing a stale
 | `_lockdb.lock` remains after a crash | Confirm that no writer or maintenance operation is active before removing the maintenance flag. Never remove an active lock. |
 | SQLite compaction fails after migration | The migration remains applied. Review the failure separately or restore matching backups for rollback. |
 
-See [the CLI reference](cli.md#database-upgrades-and-recovery) for exit codes and
+See [exit codes](cli.md#exit-codes) and [offline operations](cli.md#offline-operations) for
 command-specific limitations. Normal logs go to stdout and stderr. The app,
 worker, and management CLI also write rotating logs under `instance/logs` as
 `mtw_server.log`, `mtw_worker.log`, and `mtw_cli.log`. Inspect the service

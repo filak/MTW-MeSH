@@ -9,7 +9,8 @@ Set `[appconf] SQLITE_DB` to select another filename.
 
 Before production upgrades, stop writers, back up, and test on a restored copy.
 Changing `DATABASE_TYPE` selects a database; it does not transfer data.
-Initialize each new database once with `mtw database init`.
+For initialization and migration commands, see the [CLI reference](cli.md#commands).
+Use the [launcher for your deployment](cli.md#run-the-same-command-across-deployments).
 
 ## UTC database migration
 
@@ -34,18 +35,17 @@ If `TIMEZONE` is absent or empty, the migration uses the local machine timezone.
    mtw database migrate
    ```
 
-5. Apply the migration explicitly:
+5. If validation succeeds, apply the migration.
 
    ```
-   mtw database migrate --upgrade --vacuum
+   mtw database migrate --upgrade
    ```
 
 6. Restart the application after the migration and any requested compaction succeed.
 
-Use `--vacuum` only for SQLite. Omit it for MSSQL.
+For optional SQLite compaction, see [migration options](cli.md#database-upgrades-and-recovery).
 Retain the SQLite `.pre-utc-*.bak` file reported by the migration.
 In Docker, find it in `instance/_data/backups/db/`.
-The Windows build provides `mtw.exe database migrate` with the same arguments.
 If rollback is required, restore the backup and the matching application version.
 The migration does not provide an automatic downgrade.
 
@@ -109,11 +109,3 @@ server certificate. See [PostgreSQL SSL settings](https://www.postgresql.org/doc
 Keep `POSTGRES_DB` in the main INI (default `mtw`).
 The historical local-time migration supports SQLite and MSSQL only.
 Do not use it to import or convert a PostgreSQL database.
-
-## Standard management CLI
-
-Use `mtw database init` for an empty configured database.
-Use `mtw database migrate` to validate an existing database.
-Use `mtw database migrate --upgrade` to apply the supported Alembic revisions.
-Use `--vacuum` only with SQLite and `--upgrade`.
-See [Management CLI](cli.md) for instance paths and Docker execution.

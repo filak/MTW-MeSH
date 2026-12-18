@@ -6,7 +6,7 @@ It runs the MTW app, worker, and Fuseki separately with local HTTP access.
 For production, use a trusted HTTPS proxy and secure cookies.
 Follow [HTTPS reverse proxy](reverse-proxy.md) for production settings and checks.
 For dataset choices, see [Loading MeSH datasets](https://github.com/filak/MTW-MeSH/wiki/Loading-MeSH-datasets).
-See [Management CLI](cli.md) for command options and remote Docker operations.
+See [CLI launchers](cli.md#run-the-same-command-across-deployments) and [remote Docker](cli.md#remote-docker).
 See [Docker Compose](https://docs.docker.com/compose/) for Docker usage.
 For Fuseki with the MTW app and worker on the host, see [Host development](docker-development.md).
 For the old MTW 1.7.7 Docker setup, see the
@@ -75,8 +75,7 @@ docker compose -f compose.install.yaml run --rm app-prepare
 Edit `instance/conf/mtw.ini`. Match the year, language, and namespaces to the RDF.
 See [configuration file roles and selection](cli.md#select-configuration).
 Check the [required instance resources](cli.md#required-instance-resources).
-If the file has no `[rdf]` section, add it.
-For local input, put the file in `instance/_data/imports/rdf/` and set:
+Put the selected file in the [RDF input directory](cli.md#compose-paths). Set its container path in `instance/conf/mtw.ini`.
 
 ```ini
 [rdf]
@@ -88,13 +87,6 @@ Keep private values in `instance/conf/cred/mtw.secrets.ini`.
 
 Restart the MTW app and worker after configuration edits.
 Find exports in `instance/_data/out/`. Move old exports manually if needed.
-
-To check and remove unused volumes run:
-
-```text
-docker volume ls --filter dangling=true
-docker volume rm mtw-mesh-data-change-me
-```
 
 ### 3. Start and log in
 
@@ -124,31 +116,18 @@ The worker stays internal.
 
 ## Storage and preparation rules
 
-Containers use `FUSEKI_BASE=/data`. The default assembler uses
-`databases/mesh` for the triplestore and `indexes/mesh` for its text index.
-The Fuseki service and management commands read the same host
-`instance/conf/mesh.ttl`. Configure different storage paths in that file.
+Both Compose files use `FUSEKI_BASE=/data` and the host `instance/conf/mesh.ttl`.
+Match the assembler to the dataset as described in [Fuseki storage](cli.md#fuseki-storage).
 For volumes from the previous generated storage layout, restore a matching backup
 into a fresh volume before switching to this layout. Keep the old volume for recovery.
 The CLI refuses to initialize a different triplestore beside legacy preparation metadata.
 
-Both Compose installations use these defaults:
 
-| Setting or path | Use |
-| --- | --- |
-| `instance/` | Configuration and runtime files |
-| `instance/logs/` | Operational logs; writable for services with a read-only instance mount |
-| `instance/_data/imports/` | Database inputs in `db/`; RDF inputs in `rdf/` |
-| `instance/_data/backups/` | SQLite in `db/`; RDF in `rdf/`; full sets in `sets/` |
-| `MTW_SQLITE_VOLUME` | Live SQLite |
-| `MTW_DATA_VOLUME` | Live RDF |
-
-Set `MTW_DATA_DIR` in `.env` to select a separate host data directory.
-The default is `MTW_INSTANCE_DIR/_data`. It contains imports, backups, exports,
-and translation lookups. Existing files are not moved.
-Import and backup defaults follow this data directory. Override them with
-`MTW_INPUT_DIR` and `MTW_BACKUP_DIR`. Use forward slashes in Windows paths.
-Existing `.env` overrides remain active; change old paths explicitly.
+Use [Compose paths](cli.md#compose-paths) to locate imports and backups.
+Use forward slashes in Windows paths. Check existing shell and `.env` overrides.
+Keep the instance logs directory writable. Changing paths does not move files.
+`MTW_DATA_VOLUME` holds live RDF. The complete installation uses
+`MTW_SQLITE_VOLUME` for SQLite. Development uses a host directory instead.
 Host database files are not imported automatically.
 Stop the host MTW app and worker before sharing their instance with the complete installation.
 Stop development Fuseki if it shares a volume or port.
@@ -157,9 +136,6 @@ Use a fresh volume for each new RDF preparation.
 For a failed preparation, use the [retry procedure](#retry-a-failed-rdf-preparation).
 Never delete a volume during an operation.
 Use `down` without `--volumes` for normal shutdown.
-
-For `clean` or `update`, configure the local MeSH input file as described in
-the [configuration reference](cli.md#configuration-paths-and-overrides).
 
 ### Compose project isolation
 
@@ -227,15 +203,10 @@ Keep configuration and keys separately when using these files for recovery.
 
 ### Restore
 
-Restore accepts N-Triples, Turtle, and N-Quads, plain or gzip-compressed.
-All input graphs are merged into the default graph. Graph names are discarded.
-Export raw TDB directories with compatible Jena tools first.
-Use unused destinations. For historical databases, follow
-[UTC migration](database.md#utc-database-migration).
-
-For MSSQL or PostgreSQL, omit both management options. Restore with native backend tools
-into a separate database, then select it in the main INI and private configuration.
-Changing the backend does not transfer data.
+Check [RDF input formats and graph limits](cli.md#rdf-input-formats) and
+[SQLite restore requirements](cli.md#instance-restore-and-administrator-options).
+For historical data, [migrate a transfer copy](docker-legacy-upgrade.md) before restore.
+The supplied complete installation uses SQLite.
 
 Select unused `MTW_INSTANCE_DIR`, `MTW_SQLITE_VOLUME`, and `MTW_DATA_VOLUME`.
 Keep previous storage for rollback. Set `MTW_BACKUP_DIR` to the existing backup parent.
@@ -248,20 +219,23 @@ docker compose -f compose.install.yaml run --rm app-prepare
 docker compose -f compose.install.yaml up -d --wait
 ```
 
-For native backups, use explicit files instead of `--bundle`:
+For separate native SQLite and RDF backups, use this procedure in place of
+the bundle commands above.
 
-```text
-docker compose -f compose.install.yaml run --rm --no-deps mtw instance restore --database /input/db/mtw.bak --config /input/db/mtw.ini --admin /input/db/mtw-admin.tmp --counter /input/db/pid_counter.json
-docker compose -f compose.install.yaml run --rm --no-deps mtw rdf restore --backup /input/rdf/mesh-backup.nq.gz
-```
+1. Select unused storage as above. Run `docker compose -f compose.install.yaml run --rm app-prepare`.
+2. Copy the matching configuration, administrator keys, counter, and private
+   settings into the new instance. Check the [configuration checklist](legacy-data-migration.md#3-transfer-configuration-into-the-new-defaults).
+3. Stage both backups in the [input directory](cli.md#compose-paths). Run these
+   commands in order. Stop if a command fails.
 
-Copy matching private settings into restored `conf/cred/`.
-If historical UTC migration is required, keep writers stopped and validate before upgrading:
+   ```text
+   docker compose -f compose.install.yaml run --rm --no-deps mtw instance restore-sqlite --database /input/db/mtw.bak
+   docker compose -f compose.install.yaml run --rm --no-deps mtw rdf restore --backup /input/rdf/mesh-backup.nq.gz
+   docker compose -f compose.install.yaml up -d --wait
+   ```
 
-```text
-docker compose -f compose.install.yaml run --rm --no-deps mtw database migrate
-docker compose -f compose.install.yaml run --rm --no-deps mtw database migrate --upgrade
-```
+For either procedure, [validate the restored installation](operations.md#validate-before-enabling-writes)
+before enabling writes.
 
 ### Update annual RDF
 
@@ -269,11 +243,11 @@ Complete the [annual editorial preparation](https://github.com/filak/MTW-MeSH/wi
 before the maintenance window. Use [post-operation validation](operations.md#validate-before-enabling-writes)
 before enabling writes after the update.
 
-Stop writers and take a full backup. Keep the stack stopped.
+Follow [Back up](#back-up) through the backup command. Keep the stack stopped.
 Select a fresh `MTW_DATA_VOLUME`. Keep the current SQLite volume and instance.
-Put `mesh_complete.ttl.gz` in `imports/rdf/`. This file already contains the
-official MeSH dataset and the supplied inactive records. You do not need to run
-`get-inactive`. You can also use an equivalent source file prepared separately:
+Stage `mesh_complete.ttl.gz` in the [RDF input directory](cli.md#compose-paths).
+Check the [annual update inputs](cli.md#annual-update-inputs) before running the update.
+If you have a deletion report, add `--deleted /input/rdf/deleted_mh.txt`.
 
 ```text
 docker compose -f compose.install.yaml run --rm --no-deps mtw rdf update --target-year 2027 --mesh /input/rdf/mesh_complete.ttl.gz --backup /backups/sets/before-update/fuseki.nq.gz
@@ -281,13 +255,6 @@ docker compose -f compose.install.yaml run --rm --no-deps mtw instance update-ye
 docker compose -f compose.install.yaml up -d --wait
 ```
 
-Use `fuseki.nq.gz` from the matching portable backup set.
-If `deleted_mh.txt` is available, put it in `imports/rdf/` and add
-`--deleted /input/rdf/deleted_mh.txt` to the update command.
-If no report is available, omit `--deleted`.
-Do not run the legacy `mtw tools nt2trx` tool for MTW 1.8.0 annual updates.
-English MeSH and reviewed translation inputs also accept `.ttl` and `.ttl.gz`.
-See [RDF input formats](cli.md#rdf-input-formats) for supported inputs and graph limits.
 Review namespace changes separately; use `--source-ns` for a versioned source namespace.
 
 Before enabling writes, review the missing-source report:

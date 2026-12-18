@@ -72,8 +72,7 @@ Do not initialize an existing database or replace its keys and counter.
    BACKUP_DIR = D:/MTW/backups
    ```
 
-   See [CLI configuration](cli.md#select-configuration) for environment variable
-   names and Java selection precedence.
+   See [CLI paths and overrides](cli.md#configuration-paths-and-overrides) for Java selection.
    Select unused local RDF storage for a new load.
 
 Use the management CLI to prepare and serve RDF. Keep the supplied Jena and
@@ -124,13 +123,11 @@ as described in [Windows service setup](#install-windows-services).
    `[appconf] SERVER_NAME`. Set the target year and year history for the selected
    data. Set language and namespaces in `[sparqlconf]`.
 3. Keep `[worker] WORKER_HOST = http://127.0.0.1:5903/` for the default worker port.
-   Set `[worker] API_STATUS = private` explicitly. Do this for both processes if
-   they use separate INI files. Keep worker authentication enabled.
+   Configure [private worker authentication](cli.md#worker-authentication) for both processes.
 4. Put private settings in `instance/conf/cred/mtw.secrets.ini`.
    Use the matching repository's
    [private settings template](../instance/conf/cred/mtw.secrets.example.ini).
-   If worker basic authentication is used, set both values in its `[worker]`
-   section. See [database configuration](database.md) for server database settings.
+   See [database configuration](database.md) for server database settings.
 5. Check the [required instance resources](cli.md#required-instance-resources).
 6. Load the selected RDF with [initial RDF preparation](rdf.md#initial-load).
    Use the package instance and the same absolute main INI path for the RDF commands.
@@ -165,8 +162,6 @@ Rerunning `mtw.exe instance set-admin` replaces
 credentials and authentication keys.
 
 Use the same INI for both services. The examples use `instance/conf/mtw.ini`.
-Explicit `--config` paths are relative to the startup directory.
-See [configuration file roles and selection](cli.md#select-configuration) for defaults.
 
 ## Start and validate
 
@@ -223,9 +218,8 @@ the packaged executable and the startup directory to its package directory.
 | Startup directory | `C:\Programs\MTW` | `C:\Programs\MTW` |
 | Arguments | `worker --config instance/conf/mtw.ini` | `app --config instance/conf/mtw.ini` |
 
-To change the bind address, port, thread count, or selected INI, edit the service's
-application arguments. Use `--host`, `--port`, `--threads`, and `--config` as
-documented in [CLI options](cli.md#select-configuration). Keep `--config` explicit
+To change a listener or thread count, edit the service arguments.
+See [server options](cli.md#server-options). Keep `--config` explicit
 in both services. If the worker port changes, update `[worker] WORKER_HOST` in
 the app's selected INI. Match app port and prefix changes in the reverse proxy.
 Keep `--debug` and `--relax` disabled in production service definitions.
@@ -266,7 +260,7 @@ Stop the app, then the worker, then Fuseki before offline maintenance.
 
 If Fuseki already runs as a standalone service, keep its existing launcher.
 Configure the CLI with the same assembler. See
-[standalone storage selection](cli.md#select-configuration).
+[standalone storage selection](cli.md#fuseki-storage).
 Before offline RDF commands, stop the app, worker, and Fuseki in PowerShell:
 
 ```powershell

@@ -12,16 +12,10 @@ Get Jena and Fuseki distributions from [Apache Jena](https://jena.apache.org/dow
 Keep the Jena command distribution and the Fuseki server distribution separate.
 Keep the full Jena distribution, including its `lib/` directory.
 
-Use `MTW_INSTANCE_DIR` to select the instance directory. The CLI default is
-`./instance`. Optionally set `MTW_DATA_DIR` to select a separate data directory,
-such as `/instance_data`. Its default is `MTW_INSTANCE_DIR/_data`.
-In the examples, replace these names with the selected absolute paths.
-Use the same environment settings for management commands, tools, the app,
-and the worker. See [CLI configuration](cli.md#configuration-paths-and-overrides).
-Replace input, backup, and storage paths as needed.
-Run native commands with the same configuration and storage settings.
-Use [CLI configuration](cli.md#select-configuration) to select the main INI,
-Java runtime, Jena and Fuseki distributions, runtime base, and assembler.
+Use [CLI configuration](cli.md#configuration-paths-and-overrides) to select the
+instance, data directory, main INI, Java, Jena, and Fuseki. Replace
+`MTW_INSTANCE_DIR` and `MTW_DATA_DIR` in the examples with absolute paths.
+Keep the same settings for the app, worker, tools, and maintenance commands.
 Keep RDF storage on a local disk. Prevent external access to the Fuseki port
 with host firewall rules.
 Do not expose an unauthenticated SPARQL update endpoint publicly.
@@ -37,8 +31,7 @@ history, and `[sparqlconf] TARGET_LANG`, `SOURCE_NS`, and `TARGET_NS` consistent
 with the selected data. Set `[worker] API_STATUS = private` explicitly.
 Do not run preparation before restoring a full backup into an unused instance.
 
-Check the assembler against the requirements in
-[CLI configuration](cli.md#select-configuration).
+Check the assembler against [Fuseki storage requirements](cli.md#fuseki-storage).
 If the instance's assembler is missing, run `mtw instance prepare` for that instance.
 If you use a reviewed custom assembler, preserve the MTW search fields and analyzers.
 
@@ -46,24 +39,14 @@ If you use a reviewed custom assembler, preserve the MTW search fields and analy
 
 Select a heap limit for the dataset and available host memory. Leave memory for
 the MTW app, worker, operating system, and other processes.
-For example, set `JDK_JAVA_OPTIONS` to `-Xmx8g` for an 8 GiB maximum heap.
-
-Set this before starting native RDF preparation or serving. Retain any other
-required Java options when setting the value. The setting applies to Java
-processes launched with that environment; restart an existing process to apply a change.
-See the Java reference for [JDK_JAVA_OPTIONS and heap options](https://docs.oracle.com/en/java/javase/21/docs/specs/man/java.html).
-
-For a service, set the value in its service environment. The 8 GiB value is
-an example, not a required allocation. Use your deployment guide for environment
-configuration.
+Set the heap limit in the active INI. See [Java options](cli.md#java-options).
+Restart the service after changing the limit.
 
 ## Initial load
 
 Use this procedure for a new English-only dataset. Download the selected official
-RDF file into your input directory. N-Triples, Turtle, and N-Quads are accepted.
-Plain and gzip-compressed
-files are supported. See [RDF input formats](cli.md#rdf-input-formats).
-Check its year and source namespace.
+file into the [RDF input directory](cli.md#rdf-input-filenames).
+Check the [input format](cli.md#rdf-input-formats), year, and source namespace.
 For translated input, use [Load English and translation data](#load-english-and-translation-data).
 
 1. Stop the app, worker, and any Fuseki process using the selected storage.
@@ -318,10 +301,8 @@ before the maintenance window.
    Keep `SPARQL_DATASET`, `FUSEKI_BASE`, and `instance/conf/mesh.ttl` unchanged.
    Both storage directories must be empty or absent.
    Keep the current instance and management database.
-3. Use the full RDF dump from the matching backup.
-   Do not run the legacy `mtw tools nt2trx` tool for MTW 1.8.0 annual updates.
-   Use the supplied `mesh_complete.ttl.gz` or prepare an equivalent English
-   source with the required inactive dataset. Load it with the full backup:
+3. Check the [annual update inputs](cli.md#annual-update-inputs).
+   Load the prepared English source with the matching full RDF backup.
 
    ```text
    mtw rdf update --instance-dir MTW_INSTANCE_DIR --target-year 2027 --mesh mesh_complete.ttl.gz --backup MTW_DATA_DIR/backups/sets/before-update/fuseki.nq.gz
@@ -329,8 +310,8 @@ before the maintenance window.
 
    Put `mesh_complete.ttl.gz` in `MTW_DATA_DIR/imports/rdf`.
    Use the actual path to `fuseki.nq.gz` in your matching backup set.
-   If a deletion report is available, add `--deleted deleted_mh.txt` and put it
-   in the same import directory. Otherwise omit `--deleted`.
+   If you have a deletion report, put it in the same directory and add
+   `--deleted deleted_mh.txt`.
 
 4. Review `missing-source.tsv` in the configured triplestore directory. Resolve unexpected
    references with the editorial team. Check custom concepts and inactive records.
@@ -351,21 +332,10 @@ before the maintenance window.
 
 For a standalone full Fuseki backup, use
 [Standalone Fuseki update from a full backup](#standalone-fuseki-update-from-a-full-backup).
-For accepted formats, see [CLI input limits](cli.md#rdf-input-formats).
 On failure, retain the previous storage. Follow [rollback](operations.md#rollback).
 
 ## Standalone Fuseki update from a full backup
 
-Follow [Annual update](#annual-update). In step 3, use your standalone full backup:
-
-1. Put both input files in `MTW_DATA_DIR/imports/rdf`.
-2. Run the update:
-
-   ```text
-   mtw rdf update --instance-dir MTW_INSTANCE_DIR --target-year 2027 --mesh mesh_complete.ttl.gz --backup mesh-full.nq.gz
-   ```
-
-3. Continue with step 4 of [Annual update](#annual-update).
-
-For accepted inputs and path selection, see [CLI input limits](cli.md#rdf-input-formats)
-and [RDF input filenames](cli.md#rdf-input-filenames).
+In step 3 of [Annual update](#annual-update), put the standalone backup in
+the [RDF input directory](cli.md#rdf-input-filenames). Use `--backup mesh-full.nq.gz`
+in place of the entire `--backup` argument. Continue with step 4.

@@ -1,10 +1,22 @@
 # MTW management CLI reference
 
-For complete tasks, use [Windows deployment](windows.md),
-[native RDF tasks](rdf.md), [maintenance and recovery](operations.md), or
-[Docker operations](docker.md).
+## Run the same command across deployments
 
-Use the same `mtw` command on Windows, Linux, and inside containers.
+Find the operation in [Commands](#commands). Replace the initial `mtw` with
+the launcher for your deployment. Keep the subcommand and its options.
+For example, to validate the instance, run one of these commands.
+
+| Deployment | Validation command | Procedure |
+| --- | --- | --- |
+| Python on Windows or Linux | `mtw instance validate` | [Native RDF tasks](rdf.md) and [maintenance](operations.md) |
+| Windows package in PowerShell | `.\mtw.exe instance validate` | [Windows deployment](windows.md) |
+| Complete Docker installation | `docker compose -f compose.install.yaml run --rm --no-deps mtw instance validate` | [Docker operations](docker.md) |
+| Development with Fuseki in Docker | `docker compose run --rm --no-deps mtw instance validate` | [Host development](docker-development.md) |
+
+Use `mtw rdf update --help` to list options for a specific operation.
+Check [Compose paths](#compose-paths) for container arguments and
+[offline requirements](#offline-operations) before maintenance.
+
 For a Python installation, use Python 3.12.
 Install Java 21 and matching Jena/Fuseki 5.6.0 for native RDF commands.
 Database and instance commands do not require Java. Install the database driver required
@@ -95,14 +107,19 @@ For native commands, use the INI or environment variables instead of `.env`.
 | `--java` | `MTW_JAVA` | `JAVA` | `JAVA_HOME`, then `java` on `PATH` |
 | `--java-options` | None | `JAVA_OPTIONS` | Empty |
 
-Select Java in this order: `--java`, `MTW_JAVA`, `[management] JAVA`,
-`JAVA_HOME`, then `java` on `PATH`. For the first three settings, specify an
-executable name or path without option arguments. Set `JAVA_HOME` to the JDK
+For `--java`, `MTW_JAVA`, or `[management] JAVA`, specify an executable name
+or path without arguments. Set `JAVA_HOME` to the JDK
 directory. With `JAVA_HOME`, the CLI selects `bin/java.exe` on Windows or
 `bin/java` on Linux. If the selected executable cannot run, the command fails.
 It does not try a lower-priority setting.
 Environment settings do not need matching entries in `[management]`.
 The obsolete `[management] DATA_DIR` setting remains unsupported.
+
+### Java options
+
+For a heap limit, allow memory for the operating system and other services.
+The Java environment variable `JDK_JAVA_OPTIONS` affects all Java processes
+that inherit it. See [Windows service environments](windows.md#install-windows-services).
 
 Set `[management] JAVA_OPTIONS` for JVM options used by all native RDF commands,
 including Fuseki serving. For example:
@@ -123,6 +140,8 @@ If the setting is absent, MTW adds no JVM options. For existing installations,
 add `JAVA_OPTIONS = --add-modules=jdk.incubator.vector` to the active INI to
 retain the previous vector-module setting. This does not make Java 11 compatible.
 
+### Fuseki storage
+
 `JENA_HOME` selects the Jena distribution that contains `lib/`.
 `FUSEKI_HOME` selects the Fuseki distribution that contains `fuseki-server.jar`.
 `FUSEKI_BASE` selects the Fuseki runtime directory and the base for relative
@@ -134,9 +153,6 @@ The service's `shiro.ini` remains unchanged.
 The UI uses a generated assembler with absolute storage paths to retain the
 selected triplestore and text index while using its separate runtime directory.
 Select the dataset with `[sparqlconf] SPARQL_DATASET` in the main INI.
-
-The default assembler is `INSTANCE/conf/mesh.ttl` in every deployment.
-Explicit assembler overrides remain supported.
 
 For standalone Fuseki, configure the main INI:
 
@@ -158,9 +174,6 @@ The CLI rejects mismatches before accessing storage. It does not edit the assemb
 Dataset names must start with an ASCII letter or digit. Remaining characters
 can be ASCII letters, digits, underscores, hyphens, or periods.
 Configure native services and maintenance commands with the same base directory.
-CLI input and output paths remain relative to the command's original working directory,
-except for [RDF input paths](#rdf-input-filenames) and
-[standalone tool paths](../src/tools/README.md).
 All `mtw rdf` commands and `mtw backup` validate the selected assembler against
 `SPARQL_DATASET` and use the matching storage paths.
 For example, `mtw --assembler instance/conf/mesh-custom.ttl rdf serve` selects a
@@ -187,6 +200,8 @@ For the replacement procedure, follow [Annual update](rdf.md#annual-update).
 
 Use `MANAGEMENT_DIR` only when RDF tools need a separate SQLite mount.
 Instance and database commands use the configured SQLite filename in `INSTANCE/db`.
+
+### RDF source settings
 
 Set the local MeSH input file with `[rdf] MESH_FILE`.
 Existing `[docker]` aliases remain valid. Conflicting aliases fail validation.
@@ -233,10 +248,6 @@ Public environment overrides also include `MTW_CSRF_COOKIE_SECURE`,
 `MTW_API_STATUS`, `MTW_SPARQL_HOST`, and `MTW_SPARQL_DATASET`.
 The native Fuseki serve command accepts a port but no bind-address option.
 Restrict its network access with host or container networking rules.
-Native Java commands also accept JVM options through the standard `JDK_JAVA_OPTIONS`
-environment variable. See [native Java memory](rdf.md#native-java-memory)
-for the heap setting and [Windows services](windows.md#install-windows-services)
-for service environments.
 
 ### Worker authentication
 
@@ -259,18 +270,18 @@ Do not use the worker's `--relax` option in private mode.
 
 | Command | Purpose |
 | --- | --- |
-| `mtw instance prepare` | Copy missing public defaults. Create input and backup directories. With `mtw.exe`, create `conf/mtw.ini` manually after preparation. |
+| `mtw instance prepare` | Copy missing public defaults and create input and backup directories. See [configuration files](#select-configuration). |
 | `mtw instance validate` | Validate installation configuration without migrating data. |
 | `mtw instance init` | Initialize a new SQLite installation or validate an existing installation. Preserve keys and counter. |
 | `mtw database init` | Initialize an empty selected SQLite, MSSQL, or PostgreSQL database. |
-| `mtw database migrate [--upgrade] [--vacuum]` | Validate or explicitly apply Alembic revisions. |
+| `mtw database migrate [--upgrade] [--vacuum]` | Validate the schema or [apply migrations](#database-upgrades-and-recovery). |
 | `mtw instance set-admin --login NAME` | Explicitly replace administrator credentials and application keys. Prompt for the password. |
 | `mtw instance backup-sqlite [--name NAME.bak]` | Create an integrity-checked SQLite backup. |
 | `mtw instance restore-sqlite --database FILE` | Restore SQLite into an unused configured filename. |
 | `mtw instance restore --bundle DIRECTORY` | Verify and restore a matching portable SQLite/instance set. Restore RDF separately. |
 | `mtw instance update-year --target-year YEAR` | Explicitly update year history and clear derived caches. |
 | `mtw rdf clean --target-year YEAR --mesh FILE` | Load English RDF into unused storage and build the index. |
-| `mtw rdf restore --backup FILE` | Restore all RDF graphs into unused storage. |
+| `mtw rdf restore --backup FILE [--management-db FILE] [--management-name NAME]` | Restore RDF into the default graph. Optionally restore matching SQLite data. |
 | `mtw rdf ensure` | Keep a matching prepared dataset; otherwise initialize unused RDF storage. |
 | `mtw rdf backup [--name NAME.nq.gz]` | Dump all graphs from a stopped triplestore. |
 | `mtw rdf rebuild-lookup` | Recreate the translation duplicate lookup for an existing dataset. |
@@ -281,7 +292,7 @@ Do not use the worker's `--relax` option in private mode.
 | `mtw tools COMMAND` | Run a [standalone RDF tool](../src/tools/README.md) without instance configuration. |
 | `mtw app`, `mtw worker` | Start separate existing Flask/Waitress services. |
 | `mtw app-health`, `mtw worker-health`, `mtw fuseki-health` | Check existing service endpoints. Fuseki uses `/$/ping`. |
-| `mtw backup [--name NAME]` | Create a matching SQLite, RDF, configuration, resource, and key bundle. |
+| `mtw backup [--name NAME] [--management-name NAME]` | Create a matching SQLite, RDF, configuration, resource, and key bundle. |
 
 `mtw instance init` reports the private file that contains the initial password.
 New 1.8.0 installations also use `INSTANCE/conf/cred/docker-initial-admin-password.txt`,
@@ -303,17 +314,13 @@ Standalone tools can create the log directory without a prepared instance or INI
 
 ### RDF input formats
 
-| Input | Supported formats |
-| --- | --- |
-| `clean --mesh`, initial `ensure`, `update --mesh`, configured `MESH_FILE` | N-Triples, Turtle, and N-Quads; plain or gzip-compressed |
-| `update --translations` | N-Triples, Turtle, and N-Quads; plain or gzip-compressed |
-| `update --backup` | N-Triples, Turtle, and N-Quads (`.nq`, `.nq.gz`) |
-| `restore --backup` | N-Triples, Turtle, and N-Quads; plain or gzip-compressed |
-
-Use the extension for the file's actual RDF serialization. Renaming a file does
-not convert it. Malformed RDF is rejected before loading.
-Use `.nt`, `.ttl`, `.nq`, or the matching `.gz` extension.
+Use N-Triples (`.nt`), Turtle (`.ttl`), or N-Quads (`.nq`), plain or gzip-compressed
+(`.nt.gz`, `.ttl.gz`, `.nq.gz`). This applies to `--mesh`, configured `MESH_FILE`,
+`update --translations`, `update --backup`, and `restore --backup`.
+The extension must match the serialization. Export raw TDB storage with compatible
+Jena tools first.
 All input graphs are merged into the default graph. Graph names are discarded.
+`mtw rdf restore` loads the full backup without normalizing MeSH namespaces.
 The same RDF formats are supported by the RDF-input [standalone tools](../src/tools/README.md).
 
 When `mtw rdf clean`, initial `mtw rdf ensure`, or `mtw rdf update` initialize
@@ -331,6 +338,11 @@ translation triples as `translation.nt.gz`. The translation file is accepted by
 `mtw rdf update --translations`. For its use in MTW 1.8.0, follow
 [Annual update](rdf.md#annual-update).
 
+### Annual update inputs
+
+For an existing installation, use the matching full RDF backup directly.
+Do not run `mtw tools nt2trx` for this workflow.
+
 `mtw rdf update --backup FILE` extracts translations from a full Fuseki backup.
 It accepts the formats listed above and selects only
 `http://www.medvik.cz/schema/mesh/vocab/#` predicates from all input graphs.
@@ -345,8 +357,7 @@ With `--backup`, update also retains official backup records marked
 Add `--deleted deleted_mh.txt` to recover additional deleted records identified
 by the report. The report is optional. It must contain tab-separated `Language`,
 `DescriptorUI`, `ConceptUI`, and `String` columns. Only `ENG` rows are used.
-`--deleted` requires `--backup`. Bare report filenames resolve under
-`MTW_DATA_DIR/imports/rdf/`. Other relative report paths start in `MTW_DATA_DIR`.
+`--deleted` requires `--backup`. See [RDF input filenames](#rdf-input-filenames).
 Missing or invalid reports and report identifiers absent from the backup fail.
 Inactive backup recovery requires unversioned NLM MeSH resource IRIs.
 
@@ -362,12 +373,6 @@ Use `--backup` for existing installations that must preserve inactive source dat
 With `--translations`, all required inactive source data must be in `--mesh`.
 For example, `mtw rdf update --target-year 2027 --mesh mesh2027.ttl.gz --translations translation.ttl.gz`
 accepts two Turtle graphs without a separate conversion command.
-`mtw rdf restore --backup FILE.nq.gz` restores a full dataset without this splitter.
-Restore does not normalize MeSH namespaces. All formats restore triples into
-the default graph. N-Quads graph names are not preserved.
-Use native backend backup and restore
-procedures for MSSQL and PostgreSQL. Portable bundles currently require SQLite.
-Do not treat backend selection as data conversion.
 
 ### Translation duplicate lookup
 
@@ -408,6 +413,12 @@ translation term edits until a successful rebuild.
 
 ### Instance restore and administrator options
 
+Portable bundles require SQLite. For MSSQL or PostgreSQL, use the backend's
+backup and restore tools. Changing the backend does not transfer data.
+For `mtw backup`, `--management-name` selects the SQLite source filename.
+For `rdf restore --management-db FILE`, it selects the destination filename.
+Both default to the configured SQLite filename in the management directory.
+
 All CLI SQLite restore operations require the current supported schema revision
 in `alembic_version.version_num`. This includes `rdf restore --management-db`.
 Missing, empty, older, unknown, and multiple revisions are rejected.
@@ -430,7 +441,7 @@ process listings and shell history.
 ### RDF input filenames
 
 For `mtw rdf` commands, a filename without a directory in `--mesh`,
-`--translations`, or `--backup` selects a file in
+`--translations`, `--deleted`, or `--backup` selects a file in
 `MTW_DATA_DIR/imports/rdf`, which defaults to `INSTANCE/_data/imports/rdf`.
 The CLI does not search the current directory.
 Supply each filename explicitly. The CLI does not select files automatically.
@@ -465,29 +476,33 @@ Select an unused `--management-name` if that database already exists.
 
 For Docker commands, follow the [retry procedure](docker.md#retry-a-failed-rdf-preparation).
 
-## Native workflow
-
-Follow [Windows deployment](windows.md) for installation and service setup.
-Follow [native RDF tasks](rdf.md) for source preparation, loading, serving,
-restoring, and annual updates. Follow [maintenance and recovery](operations.md)
-for complete installation backups and recovery.
-
 ## Docker and remote workflow
 
-Use the `mtw` service for management commands. It runs the same subcommands as native `mtw`:
+Run the [launcher for your deployment](#run-the-same-command-across-deployments)
+from its Compose directory. In development, run app and worker commands on the
+host. Stop those processes separately before offline maintenance.
+Use the one-off `mtw` service for offline commands. Never access live Fuseki
+storage through `docker compose exec`.
 
-```text
-docker compose -f compose.install.yaml stop app worker fuseki
-docker compose -f compose.install.yaml run --rm --no-deps mtw backup --name before-upgrade
-docker compose -f compose.install.yaml run --rm --no-deps mtw database migrate
-docker compose -f compose.install.yaml run --rm --no-deps mtw database migrate --upgrade
-docker compose -f compose.install.yaml up -d --wait
-```
+### Compose paths
 
-Validation must succeed before applying a migration. Check the retained backup.
-For read-only checks in running containers, use `docker compose exec -T SERVICE mtw COMMAND`.
-Do not run offline storage operations with `exec` against the active Fuseki process.
-The development Compose file runs only Fuseki. Stop the host app and worker separately.
+Use host paths in `.env` and container paths in CLI arguments and container INI
+settings. Both Compose files mount these directories for the `mtw` service.
+
+| Host setting | Default host path | Container path |
+| --- | --- | --- |
+| `MTW_INSTANCE_DIR` | `./instance` | `/app/instance` |
+| `MTW_DATA_DIR` | `MTW_INSTANCE_DIR/_data` | `/app/instance/_data` |
+| `MTW_INPUT_DIR` | `MTW_DATA_DIR/imports` | `/input` (read-only) |
+| `MTW_BACKUP_DIR` | `MTW_DATA_DIR/backups` | `/backups` |
+
+Put RDF files in the input directory's `rdf/` subdirectory and SQLite files in
+`db/`. Use absolute container paths such as `--mesh /input/rdf/mesh2027.nt.gz`.
+This also works when `MTW_INPUT_DIR` points outside the data directory.
+Use `/backups/sets/NAME` for a portable set. For volumes and project names,
+see [Docker storage](docker.md#storage-and-preparation-rules).
+
+### Remote Docker
 
 For remote Docker, configure a standard authenticated Docker context. Use the same
 Compose project and absolute daemon-host storage paths for every command:
@@ -502,17 +517,10 @@ and [bind mounts](https://docs.docker.com/engine/storage/bind-mounts/).
 
 ## Database upgrades and recovery
 
-For legacy MTW data, stop all writers and retain matching management/RDF backups,
-configuration, private settings, administrator keys, and `pid_counter.json` if present.
-Create `conf/cred/mtw.secrets.ini` from the new `conf/cred/mtw.secrets.example.ini` template.
-Move applicable private settings from the legacy configuration into the new file.
-Migrate a separate transfer copy before CLI restore. Do not initialize a replacement database.
-Set the historical `TIMEZONE`, validate the copy with `mtw database migrate`, then apply
-`mtw database migrate --upgrade`. Restore the migrated copy into an unused destination.
-Run `mtw instance init` to validate the restored installation. Use [the native Windows upgrade guide](windows-legacy-upgrade.md)
-or [the legacy Docker upgrade guide](docker-legacy-upgrade.md) for the applicable deployment.
-
-Follow [UTC database migration](database.md#utc-database-migration) for historical data.
+Run `mtw database migrate` to validate the selected database. After successful
+validation, add `--upgrade` to apply the revisions. For historical data, follow
+[UTC database migration](database.md#utc-database-migration).
+For pre-1.8.0 installations, start with the [legacy transfer checklist](legacy-data-migration.md).
 For server databases, verify a backend-native backup before upgrading.
 Use `--vacuum` only with SQLite and `--upgrade`.
 If compaction fails, the migration remains applied. Restore matching backups for rollback.
@@ -521,6 +529,8 @@ Current CLI limitation: `mtw instance init` requires a counter for an existing
 database. `mtw instance restore` also requires a counter. These checks can block
 an upgrade from an original installation where the optional file was never created.
 Do not reset administrator keys unless the upgrade procedure explicitly requires it.
+
+## Offline operations
 
 Stop the MTW app, worker, legacy launchers, and external writers before offline commands.
 All backup commands refuse to run while the CLI app or worker is running.
@@ -543,6 +553,8 @@ Restore and backup refuse existing destinations. Protect backups because they in
 private configuration and keys. On Windows, restrict instance and backup ACLs to
 the service account and administrators; POSIX permission bits do not configure ACLs.
 Keep previous storage for rollback.
+
+## Exit codes
 
 Exit codes are `0` for success, `1` for an operation failure, `2` for invalid syntax,
 and `130` for interruption outside the active server loop.

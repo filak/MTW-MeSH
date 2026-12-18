@@ -20,7 +20,7 @@ WHERE {
   ?d meshv:preferredConcept|meshv:concept ?c .
   ?c mesht:preferredTerm|mesht:term ?t .
   ?t mesht:prefLabel ?val .
-  BIND(LCASE(STR(?val)) AS ?trx)
+  BIND(STR(?val) AS ?trx)
   BIND('descriptors' AS ?ttype)
 }
 GROUP BY ?trx ?ttype
@@ -37,7 +37,7 @@ WHERE {
   ?d meshv:preferredConcept|meshv:concept ?c .
   ?c mesht:preferredTerm|mesht:term ?t .
   ?t mesht:prefLabel ?val .
-  BIND(LCASE(STR(?val)) AS ?trx)
+  BIND(STR(?val) AS ?trx)
   BIND('qualifiers' AS ?ttype)
 }
 GROUP BY ?trx ?ttype

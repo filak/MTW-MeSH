@@ -126,9 +126,16 @@
             <div class="col-lg-8 col-md">
                 <h4 class="mb-4">
                     Stats for {{ config.TARGET_YEAR }}  <small>
+                        Duplicates
                     <a href="{{ url_for('todo', tlist='duplicates_sql') }}"
                        class="text-warning"
-                       title="Check regularly!">Duplicate terms check</a></small>
+                       title="Check ignores case"> [CI]
+                    </a> |
+                    <a href="{{ url_for('todo', tlist='duplicates') }}"
+                       class="text-warning"
+                       title="Check respects case"> [CS]
+                    </a>
+                    </small>
             </h4>
             {% if show_stats %}
                 <div class="row mb-4">

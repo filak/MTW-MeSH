@@ -461,10 +461,10 @@ def test_all_templates_compile_with_registered_filters(sparql_app):
 
 
 @pytest.mark.parametrize(
-    ("report", "term_namespace", "language"),
+    ("report", "term_namespace", "language", "case_sensitive"),
     [
-        ("todo_duplicates", "mesht", "cs"),
-        ("todo_duplicates_eng", "meshv", "en"),
+        ("todo_duplicates", "mesht", "cs", True),
+        ("todo_duplicates_eng", "meshv", "en", False),
     ],
 )
 @pytest.mark.parametrize("record_type", ["TopicalDescriptor", "Qualifier"])
@@ -474,19 +474,23 @@ def test_all_templates_compile_with_registered_filters(sparql_app):
         ("Adiuretin", "adiuretin", True),
         ("Žluč", "žluč", True),
         ("adiuretin", "adiuretin", True),
+        ("Adiuretin", "Adiuretin", True),
         ("žluč", "zluc", False),
     ],
 )
-def test_todo_duplicates_groups_labels_without_case(
+def test_todo_duplicates_groups_labels_with_report_case_rules(
     sparql_app,
     report,
     term_namespace,
     language,
+    case_sensitive,
     record_type,
     first_label,
     second_label,
     duplicate,
 ):
+    if case_sensitive:
+        duplicate = first_label == second_label
     other_type = (
         "Qualifier" if record_type == "TopicalDescriptor" else "TopicalDescriptor"
     )
@@ -516,7 +520,9 @@ def test_todo_duplicates_groups_labels_without_case(
     assert len(rows) == int(duplicate)
     if duplicate:
         row = rows[0].asdict()
-        assert str(row["trx"]) == first_label.lower()
+        assert str(row["trx"]) == (
+            first_label if case_sensitive else first_label.lower()
+        )
         assert str(row["ttype"]) == (
             "qualifiers" if record_type == "Qualifier" else "descriptors"
         )

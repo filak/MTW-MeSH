@@ -1,6 +1,7 @@
 """Configuration, paths, and data helpers shared by both processes."""
 
 from mtw.files import staged
+from mtw.paths import data_directory
 import configparser
 import csv
 import gzip
@@ -25,6 +26,9 @@ def get_instance_dir(app, file_path):
     else:
         datadir = os.path.normpath(app.instance_path)
     if file_path:
+        relative = Path(file_path)
+        if relative.parts and relative.parts[0] == "_data":
+            return str(data_directory(datadir).joinpath(*relative.parts[1:]))
         return os.path.normpath(os.path.join(datadir, file_path))
     else:
         return datadir

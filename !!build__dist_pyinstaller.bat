@@ -107,14 +107,5 @@ if "%testRun%"=="1" (
     if errorlevel 1 exit /b 1
 )
 
-rem Remove only superseded binaries. Keep instance data and tool output.
-for %%F in (mtw-server mtw-worker set-mtw-admin init-database migrate-database) do (
-    if exist "%targetDir%\%%F.exe" del /q "%targetDir%\%%F.exe"
-    if exist "%targetDir%\%%F.exe" exit /b 1
-)
-for %%F in (mesh-extract-deleted mesh-get-inactive mesh-nt2trx mesh-trx2nt mesh-xml2trx update-ns) do (
-    if exist "%targetDir%\tools\%%F.exe" del /q "%targetDir%\tools\%%F.exe"
-    if exist "%targetDir%\tools\%%F.exe" exit /b 1
-)
 echo Finished building mtw.exe
 exit /b 0

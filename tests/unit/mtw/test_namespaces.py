@@ -32,13 +32,15 @@ def test_normalization_preserves_nonversioned_prefixes_and_literals(
         )
 
 
-def test_standalone_tool_keeps_namespace_replacement_interface(tmp_path):
+def test_standalone_tool_keeps_namespace_replacement_interface(
+    tmp_path, fake_riot, isolated_tool_log
+):
     source = tmp_path / "mesh.nt"
-    source.write_text("<urn:old:s> <urn:p> <urn:old:o> .\n", encoding="utf-8")
+    source.write_text("<urn:old:s> <urn:predicate:p> <urn:old:o> .\n", encoding="utf-8")
     target = tmp_path / "output.nt.gz"
     assert (
         main(["tools", "update-ns", str(source), "urn:old:", "urn:new:", str(target)])
         == 0
     )
     with gzip.open(target, "rt", encoding="utf-8") as stream:
-        assert stream.read() == "<urn:new:s> <urn:p> <urn:new:o> .\n"
+        assert stream.read() == "<urn:new:s> <urn:predicate:p> <urn:new:o> .\n"

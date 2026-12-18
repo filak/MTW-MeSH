@@ -2,6 +2,7 @@
 
 import argparse
 from contextlib import ExitStack
+from datetime import date
 import errno
 from http.client import HTTPException
 import ipaddress
@@ -9,6 +10,7 @@ import logging
 from pathlib import Path
 import re
 import signal
+import tempfile
 import time
 from urllib.error import URLError
 from urllib.parse import urlsplit
@@ -17,20 +19,13 @@ from urllib.request import urlopen
 from mtw.config import Settings, rdf_arguments, resolve
 from mtw.instance import InstanceManager
 from mtw.locking import exclusive, maintenance
+from mtw.paths import instance_directory, rdf_input_path
+from mtw.progress import progress
 from mtw.rdf import RdfManager
+from mtw.rdf_io import Riot, prepare_ntriples
 from shared.logger import configure_cli_log
 
 LOG = logging.getLogger("mtw")
-
-
-def _ntriples_input(filename: str) -> str:
-    from mtw.splitter import validate_input
-
-    try:
-        validate_input(filename)
-    except ValueError as error:
-        raise argparse.ArgumentTypeError(str(error)) from error
-    return filename
 
 
 def parser() -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]:
@@ -63,11 +58,9 @@ def parser() -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]:
     tools = commands.add_parser("tools", help="Standalone RDF tools").add_subparsers(
         dest="operation", required=True
     )
-    split = tools.add_parser(
-        "nt2trx", help="Extract translation triples from N-Triples"
-    )
+    split = tools.add_parser("nt2trx", help="Extract translation triples from RDF")
     split.add_argument(
-        "inputFile", type=_ntriples_input, help="Plain or gzip N-Triples"
+        "inputFile", help="N-Triples, Turtle, or N-Quads, optionally gzip-compressed"
     )
     split.add_argument("--out", default="mtw-trx", help="Output filename prefix")
     convert = tools.add_parser("trx2nt", help="Convert extended UMLS TSV to N-Triples")
@@ -75,32 +68,34 @@ def parser() -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]:
     convert.add_argument("langCode")
     convert.add_argument("meshxPrefix")
     convert.add_argument("--out", default="mesh-trx", help="Output filename prefix")
-    ns = tools.add_parser("update-ns", help="Replace a namespace in N-Triples")
+    ns = tools.add_parser("update-ns", help="Replace a namespace in RDF")
     ns.add_argument("inputFile", type=Path)
     ns.add_argument("ns_old")
     ns.add_argument("ns_new")
     ns.add_argument("outputFile", type=Path)
     extract = tools.add_parser(
         "extract-deleted",
-        help="Extract inactive records from a gzip backup and a deletion report",
+        help="Extract inactive backup records and optional reported deletions",
     )
     extract.add_argument("meshrdf")
-    extract.add_argument("deleted")
-    extract.add_argument("--out", default="mesh_inactive_new.nt")
+    extract.add_argument("deleted", nargs="?", help="Optional deleted_mh.txt report")
+    extract.add_argument("--out", default="mesh_inactive_backup.nt")
     tools.add_parser(
         "get-inactive", help="Fetch inactive NLM records into mesh_inactive.ttl"
     )
-    rdf = commands.add_parser("rdf").add_subparsers(dest="operation", required=True)
-    for operation in (
-        "serve",
-        "ensure",
-        "clean",
-        "restore",
-        "update",
-        "backup",
-        "rebuild-lookup",
+    rdf = commands.add_parser(
+        "rdf", help="Prepare, serve, and maintain RDF storage"
+    ).add_subparsers(dest="operation", required=True)
+    for operation, help_text in (
+        ("serve", "Serve prepared RDF storage with Fuseki"),
+        ("ensure", "Keep a matching prepared dataset or initialize unused storage"),
+        ("clean", "Load English RDF into unused storage and build the text index"),
+        ("restore", "Restore an RDF backup into unused storage"),
+        ("update", "Combine new English RDF with retained translations"),
+        ("backup", "Back up all RDF graphs from a stopped triplestore"),
+        ("rebuild-lookup", "Rebuild the translation duplicate lookup"),
     ):
-        p = rdf.add_parser(operation)
+        p = rdf.add_parser(operation, help=help_text)
         if operation == "serve":
             p.add_argument(
                 "--ui",
@@ -118,26 +113,32 @@ def parser() -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]:
             p.add_argument("--source-ns")
             p.add_argument("--target-year", dest="year", type=int)
             p.add_argument("--management-name")
+            if operation == "update":
+                p.add_argument(
+                    "--deleted",
+                    type=Path,
+                    help="Optional deleted_mh.txt; requires --backup",
+                )
             if operation in {"clean", "restore", "update"}:
                 p.add_argument(
                     "--retry",
                     action="store_true",
                     help="Retain failed preparation files and restart in the same storage",
                 )
-    instance = commands.add_parser("instance").add_subparsers(
-        dest="operation", required=True
-    )
-    for operation in (
-        "prepare",
-        "validate",
-        "init",
-        "restore",
-        "restore-sqlite",
-        "backup-sqlite",
-        "update-year",
-        "set-admin",
+    instance = commands.add_parser(
+        "instance", help="Prepare, validate, and maintain an instance"
+    ).add_subparsers(dest="operation", required=True)
+    for operation, help_text in (
+        ("prepare", "Copy missing defaults and create instance directories"),
+        ("validate", "Validate instance configuration without migrating data"),
+        ("init", "Initialize SQLite or validate an existing instance"),
+        ("restore", "Restore instance files from a backup"),
+        ("restore-sqlite", "Restore SQLite into an unused configured filename"),
+        ("backup-sqlite", "Create an integrity-checked SQLite backup"),
+        ("update-year", "Update year history and clear derived caches"),
+        ("set-admin", "Replace administrator credentials or rotate the worker API key"),
     ):
-        p = instance.add_parser(operation)
+        p = instance.add_parser(operation, help=help_text)
         if operation == "restore":
             for name in ("bundle", "database", "admin", "counter"):
                 p.add_argument("--" + name, type=Path)
@@ -159,18 +160,26 @@ def parser() -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]:
                 "--pwd",
                 help="Legacy password option. Prefer the prompt or --password-file.",
             )
-    database = commands.add_parser("database").add_subparsers(
-        dest="operation", required=True
+    database = commands.add_parser(
+        "database", help="Initialize or migrate the relational database"
+    ).add_subparsers(dest="operation", required=True)
+    database.add_parser("init", help="Initialize an empty relational database")
+    migrate = database.add_parser(
+        "migrate", help="Validate or apply database schema migrations"
     )
-    database.add_parser("init")
-    migrate = database.add_parser("migrate")
     migrate.add_argument("--upgrade", action="store_true")
     migrate.add_argument("--vacuum", action="store_true")
-    backup = commands.add_parser("backup")
+    backup = commands.add_parser("backup", help="Create a portable backup set")
     backup.add_argument("--name")
     backup.add_argument("--management-name")
-    for name in ("app", "worker", "app-health", "worker-health", "fuseki-health"):
-        p = commands.add_parser(name)
+    for name, help_text in (
+        ("app", "Start the MTW app service"),
+        ("worker", "Start the worker service"),
+        ("app-health", "Check the MTW app endpoint"),
+        ("worker-health", "Check the worker endpoint"),
+        ("fuseki-health", "Check the Fuseki endpoint"),
+    ):
+        p = commands.add_parser(name, help=help_text)
         p.add_argument("--host")
         p.add_argument("--port", type=int)
         if name.startswith("app"):
@@ -189,36 +198,76 @@ def parser() -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]:
 
 
 def _tool(args: argparse.Namespace) -> int:
+    instance = instance_directory(args.instance_dir)
+    for name in ("inputFile", "meshrdf", "deleted", "out", "outputFile"):
+        filename = getattr(args, name, None)
+        if filename is not None:
+            path = rdf_input_path(filename, instance)
+            setattr(args, name, path if isinstance(filename, Path) else str(path))
     if args.operation in {"nt2trx", "trx2nt"} and not Path(args.inputFile).is_file():
         raise ValueError(f"Input file not found: {args.inputFile}")
-    if args.operation == "nt2trx":
-        from mtw.splitter import getSubset
-
-        getSubset(args.inputFile, args.out)
-    elif args.operation == "trx2nt":
+    for name in ("out", "outputFile"):
+        filename = getattr(args, name, None)
+        if filename is not None:
+            Path(filename).parent.mkdir(parents=True, exist_ok=True)
+    if args.operation == "trx2nt":
         from mtw.trx2nt import procFile
 
-        procFile(args.inputFile, args.meshxPrefix, args.out, args.langCode)
-    elif args.operation == "update-ns":
-        from mtw.namespaces import replace_namespaces
-
-        if args.inputFile.resolve() == args.outputFile.resolve():
-            raise ValueError("Select a different output file")
-        count = replace_namespaces(
-            args.inputFile,
-            args.outputFile,
-            re.compile(re.escape("<" + args.ns_old)),
-            "<" + args.ns_new,
-        )
-        print({"triplesCount": count})
-    elif args.operation == "extract-deleted":
-        from mtw.extract_deleted import extract_deleted
-
-        extract_deleted(args.meshrdf, args.deleted, args.out)
-    else:
+        with progress(LOG, f"Converting UMLS TSV to RDF: {args.inputFile}"):
+            procFile(args.inputFile, args.meshxPrefix, args.out, args.langCode)
+        LOG.info("RDF output prefix: %s", args.out)
+        return 0
+    if args.operation == "get-inactive":
         from mtw.get_inactive import main
 
-        return main()
+        return main(rdf_input_path("mesh_inactive.ttl", instance))
+    original = Path(
+        args.meshrdf if args.operation == "extract-deleted" else args.inputFile
+    )
+    if args.operation == "update-ns":
+        destination = args.outputFile
+    elif args.operation == "nt2trx":
+        destination = Path(f"{args.out}_{date.today().isoformat()}.nt.gz")
+    else:
+        destination = Path(args.out)
+        if (
+            args.deleted is not None
+            and destination.resolve() == Path(args.deleted).resolve()
+        ):
+            raise ValueError("The output must differ from the deletion report")
+    if original.resolve() == destination.resolve():
+        raise ValueError("Select a different output file")
+    riot = Riot.from_options(args.java, args.jena_home, args.java_options)
+    with tempfile.TemporaryDirectory(prefix="mtw-tool-rdf-") as temporary:
+        prepared = prepare_ntriples(
+            original, Path(temporary) / "input.nt.gz", riot.run, riot.dump_gzip
+        )
+        if args.operation == "nt2trx":
+            from mtw.splitter import getSubset
+
+            with progress(LOG, f"Extracting RDF translations: {original}"):
+                getSubset(str(prepared), args.out)
+            LOG.info("Translation output: %s", destination)
+        elif args.operation == "update-ns":
+            from mtw.namespaces import replace_namespaces
+
+            with progress(LOG, f"Replacing RDF namespaces: {original}"):
+                count = replace_namespaces(
+                    prepared,
+                    destination,
+                    re.compile(re.escape("<" + args.ns_old)),
+                    "<" + args.ns_new,
+                )
+            LOG.info("Namespace replacement wrote %s triples to %s", count, destination)
+            print({"triplesCount": count})
+        else:
+            from mtw.extract_deleted import extract_deleted
+
+            with progress(LOG, f"Extracting deleted RDF records: {original}"):
+                count = extract_deleted(prepared, args.deleted, destination)
+            LOG.info(
+                "Deleted-record extraction wrote %s triples to %s", count, destination
+            )
     return 0
 
 
@@ -593,10 +642,23 @@ def main(argv: list[str] | None = None) -> int:
         command.error("--worker does not accept a password")
     try:
         if args.command == "tools":
-            return _tool(args)
+            configure_cli_log(instance_directory(args.instance_dir))
+            LOG.info("Starting tool: %s", args.operation)
+            result = _tool(args)
+            LOG.log(
+                logging.INFO if result == 0 else logging.ERROR,
+                "Tool %s %s",
+                args.operation,
+                "completed" if result == 0 else "failed",
+            )
+            return result
         settings = resolve(args)
         configure_cli_log(settings.instance_dir)
+        if args.command == "rdf":
+            LOG.info("Starting RDF operation: %s", args.operation)
         dispatch(settings, args)
+        if args.command == "rdf":
+            LOG.info("RDF operation %s completed", args.operation)
         if args.command == "fuseki-health":
             print("OK")
         return 0

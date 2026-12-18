@@ -6,8 +6,10 @@ from dataclasses import dataclass
 import os
 from pathlib import Path
 import re
-import shlex
 import tempfile
+
+from mtw.paths import data_directory, instance_directory, rdf_input_path
+from mtw.process import java_runtime
 
 ENV_SETTINGS = {
     ("appconf", "DATABASE_TYPE"): "MTW_DATABASE_TYPE",
@@ -93,9 +95,7 @@ class Settings:
 
 def resolve(args: argparse.Namespace) -> Settings:
     """Apply CLI, environment, INI, and default precedence in that order."""
-    instance = Path(
-        args.instance_dir or os.getenv("MTW_INSTANCE_DIR", "instance")
-    ).resolve()
+    instance = instance_directory(args.instance_dir)
     selected = args.config or os.getenv("MTW_CONFIG")
     config_path = Path(selected).resolve() if selected else instance / "conf/mtw.ini"
     config = configparser.ConfigParser(interpolation=None)
@@ -139,9 +139,8 @@ def resolve(args: argparse.Namespace) -> Settings:
     rdf_command = args.command in {"rdf", "backup"}
     if rdf_command:
         for obsolete in ("ASSEMBLER_PATHS", "DATA_DIR"):
-            if (
-                config.has_option("management", obsolete)
-                or os.getenv("MTW_" + obsolete) is not None
+            if config.has_option("management", obsolete) or (
+                obsolete != "DATA_DIR" and os.getenv("MTW_" + obsolete) is not None
             ):
                 raise ValueError(
                     f"{obsolete} is no longer supported. Remove it and select storage "
@@ -210,28 +209,16 @@ def resolve(args: argparse.Namespace) -> Settings:
         or os.getenv("MTW_JAVA")
         or config.get("management", "JAVA", fallback="")
     )
-    if not java:
-        java_home = os.getenv("JAVA_HOME")
-        java = (
-            str(Path(java_home) / "bin" / ("java.exe" if os.name == "nt" else "java"))
-            if java_home
-            else "java"
-        )
-    if "/" in java or "\\" in java:
-        java = str(Path(java).resolve())
     java_options = args.java_options
     if java_options is None:
         java_options = config.get("management", "JAVA_OPTIONS", fallback="")
-    try:
-        java_options = tuple(shlex.split(java_options))
-    except ValueError as error:
-        raise ValueError(f"Invalid JAVA_OPTIONS/--java-options: {error}") from error
+    java, java_options = java_runtime(java, java_options)
     return Settings(
         instance,
         config_path,
         config,
         data,
-        path("BACKUP_DIR", instance / "_data/backups"),
+        path("BACKUP_DIR", data_directory(instance) / "backups"),
         path("MANAGEMENT_DIR", instance / "db"),
         jena,
         fuseki_home,
@@ -277,10 +264,10 @@ def rdf_arguments(settings: Settings, args: argparse.Namespace) -> None:
         args.mesh = (
             (settings.config_path.parent / filename).resolve() if filename else None
         )
-    for name in ("mesh", "backup", "translations", "management_db"):
+    for name in ("mesh", "backup", "translations", "deleted", "management_db"):
         filename = getattr(args, name, None)
         if filename is not None:
             path = Path(filename)
-            if name != "management_db" and path == Path(path.name):
-                path = settings.instance_dir / "_data/imports/rdf" / path
+            if name != "management_db":
+                path = rdf_input_path(path, settings.instance_dir)
             setattr(args, name, path.resolve())

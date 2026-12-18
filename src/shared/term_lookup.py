@@ -15,6 +15,7 @@ from uuid import uuid4
 from jinja2 import Environment, FileSystemLoader
 from mtw.files import staged
 from mtw.locking import exclusive
+from mtw.paths import data_directory
 from shared.sparql_terms import FILTERS
 
 VERSION = 2
@@ -77,7 +78,7 @@ class TermLookup:
         dataset = self.config["SPARQL_DATASET"]
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", dataset):
             raise ValueError("Invalid SPARQL_DATASET for translation lookup")
-        self.directory = self.instance / "_data" / "lookups"
+        self.directory = data_directory(self.instance) / "lookups"
         self.path = self.directory / (dataset + ".sqlite3")
         self.state_path = self.directory / (dataset + ".json")
         self.lock_path = self.directory / (dataset + ".lock")

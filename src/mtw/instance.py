@@ -14,6 +14,7 @@ import secrets
 import shutil
 import sqlite3
 from mtw.config import Settings
+from mtw.paths import data_directory
 
 LOG = logging.getLogger("mtw.instance")
 
@@ -144,9 +145,16 @@ class InstanceManager:
             int(os.getenv("MTW_UID", "1000")),
             int(os.getenv("MTW_GID", "1000")),
         )
-        for path in [self.INSTANCE, *self.INSTANCE.rglob("*")]:
-            if not path.is_symlink():
-                os.chown(path, uid, gid)
+        data = data_directory(self.INSTANCE)
+        roots = (
+            (self.INSTANCE,)
+            if data.is_relative_to(self.INSTANCE)
+            else (self.INSTANCE, data)
+        )
+        for root in roots:
+            for path in [root, *root.rglob("*")]:
+                if path.exists() and not path.is_symlink():
+                    os.chown(path, uid, gid)
 
     def prepare(self) -> None:
         """Create host directories and copy missing defaults without opening databases."""
@@ -178,22 +186,26 @@ class InstanceManager:
             "sessions",
             "temp",
             "logs",
-            "_data/out",
-            "_data/lookups",
             "conf/cred",
-            "_data/imports/db",
-            "_data/imports/rdf",
-            "_data/backups/db",
-            "_data/backups/rdf",
-            "_data/backups/sets",
         ):
             (self.INSTANCE / directory).mkdir(parents=True, exist_ok=True)
+        data = data_directory(self.INSTANCE)
+        for directory in (
+            "out",
+            "lookups",
+            "imports/db",
+            "imports/rdf",
+            "backups/db",
+            "backups/rdf",
+            "backups/sets",
+        ):
+            (data / directory).mkdir(parents=True, exist_ok=True)
         for name in (".app.lock", ".worker.lock", ".setup.lock"):
             # Docker overlays these exact files as writable coordination points.
             with (self.INSTANCE / name).open("a+b"):
                 pass
         structure = self.INSTANCE / "resources/mtw/structure.json"
-        output_structure = self.INSTANCE / "_data/out/structure.json"
+        output_structure = data / "out/structure.json"
         if structure.is_file() and not output_structure.exists():
             self.copy_new(structure, output_structure)
         self.own_files()

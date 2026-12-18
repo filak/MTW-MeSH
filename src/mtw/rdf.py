@@ -13,24 +13,20 @@ import shutil
 import subprocess
 import tempfile
 from datetime import datetime, timezone
-from mtw.process import child, java_command
+from mtw.process import child, gzip_output, java_command
 from mtw.instance import InstanceManager
 from mtw.config import Settings
 from mtw.files import staged
 from mtw.locking import exclusive
 from mtw.splitter import getSubsetFrom
-from mtw.translations import extract_nquads
+from mtw.rdf_io import prepare_ntriples
+from mtw.progress import progress
 from mtw.namespaces import normalize_mesh
+from mtw.extract_deleted import extract_deleted, process_file
 from shared.term_lookup import DEFAULTS, FIELDS, TermLookup, render_query
 from shared.utils import getCharMap, readDataTsv
 
 LOG = logging.getLogger("mtw.rdf")
-
-
-def rdf_syntax(path: Path) -> str:
-    """Identify the RDF filename suffix independently of gzip compression."""
-    name = path.name.lower().removesuffix(".gz")
-    return Path(name).suffix
 
 
 class RdfManager:
@@ -105,7 +101,10 @@ class RdfManager:
 
     def fingerprint(self, path: Path) -> str:
         """Compute a file checksum without loading the file into memory."""
-        with path.open("rb") as stream:
+        with (
+            progress(LOG, f"Computing RDF checksum: {path}"),
+            path.open("rb") as stream,
+        ):
             return hashlib.file_digest(stream, "sha256").hexdigest()
 
     def translation_lookup(self) -> TermLookup:
@@ -135,7 +134,10 @@ class RdfManager:
         lookup = self.translation_lookup()
         with lookup.locked():
             generation = lookup.invalidate(generation)
-        with tempfile.TemporaryDirectory(prefix="mtw-term-lookup-") as temporary:
+        with (
+            progress(LOG, "Rebuilding translation lookup"),
+            tempfile.TemporaryDirectory(prefix="mtw-term-lookup-") as temporary,
+        ):
             query = Path(temporary) / "terms.rq"
             output = Path(temporary) / "terms.csv"
             query.write_text(render_query(lookup.config), encoding="utf-8")
@@ -158,8 +160,9 @@ class RdfManager:
                 if tuple(rows.fieldnames or ()) != FIELDS:
                     raise ValueError("Invalid translation lookup query output")
                 lookup.rebuild(rows, generation)
-        duplicates = lookup.duplicate_count()
-        report = lookup.write_duplicate_report()
+        with progress(LOG, "Writing translation duplicate report"):
+            duplicates = lookup.duplicate_count()
+            report = lookup.write_duplicate_report()
         self.set_owner(lookup.directory)
         LOG.info("Translation lookup rebuilt for descriptors and qualifiers")
         LOG.info("Translation duplicate report saved: %s", report)
@@ -188,20 +191,16 @@ class RdfManager:
 
     def extract_translation(self, source: Path, target: Path) -> None:
         """Extract translations from N-Quads, N-Triples, or Turtle backups."""
-        syntax = rdf_syntax(source)
-        if syntax == ".ttl":
-            with tempfile.TemporaryDirectory(prefix="mtw-translations-") as temporary:
-                converted = Path(temporary) / "backup.nt.gz"
-                self.turtle_to_ntriples(source, converted)
-                self.extract_translation(converted, target)
-            return
-        if syntax == ".nq":
-            extract_nquads(source, target)
-            return
-        if syntax != ".nt":
-            raise ValueError(
-                "Translation extraction requires .nt, .ttl, or .nq (optionally .gz)"
+        if target.exists():
+            raise FileExistsError(target)
+        with tempfile.TemporaryDirectory(prefix="mtw-translations-") as temporary:
+            prepared = prepare_ntriples(
+                source, Path(temporary) / "backup.nt.gz", self.run, self.dump_gzip
             )
+            with progress(LOG, f"Extracting RDF translation predicates: {source}"):
+                self._extract_ntriples(prepared, target)
+
+    def _extract_ntriples(self, source: Path, target: Path) -> None:
         raw = target.open("xb")
         try:
             with raw, gzip.open(raw, "wt", encoding="utf-8"):
@@ -298,6 +297,11 @@ class RdfManager:
                 )
         if args.management_db and args.operation != "restore":
             raise ValueError("Only restore accepts --management-db")
+        deleted = getattr(args, "deleted", None)
+        if deleted is not None:
+            if args.operation != "update" or not args.backup:
+                raise ValueError("--deleted requires update with --backup")
+            process_file(deleted)
         if args.management_db:
             InstanceManager(self.settings).validate_restore_source(args.management_db)
         manifest = {
@@ -313,6 +317,7 @@ class RdfManager:
         with tempfile.TemporaryDirectory(prefix="mtw-mesh-") as temporary:
             staging = Path(temporary)
             inputs = []
+            prepared_backup = None
             if args.operation == "restore":
                 inputs.append(args.backup)
             else:
@@ -321,45 +326,86 @@ class RdfManager:
                     translation = args.translations
                     if args.backup:
                         translation = staging / "translation.nt.gz"
-                        self.run("riot", "--validate", str(args.backup))
+                        prepared_backup = prepare_ntriples(
+                            args.backup,
+                            staging / "backup.nt.gz",
+                            self.run,
+                            self.dump_gzip,
+                        )
                         LOG.info("Extracting translations from the backup...")
-                        self.extract_translation(args.backup, translation)
+                        with progress(
+                            LOG, f"Extracting RDF translation predicates: {args.backup}"
+                        ):
+                            self._extract_ntriples(prepared_backup, translation)
                         LOG.info("Translation extraction completed")
                     inputs.append(translation)
             for index, path in enumerate(inputs):
                 if not path.is_file() or not path.stat().st_size:
                     raise ValueError("RDF input is missing or empty")
-                checksum = self.fingerprint(path)
-                self.run("riot", "--validate", str(path))
-                manifest["inputs"].append({"name": path.name, "sha256": checksum})
+                original = (
+                    args.backup
+                    if args.operation == "update" and args.backup and index == 1
+                    else path
+                )
+                checksum = self.fingerprint(original)
+                manifest["inputs"].append({"name": original.name, "sha256": checksum})
+                prepared = prepare_ntriples(
+                    path, staging / f"input-{index}.nt.gz", self.run, self.dump_gzip
+                )
+                inputs[index] = prepared
                 if index == 0 and args.operation in {"clean", "update"}:
-                    if rdf_syntax(path) == ".ttl":
-                        converted = staging / "mesh.nt.gz"
-                        self.turtle_to_ntriples(path, converted)
-                        path = converted
-                    inputs[index] = normalize_mesh(
-                        path, staging / "mesh-unversioned.nt.gz"
-                    )
-                    if inputs[index] != path:
+                    with progress(LOG, "Checking and normalizing MeSH namespaces"):
+                        inputs[index] = normalize_mesh(
+                            prepared, staging / "mesh-unversioned.nt.gz"
+                        )
+                    if inputs[index] != prepared:
                         LOG.info("Normalized versioned MeSH namespaces for loading")
-                        self.run("riot", "--validate", str(inputs[index]))
-            self.run("tdb2.tdbloader", f"--loc={self.database_dir}", *map(str, inputs))
-            self.run(
-                "java",
-                "-cp",
-                str(self.JAR),
-                "jena.textindexer",
-                f"--desc={self.CONFIG}",
-            )
+                        with progress(LOG, "Validating normalized RDF"):
+                            self.run("riot", "--validate", str(inputs[index]))
+            if prepared_backup is not None:
+                supplement = staging / "mesh_inactive_backup.nt"
+                summary = {}
+                with progress(LOG, "Recovering inactive MeSH records from backup"):
+                    count = extract_deleted(
+                        prepared_backup,
+                        deleted,
+                        supplement,
+                        current_source=inputs[0],
+                        stats=summary,
+                    )
+                manifest["inactive_backup"] = summary
+                if deleted is not None:
+                    manifest["inputs"].append(
+                        {"name": deleted.name, "sha256": self.fingerprint(deleted)}
+                    )
+                if count:
+                    with progress(LOG, "Validating inactive backup supplement"):
+                        self.run("riot", "--validate", str(supplement))
+                    inputs.append(supplement)
+            with progress(LOG, f"Loading RDF into triplestore: {self.database_dir}"):
+                self.run(
+                    "tdb2.tdbloader", f"--loc={self.database_dir}", *map(str, inputs)
+                )
+            with progress(LOG, f"Building RDF text index: {self.index_dir}"):
+                self.run(
+                    "java",
+                    "-cp",
+                    str(self.JAR),
+                    "jena.textindexer",
+                    f"--desc={self.CONFIG}",
+                )
             if args.operation == "update":
                 query = staging / "missing-source.rq"
                 query.write_text(
                     f"SELECT DISTINCT ?resource WHERE {{ ?s ?p ?o . FILTER(STRSTARTS(STR(?p), 'http://www.medvik.cz/schema/mesh/vocab/#')) VALUES ?position {{ 0 1 }} BIND(IF(?position = 0, ?s, ?o) AS ?resource) FILTER(isIRI(?resource) && STRSTARTS(STR(?resource), {json.dumps(args.source_ns)})) FILTER NOT EXISTS {{ ?resource ?ep ?eo . FILTER(!STRSTARTS(STR(?ep), 'http://www.medvik.cz/schema/mesh/vocab/#')) }} }} ORDER BY ?resource",
                     encoding="utf-8",
                 )
-                with (self.DATA / "missing-source.tsv").open(
-                    "w", encoding="utf-8"
-                ) as report:
+                with (
+                    progress(LOG, "Checking translation source references"),
+                    (self.DATA / "missing-source.tsv").open(
+                        "w", encoding="utf-8"
+                    ) as report,
+                ):
                     with self._child(
                         [
                             "tdb2.tdbquery",
@@ -429,17 +475,11 @@ class RdfManager:
 
     def dump_gzip(self, command: list[str], target: Path) -> None:
         """Stream a Jena dump through gzip and propagate command failures."""
-        with target.open("xb") as raw:
-            try:
-                with self._child(command, stdout=subprocess.PIPE) as process:
-                    with gzip.GzipFile(fileobj=raw, mode="wb") as output:
-                        shutil.copyfileobj(process.stdout, output)
-                    if process.wait():
-                        raise subprocess.CalledProcessError(process.returncode, command)
-            except BaseException:
-                raw.close()
-                target.unlink()
-                raise
+        if command[0] == "riot":
+            gzip_output(command, target, self._child)
+        else:
+            with progress(LOG, f"Exporting RDF: {target}"):
+                gzip_output(command, target, self._child)
 
     def backup_rdf(self, name: str | None) -> None:
         """Export all RDF graphs into a new host backup file while Fuseki is stopped."""

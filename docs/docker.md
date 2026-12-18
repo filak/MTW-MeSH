@@ -143,7 +143,10 @@ Both Compose installations use these defaults:
 | `MTW_SQLITE_VOLUME` | Live SQLite |
 | `MTW_DATA_VOLUME` | Live RDF |
 
-Import and backup defaults follow `MTW_INSTANCE_DIR`. Override them with
+Set `MTW_DATA_DIR` in `.env` to select a separate host data directory.
+The default is `MTW_INSTANCE_DIR/_data`. It contains imports, backups, exports,
+and translation lookups. Existing files are not moved.
+Import and backup defaults follow this data directory. Override them with
 `MTW_INPUT_DIR` and `MTW_BACKUP_DIR`. Use forward slashes in Windows paths.
 Existing `.env` overrides remain active; change old paths explicitly.
 Host database files are not imported automatically.
@@ -224,8 +227,9 @@ Keep configuration and keys separately when using these files for recovery.
 
 ### Restore
 
-Restore accepts Jena RDF formats, including compressed N-Triples, Turtle, and N-Quads.
-Use N-Quads to retain named graphs. Export raw TDB directories with compatible Jena tools first.
+Restore accepts N-Triples, Turtle, and N-Quads, plain or gzip-compressed.
+All input graphs are merged into the default graph. Graph names are discarded.
+Export raw TDB directories with compatible Jena tools first.
 Use unused destinations. For historical databases, follow
 [UTC migration](database.md#utc-database-migration).
 
@@ -267,15 +271,20 @@ before enabling writes after the update.
 
 Stop writers and take a full backup. Keep the stack stopped.
 Select a fresh `MTW_DATA_VOLUME`. Keep the current SQLite volume and instance.
-Put the new English dataset in `imports/rdf/`:
+Put `mesh_complete.ttl.gz` in `imports/rdf/`. This file already contains the
+official MeSH dataset and the supplied inactive records. You do not need to run
+`get-inactive`. You can also use an equivalent source file prepared separately:
 
 ```text
-docker compose -f compose.install.yaml run --rm --no-deps mtw rdf update --target-year 2027 --mesh /input/rdf/mesh2027.nt.gz --translations /backups/sets/before-update/translation.nt.gz
+docker compose -f compose.install.yaml run --rm --no-deps mtw rdf update --target-year 2027 --mesh /input/rdf/mesh_complete.ttl.gz --backup /backups/sets/before-update/fuseki.nq.gz
 docker compose -f compose.install.yaml run --rm --no-deps mtw instance update-year --target-year 2027
 docker compose -f compose.install.yaml up -d --wait
 ```
 
-Use `translation.nt.gz` from the portable backup set.
+Use `fuseki.nq.gz` from the matching portable backup set.
+If `deleted_mh.txt` is available, put it in `imports/rdf/` and add
+`--deleted /input/rdf/deleted_mh.txt` to the update command.
+If no report is available, omit `--deleted`.
 Do not run the legacy `mtw tools nt2trx` tool for MTW 1.8.0 annual updates.
 English MeSH and reviewed translation inputs also accept `.ttl` and `.ttl.gz`.
 See [RDF input formats](cli.md#rdf-input-formats) for supported inputs and graph limits.

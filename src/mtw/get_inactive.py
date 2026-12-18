@@ -1,33 +1,73 @@
-from SPARQLWrapper import SPARQLWrapper, TURTLE, JSON
+from collections import Counter
+from collections.abc import Iterator
+
+from SPARQLWrapper import SPARQLWrapper, TURTLE, JSON, POST
+import logging
 import time
 from pathlib import Path
 import sys
 from tempfile import NamedTemporaryFile
 
-from rdflib import Graph
+from rdflib import Graph, Literal, URIRef
 from tqdm import tqdm
 
-INACTIVE_QUERY = """
+from mtw.progress import progress
+
+LOG = logging.getLogger("mtw.get_inactive")
+
+PREFIXES = """
 PREFIX meshv: <http://id.nlm.nih.gov/mesh/vocab#>
-PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
-CONSTRUCT { ?s ?p ?o }
-WHERE {
-    ?s meshv:active "false"^^xsd:boolean .
-    ?s ?p ?o .
-}
 """
+MAX_SUBJECTS = 1000
+MAX_BATCH_TRIPLES = 9000
 
 
-def fetch_rdf_page(
-    endpoint_url: str, base_query: str, limit: int = 100, offset: int = 0
-) -> Graph:
-    """Use NLM's working unordered CONSTRUCT pagination."""
-    # ORDER BY makes NLM truncate this query at offset 10,000.
-    paginated_query = f"{base_query.strip()}\nLIMIT {limit} OFFSET {offset}"
-
+def fetch_inactive_subjects(
+    endpoint_url: str, after: str | None = None, limit: int = MAX_SUBJECTS
+) -> list[tuple[URIRef, int]]:
+    """Fetch ordered inactive resource URIs and their expected triple counts."""
+    if not 1 <= limit <= MAX_SUBJECTS:
+        raise ValueError(f"The resource page limit must be 1 to {MAX_SUBJECTS}.")
+    cursor_filter = (
+        f"FILTER(STR(?s) > {Literal(after).n3()})" if after is not None else ""
+    )
+    query = (
+        PREFIXES
+        + "SELECT ?s (COUNT(*) AS ?n) WHERE { "
+        + f"?s meshv:active false . {cursor_filter} ?s ?p ?o . "
+        + f"}} GROUP BY ?s ORDER BY STR(?s) LIMIT {limit}"
+    )
     sparql = SPARQLWrapper(endpoint_url)
-    sparql.setQuery(paginated_query)
+    sparql.setQuery(query)
+    sparql.setReturnFormat(JSON)
+    sparql.setMethod(POST)
+    sparql.setTimeout(60)
+    result = sparql.query().convert()
+    subjects = []
+    for row in result["results"]["bindings"]:
+        if row["s"]["type"] != "uri":
+            raise RuntimeError(
+                "An inactive resource has no URI; cannot advance cursor."
+            )
+        subjects.append((URIRef(row["s"]["value"]), int(row["n"]["value"])))
+    if len(subjects) > limit:
+        raise RuntimeError("The endpoint exceeded the resource page limit.")
+    return subjects
+
+
+def fetch_rdf_batch(endpoint_url: str, subjects: list[URIRef]) -> Graph:
+    """Fetch complete triples for an explicit resource batch using POST."""
+    values = " ".join(subject.n3() for subject in subjects)
+    query = (
+        PREFIXES
+        + "CONSTRUCT { ?s ?p ?o } WHERE { "
+        + f"VALUES ?s {{ {values} }} "
+        + "?s meshv:active false . ?s ?p ?o . }"
+    )
+    sparql = SPARQLWrapper(endpoint_url)
+    sparql.setQuery(query)
     sparql.setReturnFormat(TURTLE)
+    sparql.setMethod(POST)
     sparql.setTimeout(60)
 
     result = sparql.query().convert()
@@ -36,14 +76,12 @@ def fetch_rdf_page(
     return Graph().parse(data=result, format="turtle")
 
 
-def count_matching_triples(endpoint_url: str) -> int | None:
-    count_query = """
-    PREFIX meshv: <http://id.nlm.nih.gov/mesh/vocab#>
-    PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
-
-    SELECT (COUNT(*) AS ?tripleCount)
+def count_matching_totals(endpoint_url: str) -> tuple[int, int]:
+    """Return inactive resource and triple counts; fail if unavailable."""
+    count_query = PREFIXES + """
+    SELECT (COUNT(DISTINCT ?s) AS ?subjects) (COUNT(*) AS ?triples)
     WHERE {
-      ?s meshv:active "false"^^xsd:boolean .
+      ?s meshv:active false .
       ?s ?p ?o .
     }
     """
@@ -51,34 +89,65 @@ def count_matching_triples(endpoint_url: str) -> int | None:
     sparql = SPARQLWrapper(endpoint_url)
     sparql.setQuery(count_query)
     sparql.setReturnFormat(JSON)
+    sparql.setMethod(POST)
     sparql.setTimeout(60)
 
-    try:
+    with progress(LOG, "Counting inactive RDF resources and triples"):
         result = sparql.query().convert()
-        count_str = result["results"]["bindings"][0]["tripleCount"]["value"]
-        return int(count_str)
-    except Exception as e:
-        print(f"Error fetching triple count: {e}")
-        return None
+        row = result["results"]["bindings"][0]
+        subjects, triples = int(row["subjects"]["value"]), int(row["triples"]["value"])
+        if subjects < 0 or triples < subjects or (subjects == 0 and triples != 0):
+            raise RuntimeError("The endpoint returned invalid inactive RDF totals.")
+        return subjects, triples
+
+
+def _batches(
+    subjects: list[tuple[URIRef, int]],
+) -> Iterator[list[tuple[URIRef, int]]]:
+    batch = []
+    triples = 0
+    for subject, count in subjects:
+        if count <= 0 or count > MAX_BATCH_TRIPLES:
+            raise RuntimeError(
+                f"Inactive resource {subject} has {count} triples; "
+                f"the supported range is 1 to {MAX_BATCH_TRIPLES}."
+            )
+        if triples + count > MAX_BATCH_TRIPLES:
+            yield batch
+            batch, triples = [], 0
+        batch.append((subject, count))
+        triples += count
+    if batch:
+        yield batch
 
 
 def retrieve_all_rdf(
     endpoint: str,
-    query: str,
     output_file: str | Path,
-    total_triples: int | None = None,
-    limit: int = 100,
+    *,
+    limit: int = MAX_SUBJECTS,
     delay: float = 1.0,
 ) -> None:
     output_file = Path(output_file)
     if output_file.exists():
+        LOG.info("Using existing inactive RDF file; download skipped: %s", output_file)
         print(f"Using existing file: {output_file}. Skipping download.")
         return
-    if limit <= 0 or delay < 0:
-        raise ValueError("The page limit must be positive and the delay nonnegative.")
+    if not 1 <= limit <= MAX_SUBJECTS or delay < 0:
+        raise ValueError(
+            f"The resource page limit must be 1 to {MAX_SUBJECTS} "
+            "and the delay nonnegative."
+        )
 
-    offset = 0
+    initial_totals = count_matching_totals(endpoint)
+    print(
+        f"Total matching resources: {initial_totals[0]}. "
+        f"Total matching triples: {initial_totals[1]}"
+    )
+    time.sleep(delay)
+    cursor = None
     total_fetched = 0
+    total_subjects = 0
     temporary_path = None
     try:
         with (
@@ -90,25 +159,55 @@ def retrieve_all_rdf(
                 suffix=".part",
                 delete=False,
             ) as f,
-            tqdm(total=total_triples, unit="triple", dynamic_ncols=True) as pbar,
+            tqdm(total=initial_totals[1], unit="triple", dynamic_ncols=True) as pbar,
         ):
             temporary_path = Path(f.name)
             while True:
-                graph = fetch_rdf_page(endpoint, query, limit=limit, offset=offset)
-                if not graph:
-                    break
-
-                # N-Triples is valid Turtle and avoids per-page prefix declarations.
-                f.write(graph.serialize(format="nt"))
-                total_fetched += len(graph)
-                pbar.update(len(graph))
-                offset += limit
+                LOG.info(
+                    "Downloading inactive RDF resource page: after=%s, limit=%s",
+                    cursor,
+                    limit,
+                )
+                subjects = fetch_inactive_subjects(endpoint, cursor, limit)
                 time.sleep(delay)
+                if not subjects:
+                    break
+                for subject, _ in subjects:
+                    if cursor is not None and str(subject) <= cursor:
+                        raise RuntimeError(
+                            "Inactive resource URIs are not strictly increasing."
+                        )
+                    cursor = str(subject)
+                for batch in _batches(subjects):
+                    expected = dict(batch)
+                    graph = fetch_rdf_batch(endpoint, list(expected))
+                    actual = Counter(subject for subject, _, _ in graph)
+                    if actual != expected:
+                        raise RuntimeError(
+                            "Inactive RDF batch does not match expected "
+                            "per-resource triple counts."
+                        )
+                    # N-Triples is valid Turtle without per-page prefix declarations.
+                    f.write(graph.serialize(format="nt"))
+                    total_fetched += len(graph)
+                    total_subjects += len(batch)
+                    LOG.info(
+                        "Downloaded %s triples of %s (%s resources)",
+                        total_fetched,
+                        initial_totals[1],
+                        total_subjects,
+                    )
+                    pbar.update(len(graph))
+                    time.sleep(delay)
 
-            if total_triples is not None and total_fetched != total_triples:
+            final_totals = count_matching_totals(endpoint)
+            if initial_totals != final_totals:
+                raise RuntimeError("Inactive RDF totals changed during the download.")
+            if (total_subjects, total_fetched) != initial_totals:
                 raise RuntimeError(
-                    f"Expected {total_triples} triples, received {total_fetched}. "
-                    "The download is incomplete or the endpoint data changed."
+                    f"Expected {initial_totals[0]} resources and "
+                    f"{initial_totals[1]} triples, received {total_subjects} "
+                    f"resources and {total_fetched} triples. The download is incomplete."
                 )
 
         # Close the temporary file before renaming it on Windows.
@@ -118,19 +217,25 @@ def retrieve_all_rdf(
             temporary_path.unlink(missing_ok=True)
 
     print(f"\nFinished. Total triples written: {total_fetched}")
+    LOG.info("Inactive RDF saved: %s (%s triples)", output_file, total_fetched)
 
 
-def main() -> int:
+def main(output_file: str | Path | None = None) -> int:
     endpoint_url = "https://id.nlm.nih.gov/mesh/sparql"
 
-    output_file_path = Path.cwd() / "mesh_inactive.ttl"
+    if output_file is None:
+        from mtw.paths import instance_directory, rdf_input_path
+
+        output_file = rdf_input_path("mesh_inactive.ttl", instance_directory())
+    output_file_path = Path(output_file)
 
     if output_file_path.exists():
+        LOG.info(
+            "Using existing inactive RDF file; download skipped: %s", output_file_path
+        )
         print(f"Using existing file: {output_file_path}. Skipping download.")
         return 0
     else:
-        sparql_query = INACTIVE_QUERY
-
         proceed = (
             input(
                 f"Query & download the inactive MeSH triples from {endpoint_url} ? (y/n):  "
@@ -139,25 +244,20 @@ def main() -> int:
             .lower()
         )
         if proceed not in ("y", "yes"):
+            LOG.info("Inactive RDF download cancelled")
             print("Aborted.")
         else:
-            print("Counting total triples...")
-            total = count_matching_triples(endpoint_url)
-
-            if total is not None:
-                print(f"Total matching triples: {total}")
-            else:
-                print("Proceeding without total count...")
-
             try:
-                retrieve_all_rdf(
-                    endpoint_url,
-                    sparql_query,
-                    output_file_path,
-                    total_triples=total,
-                    limit=1000,
-                )
+                output_file_path.parent.mkdir(parents=True, exist_ok=True)
+                with progress(LOG, f"Downloading inactive RDF to {output_file_path}"):
+                    retrieve_all_rdf(
+                        endpoint_url,
+                        output_file_path,
+                    )
             except Exception as exc:
+                LOG.error(
+                    "Inactive RDF download failed (%s): %s", type(exc).__name__, exc
+                )
                 print(f"Download failed: {exc}", file=sys.stderr)
                 return 1
 

@@ -4,6 +4,11 @@ import gzip
 from pathlib import Path
 import re
 
+from rdflib import Literal, URIRef
+
+from mtw.files import staged
+from mtw.rdf_io import write_triples
+
 MESH_NAMESPACE = "http://id.nlm.nih.gov/mesh/"
 VERSIONED_MESH = re.compile(r"<http://id\.nlm\.nih\.gov/mesh/[0-9]{4}/")
 
@@ -16,16 +21,32 @@ def _open_source(source: Path):
 def replace_namespaces(
     source: Path, target: Path, pattern: re.Pattern[str], replacement: str
 ) -> int:
-    """Replace URI prefixes line by line and write gzip output."""
-    count = 0
+    """Replace URI prefixes in RDF terms without changing literal text."""
+
+    def iri(value):
+        text = pattern.sub(lambda match: replacement, "<" + str(value) + ">")
+        return URIRef(text[1:-1])
+
+    def transform(triple):
+        return tuple(
+            (
+                iri(term)
+                if isinstance(term, URIRef)
+                else (
+                    Literal(str(term), datatype=iri(term.datatype), normalize=False)
+                    if isinstance(term, Literal) and term.datatype
+                    else term
+                )
+            )
+            for term in triple
+        )
+
     with (
-        _open_source(source) as stream,
-        gzip.open(target, "wt", encoding="utf-8") as output,
+        staged(target) as pending,
+        gzip.open(pending, "wt", encoding="utf-8") as output,
     ):
-        for line in stream:
-            output.write(pattern.sub(lambda match: replacement, line))
-            count += 1
-    return count
+        result = write_triples(source, output, transform)
+    return result["triplesCount"]
 
 
 def normalize_mesh(source: Path, target: Path) -> Path:

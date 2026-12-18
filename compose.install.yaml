@@ -20,9 +20,10 @@ x-app: &app
     MTW_GID: ${MTW_GID:-1000}
   volumes: &app-volumes
     - ${MTW_INSTANCE_DIR:-./instance}:/app/instance
+    - ${MTW_DATA_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data}:/app/instance/_data
     - management-data:/app/instance/db
-    - ${MTW_INPUT_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data/imports}:/input:ro
-    - ${MTW_BACKUP_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data/backups}:/backups
+    - ${MTW_INPUT_DIR:-${MTW_DATA_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data}/imports}:/input:ro
+    - ${MTW_BACKUP_DIR:-${MTW_DATA_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data}/backups}:/backups
 
 x-rdf: &rdf
   image: mtw-mesh:${MTW_VERSION:-1.8.0}
@@ -39,6 +40,7 @@ services:
     command: [instance, prepare]
     volumes:
       - ${MTW_INSTANCE_DIR:-./instance}:/app/instance
+      - ${MTW_DATA_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data}:/app/instance/_data
 
   app-validate:
     <<: *app
@@ -52,10 +54,11 @@ services:
         condition: service_completed_successfully
     volumes:
       - ${MTW_INSTANCE_DIR:-./instance}:/app/instance
+      - ${MTW_DATA_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data}:/app/instance/_data
       - management-data:/app/instance/db
       - fuseki-data:/data:ro
-      - ${MTW_INPUT_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data/imports}:/input:ro
-      - ${MTW_BACKUP_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data/backups}:/backups
+      - ${MTW_INPUT_DIR:-${MTW_DATA_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data}/imports}:/input:ro
+      - ${MTW_BACKUP_DIR:-${MTW_DATA_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data}/backups}:/backups
 
   rdf-init:
     <<: *rdf
@@ -65,10 +68,11 @@ services:
         condition: service_completed_successfully
     volumes:
       - fuseki-data:/data
-      - ${MTW_INPUT_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data/imports}:/input:ro
+      - ${MTW_INPUT_DIR:-${MTW_DATA_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data}/imports}:/input:ro
       - ${MTW_INSTANCE_DIR:-./instance}:/app/instance:ro
+      - ${MTW_DATA_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data}:/app/instance/_data:ro
       - ${MTW_INSTANCE_DIR:-./instance}/logs:/app/instance/logs
-      - ${MTW_INSTANCE_DIR:-./instance}/_data/lookups:/app/instance/_data/lookups
+      - ${MTW_DATA_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data}/lookups:/app/instance/_data/lookups
       - ${MTW_INSTANCE_DIR:-./instance}/temp:/app/instance/temp
       - ${MTW_INSTANCE_DIR:-./instance}/.app.lock:/app/instance/.app.lock
       - ${MTW_INSTANCE_DIR:-./instance}/.worker.lock:/app/instance/.worker.lock
@@ -84,6 +88,7 @@ services:
     volumes:
       - fuseki-data:/data
       - ${MTW_INSTANCE_DIR:-./instance}:/app/instance:ro
+      - ${MTW_DATA_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data}:/app/instance/_data:ro
       - ${MTW_INSTANCE_DIR:-./instance}/logs:/app/instance/logs
     ports:
       - "127.0.0.1:${MTW_FUSEKI_PORT:-3030}:3030"
@@ -104,7 +109,8 @@ services:
     command: [worker]
     volumes:
       - ${MTW_INSTANCE_DIR:-./instance}:/app/instance
-      - ${MTW_INPUT_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data/imports}:/input:ro
+      - ${MTW_DATA_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data}:/app/instance/_data
+      - ${MTW_INPUT_DIR:-${MTW_DATA_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data}/imports}:/input:ro
     depends_on:
       app-init:
         condition: service_completed_successfully
@@ -141,9 +147,10 @@ services:
     profiles: [tools]
     volumes:
       - ${MTW_INSTANCE_DIR:-./instance}:/app/instance
+      - ${MTW_DATA_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data}:/app/instance/_data
       - management-data:/app/instance/db
-      - ${MTW_INPUT_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data/imports}:/input:ro
-      - ${MTW_BACKUP_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data/backups}:/backups
+      - ${MTW_INPUT_DIR:-${MTW_DATA_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data}/imports}:/input:ro
+      - ${MTW_BACKUP_DIR:-${MTW_DATA_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data}/backups}:/backups
     command: [--help]
 
   mtw:
@@ -155,9 +162,10 @@ services:
     volumes:
       - fuseki-data:/data
       - management-data:/app/instance/db
-      - ${MTW_INPUT_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data/imports}:/input:ro
-      - ${MTW_BACKUP_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data/backups}:/backups
+      - ${MTW_INPUT_DIR:-${MTW_DATA_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data}/imports}:/input:ro
+      - ${MTW_BACKUP_DIR:-${MTW_DATA_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data}/backups}:/backups
       - ${MTW_INSTANCE_DIR:-./instance}:/app/instance
+      - ${MTW_DATA_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data}:/app/instance/_data
     command: [--help]
 
 volumes:

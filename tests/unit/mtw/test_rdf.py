@@ -19,39 +19,22 @@ from mtw import rdf
 from application.modules.database_migrations import latest_revision
 import subprocess
 
+pytestmark = pytest.mark.usefixtures("fake_rdf_riot")
+
 
 @pytest.fixture
-def turtle_jena(monkeypatch):
-    """Emulate Jena conversion at the child boundary with a real Turtle parser."""
-    from rdflib import Graph
-
-    converted = []
-
-    @contextmanager
-    def child(command, **kwargs):
-        assert command[:2] == ["riot", "--output=NT"]
-        source = Path(command[2])
-        opener = gzip.open if source.suffix == ".gz" else open
-        with opener(source, "rb") as stream:
-            graph = Graph().parse(stream, format="turtle", publicID=source.as_uri())
-        converted.append(source)
-
-        class Process:
-            stdout = io.BytesIO(graph.serialize(format="nt").encode("utf-8"))
-
-            def wait(self):
-                return 0
-
-        yield Process()
-
-    monkeypatch.setattr(RdfManager, "_child", lambda self, *a, **kw: child(*a, **kw))
-    return converted
+def turtle_jena(fake_rdf_riot):
+    return fake_rdf_riot
 
 
-@pytest.mark.parametrize("suffix", [".ttl", ".ttl.gz"])
+@pytest.mark.parametrize("suffix", [".ttl", ".ttl.gz", ".nq", ".nq.gz"])
 @pytest.mark.parametrize("operation", ["clean", "ensure", "update", "restore"])
-def test_turtle_preparation(arguments, monkeypatch, turtle_jena, suffix, operation):
+def test_turtle_preparation(
+    arguments, monkeypatch, turtle_jena, suffix, operation, caplog
+):
     from rdflib import Graph, Literal, URIRef
+
+    caplog.set_level("INFO", logger="mtw")
 
     source = arguments.mesh.with_name("mesh" + suffix)
     content = (
@@ -59,6 +42,11 @@ def test_turtle_preparation(arguments, monkeypatch, turtle_jena, suffix, operati
         '@prefix p: <http://example.org/> .\nm:D1 p:label """English\nlabel"""@en ; '
         "p:related m:D2 .\n"
     )
+    if suffix.startswith(".nq"):
+        content = (
+            '<http://id.nlm.nih.gov/mesh/2027/D1> <http://example.org/label> "English\\nlabel"@en <http://example.org/graph> .\n'
+            "<http://id.nlm.nih.gov/mesh/2027/D1> <http://example.org/related> <http://id.nlm.nih.gov/mesh/2027/D2> <http://example.org/graph> .\n"
+        )
     opener = gzip.open if suffix.endswith(".gz") else open
     with opener(source, "wt", encoding="utf-8", newline="\n") as output:
         output.write(content)
@@ -71,23 +59,23 @@ def test_turtle_preparation(arguments, monkeypatch, turtle_jena, suffix, operati
     if operation == "update":
         arguments.translations = source.with_name("translation" + suffix)
         with opener(arguments.translations, "wt", encoding="utf-8") as output:
-            output.write('<urn:s> <urn:p> "Překlad"@cs .')
+            output.write(
+                '<urn:s> <urn:p> "Překlad"@cs'
+                + (" <urn:graph>" if suffix.startswith(".nq") else "")
+                + " ."
+            )
     temporary_inputs = []
 
     def run(*command):
         if command[0] != "tdb2.tdbloader":
             return
         loaded = Path(command[2])
-        if operation == "restore":
-            assert loaded == source
-        else:
-            temporary_inputs.append(loaded)
+        assert loaded != source
+        temporary_inputs.append(loaded)
         with (
             gzip.open(loaded, "rb") if loaded.suffix == ".gz" else loaded.open("rb")
         ) as stream:
-            graph = Graph().parse(
-                stream, format="turtle" if operation == "restore" else "nt"
-            )
+            graph = Graph().parse(stream, format="nt")
         namespace = "http://id.nlm.nih.gov/mesh/" + (
             "2027/" if operation == "restore" else ""
         )
@@ -102,7 +90,13 @@ def test_turtle_preparation(arguments, monkeypatch, turtle_jena, suffix, operati
             URIRef(namespace + "D2"),
         ) in graph
         if operation == "update":
-            assert command[3] == str(arguments.translations)
+            assert command[3] != str(arguments.translations)
+            temporary_inputs.append(Path(command[3]))
+            with gzip.open(command[3], "rb") as stream:
+                assert (
+                    Literal("Překlad", lang="cs")
+                    in Graph().parse(stream, format="nt").objects()
+                )
 
     monkeypatch.setattr(manage, "run", run)
 
@@ -127,7 +121,9 @@ def test_turtle_preparation(arguments, monkeypatch, turtle_jena, suffix, operati
         manage.ensure(arguments)
     else:
         manage.prepare(arguments)
-    assert len(turtle_jena) == (0 if operation == "restore" else 1)
+    assert len(
+        [call for call in turtle_jena if "--output=NT" in call or "--output=NQ" in call]
+    ) == (2 if operation == "update" else 1)
     assert source.read_bytes() == original
     assert all(not path.exists() for path in temporary_inputs)
     metadata = json.loads((manage.DATA / "ready.json").read_text())
@@ -135,6 +131,11 @@ def test_turtle_preparation(arguments, monkeypatch, turtle_jena, suffix, operati
         "name": source.name,
         "sha256": manage.fingerprint(source),
     }
+    assert "Computing RDF checksum" in caplog.text
+    assert "Converting RDF" in caplog.text
+    assert "Loading RDF into triplestore" in caplog.text
+    assert "Building RDF text index" in caplog.text
+    assert "completed" in caplog.text
 
 
 @pytest.mark.parametrize("suffix", [".ttl", ".ttl.gz", ".nt", ".nt.gz"])
@@ -436,6 +437,124 @@ def test_update_requires_one_translation_source(arguments, backup, translations)
         manage.prepare(arguments)
 
 
+def test_update_report_requires_backup(arguments):
+    arguments.operation = "update"
+    arguments.translations = Path("translation.nt")
+    arguments.deleted = Path("deleted_mh.txt")
+    with pytest.raises(ValueError, match="--deleted requires update with --backup"):
+        manage.prepare(arguments)
+    assert not (manage.DATA / "preparing").exists()
+
+
+@pytest.mark.parametrize("missing", [False, True])
+def test_update_rejects_bad_report_before_preparation(arguments, missing):
+    arguments.operation = "update"
+    arguments.backup = Path("backup.nq.gz")
+    arguments.deleted = arguments.mesh.with_name("deleted_mh.txt")
+    if not missing:
+        arguments.deleted.write_text("Language\tDescriptorUI\nENG\tD1\n")
+    with pytest.raises(FileNotFoundError if missing else ValueError):
+        manage.prepare(arguments)
+    assert not (manage.DATA / "preparing").exists()
+
+
+@pytest.mark.parametrize("report", [False, True])
+@pytest.mark.parametrize(
+    "suffix", [".nt", ".nt.gz", ".ttl", ".ttl.gz", ".nq", ".nq.gz"]
+)
+def test_update_complete_source_preserves_backup_inactive(
+    arguments, monkeypatch, suffix, report
+):
+    from rdflib import Graph, Literal, URIRef
+
+    base = "http://id.nlm.nih.gov/mesh/"
+    vocab = base + "vocab#"
+    arguments.operation = "update"
+    arguments.mesh = arguments.mesh.with_name("mesh_complete.ttl.gz")
+    with gzip.open(arguments.mesh, "wt", encoding="utf-8") as stream:
+        stream.write(
+            f"<{base}D1> <{vocab}active> false .\n"
+            f'<{base}D1> <{vocab}prefLabel> "Current inactive label"@en .\n'
+            f"<{base}D3> <{vocab}active> true .\n"
+        )
+    statements = [
+        f'<{base}D1> <{vocab}active> "false"^^<http://www.w3.org/2001/XMLSchema#boolean>',
+        f'<{base}D1> <{vocab}prefLabel> "Old inactive label"@en',
+        f'<{base}D2> <{vocab}active> "false"^^<http://www.w3.org/2001/XMLSchema#boolean>',
+        f"<{base}D2> <{vocab}concept> <{base}M2>",
+        f"<{base}M2> <{vocab}term> <{base}T2>",
+        f'<{base}T2> <{vocab}prefLabel> "Preserved term"@en',
+        f'<{base}D4> <{vocab}active> "true"^^<http://www.w3.org/2001/XMLSchema#boolean>',
+        f'<{base}D4> <{vocab}prefLabel> "Newly deleted"@en',
+        f'<{base}D2> <http://www.medvik.cz/schema/mesh/vocab/#label> "Překlad"@cs',
+    ]
+    arguments.backup = arguments.mesh.with_name("backup" + suffix)
+    opener = gzip.open if suffix.endswith(".gz") else open
+    with opener(arguments.backup, "wt", encoding="utf-8") as stream:
+        stream.write(
+            "\n".join(
+                statement
+                + (" <urn:old-graph>" if suffix.startswith(".nq") else "")
+                + " ."
+                for statement in statements
+            )
+        )
+    if report:
+        arguments.deleted = arguments.mesh.with_name("deleted_mh.txt")
+        arguments.deleted.write_text(
+            "Language\tDescriptorUI\tConceptUI\tString\nENG\tD4\t\tNewly deleted\n"
+        )
+    original = arguments.backup.read_bytes()
+    loaded = Graph()
+    loader_inputs = []
+
+    def run(*command):
+        if command[0] == "tdb2.tdbloader":
+            for filename in command[2:]:
+                path = Path(filename)
+                loader_inputs.append(path)
+                opener = gzip.open if path.suffix == ".gz" else open
+                with opener(path, "rb") as stream:
+                    loaded.parse(stream, format="nt")
+
+    @contextmanager
+    def query(command, **kwargs):
+        if command[0] == "riot":
+            with RdfManager._child(manage, command, **kwargs) as process:
+                yield process
+            return
+
+        class Process:
+            def wait(self):
+                return 0
+
+        kwargs["stdout"].write("?resource\n")
+        yield Process()
+
+    monkeypatch.setattr(manage, "run", run)
+    monkeypatch.setattr(manage, "_child", query)
+    manage.prepare(arguments)
+    assert (URIRef(base + "D2"), URIRef(vocab + "active"), Literal(False)) in loaded
+    assert Literal("Preserved term", lang="en") in loaded.objects()
+    assert Literal("Překlad", lang="cs") in loaded.objects()
+    assert Literal("Current inactive label", lang="en") in loaded.objects()
+    assert Literal("Old inactive label", lang="en") not in loaded.objects()
+    deleted_values = list(loaded.objects(URIRef(base + "D4"), URIRef(vocab + "active")))
+    assert deleted_values == ([Literal(False)] if report else [])
+    assert (
+        Literal("[OBSOLETE] Newly deleted", lang="en") in loaded.objects()
+    ) == report
+    assert arguments.backup.read_bytes() == original
+    assert all(not path.exists() for path in loader_inputs)
+    metadata = json.loads((manage.DATA / "ready.json").read_text())
+    assert metadata["inactive_backup"]["inactive_subjects"] == 2
+    assert metadata["inactive_backup"]["report_subjects"] == int(report)
+    assert [entry["name"] for entry in metadata["inputs"]] == [
+        arguments.mesh.name,
+        arguments.backup.name,
+    ] + (["deleted_mh.txt"] if report else [])
+
+
 def test_missing_local_mesh_prevents_loading(arguments, monkeypatch):
     arguments.mesh = None
     monkeypatch.setattr(manage, "run", lambda *args: pytest.fail("Jena must not run"))
@@ -537,9 +656,7 @@ def test_sqlite_restore_ownership(tmp_path, monkeypatch, euid, configured):
 
 
 @pytest.mark.parametrize("suffix", [".nq", ".nq.gz"])
-def test_extract_fuseki_backup_retains_only_default_graph_translations(
-    tmp_path, suffix
-):
+def test_extract_fuseki_backup_flattens_all_translation_graphs(tmp_path, suffix):
     source = tmp_path / ("backup" + suffix)
     target = tmp_path / "translation.nt.gz"
     data = (
@@ -558,7 +675,8 @@ def test_extract_fuseki_backup_retains_only_default_graph_translations(
 
     with gzip.open(target, "rt", encoding="utf-8") as stream:
         triples = Graph().parse(data=stream.read(), format="nt")
-    assert len(triples) == 3
+    assert len(triples) == 4
+    assert Literal("Named") in set(triples.objects())
     assert (
         URIRef("urn:mesh"),
         URIRef("http://www.medvik.cz/schema/mesh/vocab/#label"),
@@ -572,7 +690,6 @@ def test_extract_fuseki_backup_retains_only_default_graph_translations(
     "data",
     [
         '<urn:s> <urn:p> "English" .\n',
-        '<urn:s> <http://www.medvik.cz/schema/mesh/vocab/#label> "Named" <urn:g> .\n',
         '<urn:s> <http://www.medvik.cz/schema/mesh/vocab/#label> "Valid" .\ninvalid\n',
     ],
 )
@@ -687,12 +804,18 @@ def test_jena_children_share_base_and_preserve_parent(tmp_path, monkeypatch, dum
     assert os.environ["FUSEKI_BASE"] == "parent-value"
 
 
+@pytest.mark.parametrize("override", [False, True])
 @pytest.mark.parametrize("location", ["filename", "relative", "absolute"])
-def test_preparation_input_paths(tmp_path, monkeypatch, location):
+def test_preparation_input_paths(tmp_path, monkeypatch, location, override):
     caller = tmp_path / "caller"
     caller.mkdir()
     monkeypatch.chdir(caller)
     settings = native_settings(tmp_path, "--fuseki-base", str(tmp_path / "runtime"))
+    monkeypatch.delenv("MTW_DATA_DIR", raising=False)
+    data = settings.instance_dir / "_data"
+    if override:
+        data = tmp_path / "external-data"
+        monkeypatch.setenv("MTW_DATA_DIR", str(data))
     paths = {
         "mesh": Path("mesh.nt"),
         "backup": Path("snapshot.nq.gz"),
@@ -700,12 +823,12 @@ def test_preparation_input_paths(tmp_path, monkeypatch, location):
     }
     if location == "relative":
         paths = {name: Path("inputs") / path for name, path in paths.items()}
-        expected = caller / "inputs"
+        expected = data / "inputs"
     elif location == "absolute":
         paths = {name: tmp_path / "external" / path for name, path in paths.items()}
         expected = tmp_path / "external"
     else:
-        expected = settings.instance_dir / "_data/imports/rdf"
+        expected = data / "imports/rdf"
         # A caller file must not shadow the selected instance's input file.
         (caller / "mesh.nt").touch()
     args = argparse.Namespace(
@@ -873,6 +996,11 @@ def test_native_preparation_normalizes_mesh(
         "name": arguments.mesh.name,
         "sha256": mesh_sha256,
     }
+    if operation == "update":
+        assert metadata["inputs"][1] == {
+            "name": arguments.backup.name,
+            "sha256": manager.fingerprint(arguments.backup),
+        }
     mesh_input = next(call[2] for call in calls if call[0] == "tdb2.tdbloader")
     assert ("riot", "--validate", mesh_input) in calls
     if mesh_kind != "unversioned":
@@ -1030,8 +1158,14 @@ def test_custom_assembler_configuration_precedence(tmp_path, monkeypatch, source
     assert selected.index_dir == tmp_path / "indexes/mesh2027"
 
 
-@pytest.mark.parametrize("name", ["ASSEMBLER_PATHS", "DATA_DIR"])
-@pytest.mark.parametrize("source", ["ini", "environment"])
+@pytest.mark.parametrize(
+    "name,source",
+    [
+        ("ASSEMBLER_PATHS", "ini"),
+        ("ASSEMBLER_PATHS", "environment"),
+        ("DATA_DIR", "ini"),
+    ],
+)
 def test_obsolete_storage_settings_fail_with_guidance(
     tmp_path, monkeypatch, name, source
 ):

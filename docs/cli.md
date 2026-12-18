@@ -57,14 +57,21 @@ Check that `INSTANCE/conf/mesh_tree_top_<language>.json` exists for the configur
 
 Use `--instance-dir PATH` or `MTW_INSTANCE_DIR`. The default is `instance` in the
 current directory. Use an absolute path for scheduled tasks and production services.
+Use `MTW_DATA_DIR` to select a separate data directory. If it is unset or empty,
+the data directory is `INSTANCE/_data`. Relative environment paths start in the
+current directory. This setting applies to imports, tool outputs, exports,
+translation lookups, and default backups. Existing files are not moved.
+Set the same value for management commands, standalone tools, the app, and the worker.
+`MTW_DATA_DIR` does not select Fuseki storage. Use `FUSEKI_BASE` for that storage.
 Use `--config PATH` or `MTW_CONFIG` to select the main INI. The default is
 `INSTANCE/conf/mtw.ini`.
 The Windows executable uses the same defaults and environment variables.
 The Windows executable rejects `mtw-dist.ini` as the active server configuration.
 If the selected INI is missing, app and worker startup fails with a preparation
 instruction. Use `--config` to select an alternative INI explicitly.
-Explicit CLI paths are relative to the current directory, except for RDF input
-filenames without a directory (see [RDF input filenames](#rdf-input-filenames)). Paths from INI settings
+Explicit CLI paths are relative to the current directory, except for RDF inputs
+and standalone tool paths (see [RDF input filenames](#rdf-input-filenames) and
+the [tools reference](../src/tools/README.md)). Paths from INI settings
 are relative to the selected INI directory. Common options can follow a subcommand.
 When migrating a legacy wrapper, change `--config conf/mtw.ini` to
 `--config instance/conf/mtw.ini` from the package directory, or omit it
@@ -79,7 +86,7 @@ For native commands, use the INI or environment variables instead of `.env`.
 
 | CLI option | Environment | INI `[management]` | Default |
 | --- | --- | --- | --- |
-| `--backup-dir` | `MTW_BACKUP_DIR` | `BACKUP_DIR` | `INSTANCE/_data/backups` |
+| `--backup-dir` | `MTW_BACKUP_DIR` | `BACKUP_DIR` | `MTW_DATA_DIR/backups` |
 | `--management-dir` | `MTW_MANAGEMENT_DIR` | `MANAGEMENT_DIR` | `INSTANCE/db` |
 | `--jena-home` | `JENA_HOME` | `JENA_HOME` | `./jena` |
 | `--fuseki-home` | `FUSEKI_HOME` | `FUSEKI_HOME` | `./fuseki` |
@@ -95,6 +102,7 @@ directory. With `JAVA_HOME`, the CLI selects `bin/java.exe` on Windows or
 `bin/java` on Linux. If the selected executable cannot run, the command fails.
 It does not try a lower-priority setting.
 Environment settings do not need matching entries in `[management]`.
+The obsolete `[management] DATA_DIR` setting remains unsupported.
 
 Set `[management] JAVA_OPTIONS` for JVM options used by all native RDF commands,
 including Fuseki serving. For example:
@@ -151,7 +159,8 @@ Dataset names must start with an ASCII letter or digit. Remaining characters
 can be ASCII letters, digits, underscores, hyphens, or periods.
 Configure native services and maintenance commands with the same base directory.
 CLI input and output paths remain relative to the command's original working directory,
-except for [RDF input filenames](#rdf-input-filenames) without a directory.
+except for [RDF input paths](#rdf-input-filenames) and
+[standalone tool paths](../src/tools/README.md).
 All `mtw rdf` commands and `mtw backup` validate the selected assembler against
 `SPARQL_DATASET` and use the matching storage paths.
 For example, `mtw --assembler instance/conf/mesh-custom.ttl rdf serve` selects a
@@ -266,7 +275,7 @@ Do not use the worker's `--relax` option in private mode.
 | `mtw rdf backup [--name NAME.nq.gz]` | Dump all graphs from a stopped triplestore. |
 | `mtw rdf rebuild-lookup` | Recreate the translation duplicate lookup for an existing dataset. |
 | `mtw rdf update --target-year YEAR --mesh FILE --translations FILE` | Combine new English RDF with retained translations. |
-| `mtw rdf update --target-year YEAR --mesh FILE --backup FILE` | Combine new English RDF with retained full MTW dataset backup. |
+| `mtw rdf update --target-year YEAR --mesh FILE --backup FILE [--deleted FILE]` | Combine prepared English RDF with inactive source records and translations retained from a full backup. |
 | `mtw rdf serve [--ui]` | Serve completed RDF storage. Use the anonymous UI only on loopback. |
 | `mtw instance set-admin --worker` | Rotate only the worker API key in the existing administrator file. Restart both services. |
 | `mtw tools COMMAND` | Run a [standalone RDF tool](../src/tools/README.md) without instance configuration. |
@@ -284,17 +293,28 @@ It prints `STOPPED` and returns exit code `1` when the configured endpoint refus
 the connection. Other failures, including timeouts and HTTP errors, log an error
 and return exit code `1`.
 
+### Progress and logs
+
+RDF commands and standalone tools report operation phases to the console and
+`INSTANCE/logs/mtw_cli.log`. They report the start, outcome, and elapsed time.
+During a long phase, an activity message appears every 30 seconds.
+Downloads also report page counts. Activity messages do not indicate a percentage.
+Standalone tools can create the log directory without a prepared instance or INI.
+
 ### RDF input formats
 
 | Input | Supported formats |
 | --- | --- |
-| `clean --mesh`, initial `ensure`, `update --mesh`, configured `MESH_FILE` | N-Triples (`.nt`, `.nt.gz`) and Turtle (`.ttl`, `.ttl.gz`) |
-| `update --translations` | N-Triples (`.nt`, `.nt.gz`) and Turtle (`.ttl`, `.ttl.gz`) |
+| `clean --mesh`, initial `ensure`, `update --mesh`, configured `MESH_FILE` | N-Triples, Turtle, and N-Quads; plain or gzip-compressed |
+| `update --translations` | N-Triples, Turtle, and N-Quads; plain or gzip-compressed |
 | `update --backup` | N-Triples, Turtle, and N-Quads (`.nq`, `.nq.gz`) |
-| `restore --backup` | Jena RDF input formats, including plain or gzip-compressed N-Triples, Turtle, and N-Quads |
+| `restore --backup` | N-Triples, Turtle, and N-Quads; plain or gzip-compressed |
 
 Use the extension for the file's actual RDF serialization. Renaming a file does
 not convert it. Malformed RDF is rejected before loading.
+Use `.nt`, `.ttl`, `.nq`, or the matching `.gz` extension.
+All input graphs are merged into the default graph. Graph names are discarded.
+The same RDF formats are supported by the RDF-input [standalone tools](../src/tools/README.md).
 
 When `mtw rdf clean`, initial `mtw rdf ensure`, or `mtw rdf update` initialize
 storage, they replace versioned URI prefixes `http://id.nlm.nih.gov/mesh/<year>/` with
@@ -313,14 +333,38 @@ translation triples as `translation.nt.gz`. The translation file is accepted by
 
 `mtw rdf update --backup FILE` extracts translations from a full Fuseki backup.
 It accepts the formats listed above and selects only
-`http://www.medvik.cz/schema/mesh/vocab/#` predicates. For N-Quads, it selects
-only the default graph. Named graphs and old English triples are not imported.
+`http://www.medvik.cz/schema/mesh/vocab/#` predicates from all input graphs.
+Translation extraction excludes old English triples. Graph names are discarded.
+
+`--mesh` also accepts `mesh_complete.ttl.gz`. This prepared file already contains
+official MeSH and the inactive records supplied with that release. Do not add a
+separate `get-inactive` output when using this file.
+
+With `--backup`, update also retains official backup records marked
+`meshv:active false` and their required linked concepts and terms.
+Add `--deleted deleted_mh.txt` to recover additional deleted records identified
+by the report. The report is optional. It must contain tab-separated `Language`,
+`DescriptorUI`, `ConceptUI`, and `String` columns. Only `ENG` rows are used.
+`--deleted` requires `--backup`. Bare report filenames resolve under
+`MTW_DATA_DIR/imports/rdf/`. Other relative report paths start in `MTW_DATA_DIR`.
+Missing or invalid reports and report identifiers absent from the backup fail.
+Inactive backup recovery requires unversioned NLM MeSH resource IRIs.
+
+The new source supplies the official values for resources it contains.
+Update rejects active/inactive disagreements between the new source and recovered
+records. Without a report, update retains known inactive records but does not
+identify additional deletions from the difference between the datasets.
+Recovery counts and supplied report checksums are recorded in `ready.json`.
+Update uses local files. It does not run `get-inactive` or download RDF.
+
 Use exactly one of `--backup` and `--translations`.
+Use `--backup` for existing installations that must preserve inactive source data.
+With `--translations`, all required inactive source data must be in `--mesh`.
 For example, `mtw rdf update --target-year 2027 --mesh mesh2027.ttl.gz --translations translation.ttl.gz`
 accepts two Turtle graphs without a separate conversion command.
 `mtw rdf restore --backup FILE.nq.gz` restores a full dataset without this splitter.
-Restore does not normalize MeSH namespaces. Turtle and N-Triples restore triples
-into the default graph. Use N-Quads backups to preserve named graphs.
+Restore does not normalize MeSH namespaces. All formats restore triples into
+the default graph. N-Quads graph names are not preserved.
 Use native backend backup and restore
 procedures for MSSQL and PostgreSQL. Portable bundles currently require SQLite.
 Do not treat backend selection as data conversion.
@@ -333,7 +377,7 @@ Descriptor and qualifier translations have separate uniqueness checks.
 Comparison ignores case and preserves accents. Existing imported duplicates are
 retained and their group count is reported.
 Each successful rebuild also writes a CSV report and logs its path:
-`INSTANCE/_data/lookups/<dataset>-duplicates_YYYY-MM-DD_HH-MM-SS_ffffffZ.csv`.
+`MTW_DATA_DIR/lookups/<dataset>-duplicates_YYYY-MM-DD_HH-MM-SS_ffffffZ.csv`.
 The timestamp uses UTC. Reports use UTF-8 with a byte order mark.
 Each report lists the labels and term, concept, and descriptor URIs for all
 duplicate groups. The `preferred` field identifies preferred terms within each
@@ -341,7 +385,7 @@ concept. If there are no duplicates, the file contains only the header.
 Existing report files are retained. Completed `rdf ensure` does not create a report.
 
 Use the [duplicate lookup analysis query](translation-duplicates.sql) to inspect
-these groups in `INSTANCE/_data/lookups/<SPARQL_DATASET>.sqlite3`. The query lists
+these groups in `MTW_DATA_DIR/lookups/<SPARQL_DATASET>.sqlite3`. The query lists
 each matching label, term, concept, and descriptor. It uses the same stored keys
 and distinct-term counting rule as the reported count.
 The maintained query is packaged in `shared/templates/sql/translation-duplicates.sql`.
@@ -358,7 +402,7 @@ still requires the documented preparation recovery operation.
 
 Before using the updated complete Docker Compose installation, run
 `mtw instance prepare` with the matching version through its `app-prepare` service.
-The lookup is stored under `INSTANCE/_data/lookups/`. Do not copy an old lookup
+The lookup is stored under `MTW_DATA_DIR/lookups/`. Do not copy an old lookup
 over a current installation. Missing, stale, or unsynchronized lookups block
 translation term edits until a successful rebuild.
 
@@ -386,12 +430,13 @@ process listings and shell history.
 ### RDF input filenames
 
 For `mtw rdf` commands, a filename without a directory in `--mesh`,
-`--translations`, or `--backup` selects a file in the selected instance's
-`_data/imports/rdf` directory. The CLI does not search the current directory.
+`--translations`, or `--backup` selects a file in
+`MTW_DATA_DIR/imports/rdf`, which defaults to `INSTANCE/_data/imports/rdf`.
+The CLI does not search the current directory.
 Supply each filename explicitly. The CLI does not select files automatically.
 
-Paths with a directory, such as `imports/mesh2027.nt.gz`, remain relative to the
-current directory. Absolute paths remain supported. To select a file in the
+Relative paths with a directory, such as `imports/rdf/mesh2027.nt.gz`, start in
+`MTW_DATA_DIR`. Absolute paths remain supported. To select a file in the
 current directory, use its absolute path. `MESH_FILE` in the INI remains relative
 to the selected INI directory. `--management-db` keeps its existing path rules.
 

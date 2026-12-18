@@ -37,6 +37,7 @@ Keep configuration, namespaces, private administrator file, and
 Create `instance/_data/imports/rdf/` and `instance/_data/imports/db/`
 relative to the repository root.
 If `MTW_INSTANCE_DIR` is set in `.env`, use its `_data/imports/` directory.
+If `MTW_DATA_DIR` is set in `.env`, use its `imports/` directory.
 If `MTW_INPUT_DIR` is set in `.env`, use that directory instead.
 Put `mesh-backup.nq.gz` in the `rdf/` subdirectory.
 Put `mtw-backup.bak` in the `db/` subdirectory.
@@ -66,17 +67,21 @@ docker compose run --rm --no-deps mtw backup --name before-update
 ```
 
 Keep services stopped. Select a fresh `MTW_DATA_VOLUME` in `.env`.
-Keep the old volume for rollback. Use `translation.nt.gz` from the backup set.
+Keep the old volume for rollback. Use `fuseki.nq.gz` from the matching backup set.
 Create `instance/_data/imports/rdf/` relative to the repository root.
 If `MTW_INSTANCE_DIR` is set in `.env`, use its `_data/imports/rdf/` directory.
+If `MTW_DATA_DIR` is set in `.env`, use its `imports/rdf/` directory.
 If `MTW_INPUT_DIR` is set in `.env`, use its `rdf/` subdirectory instead.
-Put the new English RDF file `mesh2027.nt.gz` in this directory:
+Put `mesh_complete.ttl.gz` in this directory. It already contains the supplied
+inactive records. You do not need to run `get-inactive` for this file:
 
 ```text
-docker compose run --rm --no-deps mtw rdf update --target-year 2027 --mesh /input/rdf/mesh2027.nt.gz --translations /backups/sets/before-update/translation.nt.gz
+docker compose run --rm --no-deps mtw rdf update --target-year 2027 --mesh /input/rdf/mesh_complete.ttl.gz --backup /backups/sets/before-update/fuseki.nq.gz
 ```
 
-For MTW 1.8.0, use the translation file from the portable backup.
+For MTW 1.8.0, use the full RDF dump from the matching portable backup.
+If a deletion report is available, put it in the same import directory and add
+`--deleted /input/rdf/deleted_mh.txt`. Otherwise omit `--deleted`.
 Do not run the legacy `mtw tools nt2trx` tool for this workflow.
 See [CLI input limits](cli.md#commands) for legacy N-Triples inputs.
 

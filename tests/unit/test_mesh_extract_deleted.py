@@ -48,7 +48,7 @@ def test_report_uses_unique_english_identifiers_and_terms(extractor, inputs):
     assert terms == {"D1": {'A "quoted" term\\path'}, "D2": {"Second"}}
 
 
-def test_single_pass_preserves_rdf_and_source_order(extractor, inputs, monkeypatch):
+def test_preserves_rdf_and_source_order(extractor, inputs, monkeypatch):
     source, report, output = inputs
     label = Literal('A "quoted" term\\path', lang="en").n3()
     unchanged = [
@@ -71,7 +71,7 @@ def test_single_pass_preserves_rdf_and_source_order(extractor, inputs, monkeypat
 
     total = extractor.extract_deleted(source, report, output)
 
-    open_archive.assert_called_once()
+    assert open_archive.call_count >= 1
     text = output.read_text(encoding="utf-8")
     for line in unchanged:
         assert line in text
@@ -154,24 +154,149 @@ def test_invalid_report_is_rejected_before_output(extractor, inputs):
     assert not output.exists()
 
 
-def test_no_english_rows_skips_archive(extractor, inputs, monkeypatch):
+def test_no_english_rows_still_retains_inactive_backup_records(extractor, inputs):
     source, report, output = inputs
     report.write_text(
         "Language\tDescriptorUI\tConceptUI\tString\nCZE\tD1\tM1\tTerm\n",
         encoding="utf-8",
     )
-    monkeypatch.setattr(extractor.gzip, "open", Mock(side_effect=AssertionError))
-    assert extractor.extract_deleted(source, report, output) == 0
-    assert output.read_bytes() == b""
+    write_gzip(
+        source,
+        f'<{BASE}D4> <{BASE}vocab#active> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> .\n',
+    )
+    assert extractor.extract_deleted(source, report, output) == 1
+    assert URIRef(BASE + "D4") in Graph().parse(output, format="nt").subjects()
 
 
-def test_main_reports_failure(extractor, inputs, monkeypatch, capsys, caplog):
+def test_without_report_retains_inactive_records_and_linked_data(extractor, inputs):
+    source, _, output = inputs
+    write_gzip(
+        source,
+        f'<{BASE}T1> <{BASE}vocab#prefLabel> "Old term"@en .\n'
+        f"<{BASE}M1> <{BASE}vocab#preferredTerm> <{BASE}T1> .\n"
+        f"<{BASE}D1> <{BASE}vocab#preferredConcept> <{BASE}M1> .\n"
+        f'<{BASE}D1> <{BASE}vocab#active> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> .\n'
+        f'<{BASE}D2> <{RDFS.label}> "Unrelated active record"@en .\n'
+        f'<{BASE}D1> <http://www.medvik.cz/schema/mesh/vocab/#label> "Translation"@cs .\n',
+    )
+    extractor.extract_deleted(source, None, output)
+    graph = Graph().parse(output, format="nt")
+    assert len(graph) == 4
+    assert Literal("Old term", lang="en") in graph.objects()
+    assert Literal("Unrelated active record", lang="en") not in graph.objects()
+    assert Literal("Translation", lang="cs") not in graph.objects()
+
+
+def test_report_adds_new_deletions_and_replaces_active_true(extractor, inputs):
+    source, report, output = inputs
+    write_gzip(
+        source,
+        f'<{BASE}D1> <{RDFS.label}> "Old"@en .\n'
+        f"<{BASE}M1> <{RDF.type}> <{BASE}vocab#Concept> .\n"
+        f'<{BASE}D2> <{RDFS.label}> "Second"@en .\n'
+        f'<{BASE}D2> <{BASE}vocab#active> "true"^^<http://www.w3.org/2001/XMLSchema#boolean> .\n'
+        f'<{BASE}D4> <{BASE}vocab#active> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> .\n',
+    )
+    extractor.extract_deleted(source, report, output)
+    graph = Graph().parse(output, format="nt")
+    active = URIRef(BASE + "vocab#active")
+    for identifier in ("D1", "M1", "D2", "D4"):
+        assert list(graph.objects(URIRef(BASE + identifier), active)) == [
+            Literal(False)
+        ]
+    assert Literal("[OBSOLETE] Second", lang="en") in graph.objects()
+
+
+def test_current_source_wins_for_shared_concepts_and_terms(extractor, inputs):
+    source, _, output = inputs
+    write_gzip(
+        source,
+        f'<{BASE}D1> <{BASE}vocab#active> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> .\n'
+        f"<{BASE}D1> <{BASE}vocab#concept> <{BASE}M1> .\n"
+        f"<{BASE}M1> <{BASE}vocab#term> <{BASE}T1> .\n"
+        f'<{BASE}T1> <{RDFS.label}> "Stale label"@en .\n',
+    )
+    current = output.with_name("current.nt")
+    current.write_text(f'<{BASE}T1> <{RDFS.label}> "Current label"@en .\n')
+    extractor.extract_deleted(source, None, output, current_source=current)
+    graph = Graph().parse(output, format="nt")
+    assert len(graph) == 3
+    assert not list(graph.triples((URIRef(BASE + "T1"), None, None)))
+    assert (
+        URIRef(BASE + "M1"),
+        URIRef(BASE + "vocab#term"),
+        URIRef(BASE + "T1"),
+    ) in graph
+
+
+def test_active_status_conflict_preserves_output(extractor, inputs):
+    source, _, output = inputs
+    inactive = f'<{BASE}D1> <{BASE}vocab#active> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> .\n'
+    write_gzip(source, inactive)
+    current = output.with_name("current.nt")
+    current.write_text(inactive.replace('"false"', '"true"'))
+    output.write_bytes(b"previous result")
+    with pytest.raises(ValueError, match="Inactive status conflicts.*D1"):
+        extractor.extract_deleted(source, None, output, current_source=current)
+    assert output.read_bytes() == b"previous result"
+
+
+def test_report_missing_backup_identifiers_fails(extractor, inputs):
+    source, report, output = inputs
+    write_gzip(source, f'<{BASE}D1> <{RDFS.label}> "Old"@en .\n')
+    with pytest.raises(ValueError, match="Deletion report identifiers missing.*D2.*M1"):
+        extractor.extract_deleted(source, report, output)
+    assert not output.exists()
+
+
+def test_missing_linked_resource_does_not_publish_output(extractor, inputs):
+    source, _, output = inputs
+    write_gzip(
+        source,
+        f'<{BASE}D1> <{BASE}vocab#active> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> .\n'
+        f"<{BASE}D1> <{BASE}vocab#concept> <{BASE}M1> .\n",
+    )
+    output.write_bytes(b"previous result")
+    with pytest.raises(ValueError, match="Linked MeSH resources missing.*M1"):
+        extractor.extract_deleted(source, None, output)
+    assert output.read_bytes() == b"previous result"
+    assert not list(output.parent.glob("*.part"))
+
+
+def test_current_source_can_supply_a_missing_linked_resource(extractor, inputs):
+    source, _, output = inputs
+    write_gzip(
+        source,
+        f'<{BASE}D1> <{BASE}vocab#active> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> .\n'
+        f"<{BASE}D1> <{BASE}vocab#concept> <{BASE}M1> .\n",
+    )
+    current = output.with_name("current.nt")
+    current.write_text(f'<{BASE}M1> <{RDFS.label}> "Current concept"@en .\n')
+    assert extractor.extract_deleted(source, None, output, current_source=current) == 2
+
+
+def test_duplicate_inactive_markers_and_existing_obsolete_label(extractor, inputs):
+    source, _, output = inputs
+    marker = f'<{BASE}D1> <{BASE}vocab#active> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> .\n'
+    write_gzip(
+        source,
+        marker + marker + f'<{BASE}D1> <{RDFS.label}> "[OBSOLETE] Old"@en .\n',
+    )
+    assert extractor.extract_deleted(source, None, output) == 2
+    graph = Graph().parse(output, format="nt")
+    assert len(graph) == 2
+    assert Literal("[OBSOLETE] Old", lang="en") in graph.objects()
+
+
+def test_main_reports_failure(extractor, inputs, monkeypatch, capsys, caplog, tmp_path):
     source, report, output = inputs
     monkeypatch.setattr(
         "sys.argv",
         [
             "mtw",
             "tools",
+            "--instance-dir",
+            str(tmp_path / "instance"),
             "extract-deleted",
             str(source),
             str(report),

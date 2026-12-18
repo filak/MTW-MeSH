@@ -88,6 +88,20 @@ Refuse replacement initialization when an existing instance loses its SQLite fil
 Use a fresh RDF volume for annual preparation and retain the previous volume.
 Invalidate derived caches when the RDF generation changes.
 
+### Instance data paths
+
+Use `MTW_INSTANCE_DIR` for the instance root, defaulting to `./instance` for
+native commands. Resolve `MTW_DATA_DIR` from the environment, defaulting unset
+or empty values to `<instance>/_data`. Use one resolver for management commands,
+standalone tool paths, preparation, exports, and translation lookups.
+Do not use the historical `Settings.data_dir` triplestore field for instance data.
+Keep configuration, resources, SQLite, logs, caches, sessions, and locks in the instance.
+Keep Fuseki storage under the separately resolved `FUSEKI_BASE`.
+Keep the obsolete `[management] DATA_DIR` setting rejected.
+Compose uses `MTW_DATA_DIR` as a host bind source at `/app/instance/_data`.
+Preserve the read-only RDF initializer data mount and writable lookup overlay.
+Preparation creates data directories and assigns ownership without moving existing files.
+
 ### Backup storage
 
 | Instance directory | Purpose |
@@ -255,7 +269,8 @@ is preserved. Do not cache this view separately.
 
 Keep configuration and runtime data in the project-root `instance/` directory.
 For frozen executables, use `instance/` beside the executable.
-Both processes use the instance `_data/out/` directory for exports.
+Both processes use `<MTW_DATA_DIR>/out/` for exports. The default is the
+instance `_data/out/` directory.
 Use the same temporary directory in both processes.
 Preserve output filenames, compression formats, refresh intervals, and file locks.
 
@@ -399,7 +414,8 @@ Do not store comparison keys in RDF.
 
 ## Persistent translation lookup
 
-Use a rebuildable SQLite lookup in `instance/_data/lookups/<dataset>.sqlite3`.
+Use a rebuildable SQLite lookup in `<MTW_DATA_DIR>/lookups/<dataset>.sqlite3`.
+The default data directory is `instance/_data`.
 Use Python `sqlite3` with short transactions and separate connections per
 operation. This derived storage is independent of the management database and
 its Alembic schema. Keep it outside the general cache directory.
@@ -525,7 +541,37 @@ Preserve Lucene search syntax inside the serialized SPARQL search literal.
 ## Management CLI
 
 Register `mtw` through `[project.scripts]` with setuptools packaging.
-Dispatch `mtw tools` before resolving instance settings or configuring file logging.
+Dispatch `mtw tools` without loading instance configuration. Configure the same
+rotating `logs/mtw_cli.log` handler under the selected instance as managed commands.
+Tools may create the log directory without preparing an instance.
+Use standard logging for operational phase boundaries, outcomes, and elapsed time.
+During long RDF or tool phases, report activity every 30 seconds from a temporary
+reporter thread. Stop and join it on success, failure, or interruption.
+Report real download page counts when available. Do not invent progress percentages.
+Cover input checksums, validation, conversion, flattening, namespace normalization,
+tool processing, loading, text indexing, lookup rebuilding, exports, and downloads.
+Keep RDF output streams free of progress text.
+Resolve its instance and data roots without reading the INI. Bare tool input
+filenames and output prefixes use `<MTW_DATA_DIR>/imports/rdf/`; relative paths
+with a directory resolve from `<MTW_DATA_DIR>`. Preserve absolute paths.
+Create missing output parents.
+The inactive downloader uses `mesh_inactive.ttl` in the same import directory.
+Enumerate inactive resource URIs with a grouped SELECT query that returns each
+resource's triple count. Order by `STR(?s)` and use `FILTER(STR(?s) > last_uri)`
+for the next page. Serialize the cursor as an RDF literal. Require URI subjects
+and strictly increasing order. Limit each resource page to 1,000 rows.
+Fetch each batch with POST and a CONSTRUCT query restricted by `VALUES ?s`.
+Do not use OFFSET or order the CONSTRUCT query. NLM truncates the ordered
+CONSTRUCT query at offset 10,000. Pack batches to at most 9,000 expected triples,
+below NLM's 10,000-triple CONSTRUCT response limit. Reject individual resources
+outside the supported range of 1 to 9,000 triples.
+Require initial and final resource and triple counts. Require each response's
+per-resource triple counts to match the SELECT results. Require downloaded totals
+to match the initial totals and require final totals to remain unchanged.
+Fail if any required count is unavailable. Keep only the current resource page
+and RDF batch in memory. Publish the temporary output only after all checks pass.
+Remove temporary output on failure or interruption. Preserve the confirmation
+prompt and reuse existing output files without validation.
 Keep tool implementations in `src/mtw/`. Share namespace replacement and translation
 extraction with the existing modules. Only a new inactive download needs NLM access.
 
@@ -560,8 +606,9 @@ Resolve `FUSEKI_BASE` before storage paths. Default it to the original working d
 Create it when needed. Use it as each Jena child's working directory and environment
 value without changing the parent environment. Keep runtime and distribution separate.
 Resolve input and output paths before starting children.
-Bare `--mesh`, `--translations`, and RDF `--backup` filenames resolve under the
-instance `_data/imports/rdf/`. Other relative input paths resolve from the caller.
+Bare `--mesh`, `--translations`, and RDF `--backup` filenames resolve under
+`<MTW_DATA_DIR>/imports/rdf/`. Other relative RDF input paths resolve from
+`<MTW_DATA_DIR>`. Preserve absolute paths and management database input rules.
 Configured `MESH_FILE` is relative to the selected INI directory.
 Keep assembler paths platform independent and native services on the same storage base.
 Development UI mode uses an isolated `mtw-dev` runtime and an assembler with absolute
@@ -596,31 +643,66 @@ Build the text index after loading RDF. Preserve the existing search fields and 
 Normal startup does not reload RDF. Reject mismatched prepared RDF metadata.
 Record the prepared input checksum and year in the selected triplestore's `ready.json`.
 For `rdf clean`, initial `rdf ensure`, and `rdf update`, detect four-digit
-versioned MeSH URI prefixes in the English N-Triples or Turtle input.
+versioned MeSH URI prefixes in the English RDF input.
 Normalize them to `http://id.nlm.nih.gov/mesh/` in a temporary
 gzip copy before loading. Share the streaming replacement implementation with
 `mtw tools update-ns`. Preserve the original input and record its checksum.
 Require a local MeSH input file and validate the normalized RDF.
 
-Accept plain and gzip-compressed N-Triples and Turtle for English MeSH and
-reviewed translation imports, including configured `MESH_FILE` inputs.
-Identify Turtle by its `.ttl` suffix after removing an optional `.gz` suffix,
-case insensitively. Stream English Turtle through Jena RIOT to temporary
-gzip-compressed N-Triples before applying the shared namespace normalization.
-Record the original input filename and checksum. Retain the original file.
-Load translation imports and restore inputs with Jena directly.
-Restore must not normalize namespaces. Turtle and N-Triples represent a single
-default graph; retain N-Quads support for datasets with named graphs.
-Keep existing backup output formats unchanged.
+Accept `.nt`, `.ttl`, `.nq`, and their gzip variants for all managed RDF inputs
+and the RDF inputs of `update-ns`, `nt2trx`, and `extract-deleted`.
+Use the shared `mtw.rdf_io` preparation step. Detect the serialization by the
+case-insensitive suffix after removing `.gz`. Validate usable N-Triples with RIOT.
+Normalize temporary filename suffixes when Jena cannot recognize their case.
+Preserve the original source URI as the base for relative Turtle IRIs.
+Use RIOT to convert Turtle to temporary gzip N-Triples. For N-Quads, use RIOT
+to produce validated N-Quads, then flatten all statements through streaming RDFLib
+storage. RIOT's N-Triples writer ignores named quads and must not perform this flattening.
+Discard graph names for MTW processing and restore. Do not retain complete graphs
+in memory. Retain originals and record original input filenames and checksums.
+Restore must not normalize MeSH namespaces. Keep backup output formats unchanged.
+Keep standalone tool output formats and naming unchanged. Resolve their Java/Jena
+options from CLI arguments and environment without loading an instance INI.
+Only RDF-input tools require Java/Jena. Keep TSV conversion and inactive downloads
+independent of RIOT. Remove temporary conversions on success, failure, and interruption.
+Publish transformed outputs only after processing succeeds.
 
-For `rdf update --backup`, extract default-graph translation predicates in
+For `rdf update --backup`, extract translation predicates from all input graphs in
 `http://www.medvik.cz/schema/mesh/vocab/#`.
-Use `mtw.splitter` for N-Triples, streaming RDFLib storage for N-Quads, and streamed
-Jena conversion to temporary gzip N-Triples for Turtle.
-The standalone splitter accepts only N-Triples. Reject other formats before output.
-Reject malformed inputs and backups without default-graph translations.
-Do not retain complete graphs in memory or import previous English triples or named graphs.
-Remove temporary conversions on success or failure.
+Use the same N-Triples splitter after shared RIOT preparation for every format.
+Keep the splitter's internal interface restricted to N-Triples.
+Filter actual predicates and replace actual IRI terms, including datatype IRIs,
+without interpreting literal text as RDF structure.
+Reject malformed inputs and backups without translation predicates.
+Do not import previous English triples during translation extraction.
+For `rdf update --backup`, also recover official inactive source data through the
+shared `extract-deleted` implementation. Prepare the backup with RIOT once and
+reuse the N-Triples for translation extraction and inactive recovery.
+Select backup subjects with boolean `meshv:active false`. An optional
+`--deleted FILE` adds the ENG descriptor and concept identifiers from
+`deleted_mh.txt`. Require a full backup when this option is supplied.
+Validate the report before creating the preparation marker. Reject report
+identifiers absent from the backup. Do not infer deletions from missing subjects.
+Follow only `meshv:preferredConcept`, `meshv:concept`, `meshv:preferredTerm`, and
+`meshv:term` to recover required linked subjects. Keep selected identifiers in
+memory and stream the RDF in successive passes. Do not load the complete graph.
+Keep official MeSH and W3C predicates separate from translation predicates.
+Retain the unversioned NLM namespace requirement for inactive backup extraction.
+The new source owns official triples for subjects it contains. Omit backup
+triples for those subjects. Reject an explicitly active current subject that
+the backup or report identifies as inactive. Replace recovered seed subjects'
+active values with one boolean false marker. Preserve linked subjects' status.
+Require linked subjects to exist in the backup or the new source.
+Apply the existing `[OBSOLETE] ` label rule only to matching report strings.
+Keep existing obsolete labels unchanged when no report is supplied.
+Validate nonempty recovery output before loading it with the source and
+translations. Record recovery counts and original report checksums in `ready.json`.
+Use `mesh_inactive_backup.nt` as the standalone extractor's default output.
+Make its positional deletion report optional and preserve explicit `--out` paths.
+Accept a prepared `mesh_complete.ttl.gz` through `--mesh` without a special flag.
+This input already combines official MeSH and downloaded inactive records.
+Do not call `get-inactive` during an update. Operators can prepare an equivalent
+source from official MeSH and a reviewed `mesh_inactive.ttl` download.
 Accept reviewed exports and splitter output through `--translations`.
 Report missing English references in `missing-source.tsv`; preserve those translations.
 Do not change management data during RDF updates. Review namespace changes separately.
@@ -698,7 +780,7 @@ source file is missing or a copy fails.
 Use `instance/resources/mtw/structure.json` as the authoritative JSON export
 structure example. Include `resources/mtw` in distribution resources and packaged
 preparation defaults. During instance preparation, copy the selected instance's
-`resources/mtw/structure.json` to `_data/out/structure.json` when the destination
+`resources/mtw/structure.json` to `<MTW_DATA_DIR>/out/structure.json` when the destination
 is missing. Preserve an existing destination. The management download link serves
 this output copy.
 

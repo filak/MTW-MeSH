@@ -1,11 +1,54 @@
 """Run Jena without shell expansion and retain locks until children exit."""
 
-from contextlib import contextmanager
+from collections.abc import Callable
+from contextlib import AbstractContextManager, contextmanager
+import gzip
 import os
 from pathlib import Path
+import shlex
+import shutil
 import signal
 import subprocess
 from typing import Iterator
+
+
+def java_runtime(
+    selected: str | None = None, options: str | None = None
+) -> tuple[str, tuple[str, ...]]:
+    """Resolve Java without reading instance settings or invoking a shell."""
+    java = selected or os.getenv("MTW_JAVA")
+    if not java:
+        java_home = os.getenv("JAVA_HOME")
+        java = (
+            str(Path(java_home) / "bin" / ("java.exe" if os.name == "nt" else "java"))
+            if java_home
+            else "java"
+        )
+    if "/" in java or "\\" in java:
+        java = str(Path(java).resolve())
+    try:
+        return java, tuple(shlex.split(options or ""))
+    except ValueError as error:
+        raise ValueError(f"Invalid JAVA_OPTIONS/--java-options: {error}") from error
+
+
+def gzip_output(
+    command: list[str],
+    target: Path,
+    launch: Callable[..., AbstractContextManager[subprocess.Popen]],
+) -> None:
+    """Stream child output to an exclusive gzip file and remove failed output."""
+    with target.open("xb") as raw:
+        try:
+            with launch(command, stdout=subprocess.PIPE) as process:
+                with gzip.GzipFile(fileobj=raw, mode="wb") as output:
+                    shutil.copyfileobj(process.stdout, output)
+                if process.wait():
+                    raise subprocess.CalledProcessError(process.returncode, command)
+        except BaseException:
+            raw.close()
+            target.unlink()
+            raise
 
 
 @contextmanager

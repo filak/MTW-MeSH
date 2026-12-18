@@ -10,6 +10,7 @@ x-fuseki: &fuseki
   volumes:
     - fuseki-data:/data
     - ${MTW_INSTANCE_DIR:-./instance}:/app/instance:ro
+    - ${MTW_DATA_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data}:/app/instance/_data:ro
     - ${MTW_INSTANCE_DIR:-./instance}/logs:/app/instance/logs
 
 services:
@@ -37,14 +38,15 @@ services:
     volumes:
       - fuseki-data:/data
       - type: bind
-        source: ${MTW_INPUT_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data/imports}
+        source: ${MTW_INPUT_DIR:-${MTW_DATA_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data}/imports}
         target: /input
         read_only: true
       - type: bind
         source: ${MTW_MANAGEMENT_DIR:-./instance/db}
         target: /app/instance/db
-      - ${MTW_BACKUP_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data/backups}:/backups
+      - ${MTW_BACKUP_DIR:-${MTW_DATA_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data}/backups}:/backups
       - ${MTW_INSTANCE_DIR:-./instance}:/app/instance
+      - ${MTW_DATA_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data}:/app/instance/_data
     command: [--help]
 
 volumes:

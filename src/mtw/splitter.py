@@ -1,9 +1,12 @@
 # -*- coding: utf-8 -*-
 import os
 import datetime
-import io
 import gzip
 from timeit import default_timer as timer
+
+from pathlib import Path
+from mtw.files import staged
+from mtw.rdf_io import write_triples
 
 mesht_prefix = "http://www.medvik.cz/schema/mesh/vocab/#"
 
@@ -32,9 +35,9 @@ def getSubset(inputFile, outputFile):
     print("\n")
 
     head = "### MeSH translation dataset extracted from Fuseki backup dump ###\n"
-    writeOutputGzip(outputFile, head)
-
-    result = getSubsetFrom(inputFile, outputFile)
+    with staged(Path(outputFile)) as pending:
+        writeOutputGzip(pending, head)
+        result = getSubsetFrom(inputFile, str(pending))
     print("\n", result)
 
     # endTime = datetime.datetime.strftime(datetime.datetime.now(), '%Y-%m-%d_%H-%M-%S')
@@ -45,50 +48,12 @@ def getSubset(inputFile, outputFile):
 def getSubsetFrom(inputFile, outputFile):
 
     validate_input(inputFile)
-    result = {}
-    mesht_pred = " <" + mesht_prefix
-
-    count = 0
-    found = 0
-    batch = 0
-
-    bsize = 64000
-
-    ext = os.path.splitext(inputFile)[1]
-    fext = ext.lower()
-
-    print("Processing ...")
-
-    if fext == ".gz":
-        fh = gzip.open(inputFile, mode="rt", encoding="utf-8")
-    else:
-        fh = open(inputFile, mode="r", encoding="utf-8")
-
-    s = io.StringIO()
-
-    with fh:
-        for line in fh:
-            count += 1
-
-            if mesht_pred in line:
-                found += 1
-                batch += 1
-                s.write(line)
-
-            if batch == bsize:
-                writeOutputGzip(outputFile, s.getvalue(), mode="at")
-                batch = 0
-                s.close()
-                s = io.StringIO()
-
-    writeOutputGzip(outputFile, s.getvalue(), mode="at")
-    s.close()
-
-    result["triplesCount"] = count
-    result["triplesFound"] = found
-
-    print("... DONE!")
-    return result
+    with gzip.open(outputFile, "at", encoding="utf-8") as output:
+        return write_triples(
+            Path(inputFile),
+            output,
+            lambda triple: triple if str(triple[1]).startswith(mesht_prefix) else None,
+        )
 
 
 def writeOutputGzip(outputFile, fdata, mode="wt"):

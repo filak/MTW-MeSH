@@ -18,18 +18,17 @@ def test_nquads_rejected_before_output_creation(tmp_path, suffix, extract):
     assert list(tmp_path.iterdir()) == [source]
 
 
-def test_cli_rejects_nquads_without_output(tmp_path, monkeypatch, capsys):
+def test_cli_rejects_empty_nquads_without_output(
+    tmp_path, monkeypatch, isolated_tool_log
+):
     source = tmp_path / "backup.nq.gz"
     source.touch()
     monkeypatch.setattr(
         "sys.argv",
         ["mtw", "tools", "nt2trx", str(source), "--out", str(tmp_path / "trx")],
     )
-    with pytest.raises(SystemExit) as error:
-        main()
-    assert error.value.code == 2
-    assert "translation.nt.gz from mtw backup" in capsys.readouterr().err
-    assert list(tmp_path.iterdir()) == [source]
+    assert main() == 1
+    assert not list(tmp_path.glob("trx*"))
 
 
 @pytest.mark.parametrize("compressed", [False, True])

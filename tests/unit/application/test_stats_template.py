@@ -4,6 +4,7 @@ from pathlib import Path
 from xml.etree import ElementTree
 
 import pytest
+from flask import url_for
 from jinja2 import Environment, FileSystemLoader
 
 
@@ -18,13 +19,17 @@ from jinja2 import Environment, FileSystemLoader
         (1, 2, 3, 100 / 3, 100 / 3, 2, 3),
     ],
 )
-def test_stats_progress_segments(initial, actual, total, old, new, completed, maximum):
+def test_stats_progress_segments(
+    web_app, initial, actual, total, old, new, completed, maximum
+):
     templates = Path(__file__).resolve().parents[3] / "src/application/templates"
     env = Environment(loader=FileSystemLoader(templates), autoescape=True)
     env.filters["numberFormat"] = str
     env.globals["deepGet"] = lambda *args: 0
+    env.globals["url_for"] = url_for
     template = env.get_template("snips/stats.html")
-    module = template.make_module({"initial": {}, "actual": {}, "config": {}})
+    with web_app.test_request_context():
+        module = template.make_module({"initial": {}, "actual": {}, "config": {}})
     markup = module.stats_progress("test-bar", "Terms", initial, actual, total)
     bar = ElementTree.fromstring(markup)
 

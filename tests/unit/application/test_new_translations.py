@@ -308,7 +308,7 @@ def test_listing_query_rejects_invalid_descriptor_ids(web_app, rdf, template, qu
 
 
 @pytest.mark.parametrize("delta", [-1, 0, 1])
-def test_stats_link_only_for_positive_new_preferred_terms(web_app, delta):
+def test_stats_link_for_all_new_preferred_term_counts(web_app, delta):
     with web_app.test_request_context():
         html = render_template(
             "snips/stats.html",
@@ -320,7 +320,7 @@ def test_stats_link_only_for_positive_new_preferred_terms(web_app, delta):
             actual={"date": "2026-02-01", "mesht_pref": {"preferredTerm": 2 + delta}},
         )
         link = 'href="' + url_for("new_translations", tlist="Preferred") + '"'
-    assert html.count(link) == (1 if delta > 0 else 0)
+    assert html.count(link) == 1
 
 
 def nonpreferred_params(cui="M000001", old_terms=None, new_terms=None):
@@ -569,7 +569,9 @@ def test_added_nonpreferred_term_listings_show_each_added_term(
     "category, key",
     [("nonPrefTermsPreferred", "mesht_pref"), ("nonPrefTermsNonPref", "mesht_nonPref")],
 )
-def test_stats_links_for_added_nonpreferred_terms(web_app, delta, category, key):
+def test_stats_links_for_all_added_nonpreferred_term_counts(
+    web_app, delta, category, key
+):
     with web_app.test_request_context():
         html = render_template(
             "snips/stats.html",
@@ -577,7 +579,7 @@ def test_stats_links_for_added_nonpreferred_terms(web_app, delta, category, key)
             actual={"date": "2026-02-01", key: {"term": 2 + delta}},
         )
         link = 'href="' + url_for("new_translations", tlist=category) + '"'
-    assert html.count(link) == (1 if delta > 0 else 0)
+    assert html.count(link) == 1
 
 
 @pytest.mark.parametrize("status", ["", "notpref"])
@@ -750,7 +752,7 @@ def test_nonpreferred_listing_matches_concepts_and_sorts_newest_first(
 
 
 @pytest.mark.parametrize("delta", [-1, 0, 1])
-def test_stats_link_only_for_positive_new_nonpreferred_terms(web_app, delta):
+def test_stats_link_for_all_new_nonpreferred_term_counts(web_app, delta):
     with web_app.test_request_context():
         html = render_template(
             "snips/stats.html",
@@ -761,7 +763,7 @@ def test_stats_link_only_for_positive_new_nonpreferred_terms(web_app, delta):
             },
         )
         link = 'href="' + url_for("new_translations", tlist="nonPreferred") + '"'
-    assert html.count(link) == (1 if delta > 0 else 0)
+    assert html.count(link) == 1
 
 
 @pytest.mark.parametrize("category", ["Preferred", "nonPreferred"])
@@ -1228,9 +1230,7 @@ def test_listing_templates_compile_with_a_hard_result_limit(web_app, rdf, templa
     "category, count_key",
     [("ScopeNote", "scopeNote"), ("nonPrefScopeNote", "scopeNoteX")],
 )
-def test_stats_link_only_for_positive_new_scope_notes(
-    web_app, delta, category, count_key
-):
+def test_stats_link_for_all_new_scope_note_counts(web_app, delta, category, count_key):
     with web_app.test_request_context():
         html = render_template(
             "snips/stats.html",
@@ -1238,4 +1238,4 @@ def test_stats_link_only_for_positive_new_scope_notes(
             actual={"date": "2026-02-01", "mesht_scopeNote": {count_key: 2 + delta}},
         )
         link = 'href="' + url_for("new_translations", tlist=category) + '"'
-    assert html.count(link) == (1 if delta > 0 else 0)
+    assert html.count(link) == 1

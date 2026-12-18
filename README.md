@@ -20,7 +20,7 @@ Use Docker Desktop on Windows, or Docker Engine on Linux.
 This setup imports the English-only MeSH RDF dataset into Docker Fuseki and runs MTW app and MTW worker on the host.
 For a complete container installation, use [Complete Docker installation](docs/docker.md#complete-installation).
 For existing data, use the [Docker restore or update procedures](docs/docker-development.md).
-Do not initialize a management database restored from backup.
+Keep the restored management database, administrator keys, and counter together.
 
 1. Clone the repository and create the virtual environment:
 
@@ -82,16 +82,17 @@ Do not initialize a management database restored from backup.
    Edit `instance/conf/mtw.ini` before loading RDF.
    Set `[appconf] TARGET_YEAR` to the year of your input dataset.
    Set `PREV_YEAR_DEF` to the previous MeSH version used for comparison.
-   For the 2026 dataset in this example, use:
+   Replace `<YEAR>` with the input dataset year.
+   Replace `<PREVIOUS_YEAR>` with the comparison year:
 
    ```ini
    [appconf]
-   TARGET_YEAR = 2027
-   PREV_YEAR_DEF = 2026
+   TARGET_YEAR = <YEAR>
+   PREV_YEAR_DEF = <PREVIOUS_YEAR>
    ```
 
-   Download the [official English MeSH RDF for 2026](https://nlmpubs.nlm.nih.gov/projects/mesh/rdf/2026/mesh2026.nt.gz) as gzip-compressed N-Triples.
-   Put `mesh2026.nt.gz` in `instance/_data/imports/rdf/`.
+   Download the [official English MeSH RDF](https://nlmpubs.nlm.nih.gov/projects/mesh/rdf/) for the selected year as gzip-compressed N-Triples.
+   Put `mesh.nt.gz` in `instance/_data/imports/rdf/`.
    The CLI also accepts Turtle (`.ttl.gz`). See [RDF input formats](docs/cli.md#rdf-input-formats).
    If `MTW_INPUT_DIR` is set in `.env`, use its `rdf/` subdirectory instead.
 
@@ -101,7 +102,7 @@ Do not initialize a management database restored from backup.
 
    ```
    docker compose build
-   docker compose run --rm --no-deps mtw rdf clean --mesh /input/rdf/mesh2026.nt.gz
+   docker compose run --rm --no-deps mtw rdf clean --mesh /input/rdf/mesh.nt.gz
    docker compose up -d --wait fuseki
    ```
 
@@ -219,7 +220,7 @@ To apply JavaScript formatting, run `python format_javascript.py`.
 After repairing HTML lint errors, format each changed template with
 `python -m djlint <template_path> --profile=jinja --reformat`.
 
-Do not run djLint on `.sparql` files. After changing a SPARQL template, run:
+Use djLint for HTML Jinja templates. After changing a `.sparql` template, run:
 
 ```
 python -m pytest tests/unit/shared/test_sparql_inputs.py tests/unit/worker/test_layout.py -q

@@ -49,8 +49,7 @@ replaces one existing term and its relation. It preserves `dateCreated` and sets
 Other examples are independent diagnostics. This includes descriptor comparisons,
 raw concept output, predicate counts, file checks, `stats_year/` summaries, and
 `updates/remove_original.sparql`. They have no direct production template
-equivalent. Review their scope before use. Production statistics do not require
-an explicit `meshv:active true` triple. An absent active flag counts as active
+equivalent. Review their scope before use. Production statistics count an absent active flag as active
 in templates that calculate record status.
 
 ## Read-only execution
@@ -66,7 +65,7 @@ Expect rows containing predicates and counts. Use the actual input filename.
 For a running prepared dataset, submit read queries to
 `http://127.0.0.1:3030/mesh/query` with a SPARQL client or the local development
 Fuseki UI. The complete Docker installation has no administration UI by default.
-Do not open raw TDB files while Fuseki is running.
+Stop Fuseki before opening raw TDB files with Jena tools.
 
 Independent diagnostics can contain old dates and sample resource identifiers.
 Adapt these values to the selected dataset. The search and tree browse examples

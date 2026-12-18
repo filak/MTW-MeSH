@@ -9,13 +9,13 @@ Set `[appconf] SQLITE_DB` to select another filename.
 
 Before production upgrades, stop writers, back up, and test on a restored copy.
 Changing `DATABASE_TYPE` selects a database; it does not transfer data.
-For initialization and migration commands, see the [CLI reference](cli.md#commands).
-Use the [launcher for your deployment](cli.md#run-the-same-command-across-deployments).
+Initialize each new database once with `src/init-database.py`.
 
 ## UTC database migration
 
 Version **1.8+** requires an explicit Alembic migration of existing databases.
-New databases already use UTC. Do not bypass conversion with `alembic stamp`.
+New databases already use UTC. For existing databases, validate with
+`mtw database migrate`, then apply the conversion with `mtw database migrate --upgrade`.
 
 Set the historical source timezone in the selected main INI file:
 
@@ -32,20 +32,21 @@ If `TIMEZONE` is absent or empty, the migration uses the local machine timezone.
 4. Validate the selected database without changing it:
 
    ```
-   mtw database migrate
+   python src/migrate-database.py --config conf/mtw.ini
    ```
 
-5. If validation succeeds, apply the migration.
+5. Apply the migration explicitly:
 
    ```
-   mtw database migrate --upgrade
+   python src/migrate-database.py --config conf/mtw.ini --upgrade --vacuum
    ```
 
 6. Restart the application after the migration and any requested compaction succeed.
 
-For optional SQLite compaction, see [migration options](cli.md#database-upgrades-and-recovery).
+Use `--vacuum` only for SQLite. Omit it for MSSQL.
 Retain the SQLite `.pre-utc-*.bak` file reported by the migration.
 In Docker, find it in `instance/_data/backups/db/`.
+The Windows build provides `migrate-database.exe` with the same arguments.
 If rollback is required, restore the backup and the matching application version.
 The migration does not provide an automatic downgrade.
 
@@ -80,7 +81,7 @@ MSSQL_PWD = replace-with-database-password
 
 Keep `MSSQL_DB` in each main INI (default `mtw`) and all other `MSSQL_*` values
 in the shared private `[mssql]` section.
-For connection failures, follow the console checklist. Do not initialize an existing database.
+For connection failures, follow the console checklist. Keep the existing database and its data.
 
 ## PostgreSQL configuration
 
@@ -108,4 +109,13 @@ For verified TLS, set `POSTGRES_SSLMODE = verify-full` and configure a trusted
 server certificate. See [PostgreSQL SSL settings](https://www.postgresql.org/docs/current/libpq-ssl.html).
 Keep `POSTGRES_DB` in the main INI (default `mtw`).
 The historical local-time migration supports SQLite and MSSQL only.
-Do not use it to import or convert a PostgreSQL database.
+Use PostgreSQL-native backup and restore tools to transfer PostgreSQL data.
+
+## Standard management CLI
+
+Use `mtw database init` for an empty configured database.
+Use `mtw database migrate` to validate an existing database.
+Use `mtw database migrate --upgrade` to apply the supported Alembic revisions.
+Use `--vacuum` only with SQLite and `--upgrade`.
+The existing `src/init-database.py` and `src/migrate-database.py` scripts remain available.
+See [Management CLI](cli.md) for instance paths and Docker execution.

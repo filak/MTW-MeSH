@@ -2,6 +2,7 @@
 import os
 import datetime
 import gzip
+import io
 from timeit import default_timer as timer
 
 from pathlib import Path
@@ -36,8 +37,9 @@ def getSubset(inputFile, outputFile):
 
     head = "### MeSH translation dataset extracted from Fuseki backup dump ###\n"
     with staged(Path(outputFile)) as pending:
-        writeOutputGzip(pending, head)
-        result = getSubsetFrom(inputFile, str(pending))
+        result = getSubsetFrom(
+            inputFile, str(pending), gzip_filename=Path(outputFile).stem, header=head
+        )
     print("\n", result)
 
     # endTime = datetime.datetime.strftime(datetime.datetime.now(), '%Y-%m-%d_%H-%M-%S')
@@ -45,10 +47,25 @@ def getSubset(inputFile, outputFile):
     print(et)
 
 
-def getSubsetFrom(inputFile, outputFile):
+def getSubsetFrom(
+    inputFile: str | os.PathLike[str],
+    outputFile: str | os.PathLike[str],
+    *,
+    gzip_filename: str | None = None,
+    header: str = "",
+) -> dict[str, int]:
 
     validate_input(inputFile)
-    with gzip.open(outputFile, "at", encoding="utf-8") as output:
+    with (
+        open(outputFile, "ab") as raw,
+        gzip.GzipFile(
+            filename=gzip_filename if gzip_filename is not None else outputFile,
+            fileobj=raw,
+            mode="wb",
+        ) as compressed,
+        io.TextIOWrapper(compressed, encoding="utf-8") as output,
+    ):
+        output.write(header)
         return write_triples(
             Path(inputFile),
             output,

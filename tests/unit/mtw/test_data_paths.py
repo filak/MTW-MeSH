@@ -202,3 +202,30 @@ def test_update_resolves_optional_deletion_report(tmp_path, monkeypatch):
     )
     rdf_arguments(resolve(args), args)
     assert args.deleted == tmp_path / "_data/imports/rdf/deleted_mh.txt"
+
+
+@pytest.mark.parametrize("filename", ["inactive.nt.gz", "imports/inactive.nt.gz"])
+def test_update_resolves_inactive_input(tmp_path, monkeypatch, filename):
+    monkeypatch.setenv("MTW_INSTANCE_DIR", str(tmp_path))
+    monkeypatch.delenv("MTW_DATA_DIR", raising=False)
+    (tmp_path / "conf").mkdir()
+    (tmp_path / "conf/mesh.ttl").write_bytes(
+        (defaults_directory() / "conf/mesh.ttl").read_bytes()
+    )
+    args = arguments(
+        "rdf",
+        "update",
+        "--mesh",
+        "mesh.nt.gz",
+        "--translations",
+        "trx.nt.gz",
+        "--inactive",
+        filename,
+    )
+    rdf_arguments(resolve(args), args)
+    expected = (
+        tmp_path / "_data/imports/rdf" / filename
+        if filename == "inactive.nt.gz"
+        else tmp_path / "_data" / filename
+    )
+    assert args.inactive == expected

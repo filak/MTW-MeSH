@@ -1,11 +1,34 @@
 """Input safety checks for the legacy N-Triples splitter."""
 
 import gzip
+import datetime
 
 import pytest
 
 from mtw import splitter
 from mtw.cli import main
+
+
+def test_staged_output_uses_final_gzip_filename(tmp_path):
+    source = tmp_path / "backup.nt"
+    translation = f'<urn:s> <{splitter.mesht_prefix}label> "test"@en .\n'
+    source.write_text(
+        translation + '<urn:s> <urn:other> "excluded" .\n', encoding="utf-8"
+    )
+    splitter.getSubset(str(source), str(tmp_path / "trx"))
+
+    target = next(tmp_path.glob("trx_*.nt.gz"))
+    assert target.name == f"trx_{datetime.date.today().isoformat()}.nt.gz"
+    archive = target.read_bytes()
+    assert archive[:3] == b"\x1f\x8b\x08"
+    assert archive[3] & 8  # The gzip header includes the original filename.
+    assert archive[10:].split(b"\0", 1)[0].decode() == target.stem
+    with gzip.open(target, "rt", encoding="utf-8") as stream:
+        assert stream.read() == (
+            "### MeSH translation dataset extracted from Fuseki backup dump ###\n"
+            + translation
+        )
+    assert not list(tmp_path.glob("*.pending"))
 
 
 @pytest.mark.parametrize("suffix", [".nq", ".nq.gz", ".NQ.GZ"])

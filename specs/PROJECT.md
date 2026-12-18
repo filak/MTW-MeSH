@@ -524,6 +524,10 @@ Allow log creation without instance preparation. Report phases, outcomes,
 elapsed time, and available download counts without writing to RDF streams.
 During long RDF and tool phases, use a temporary activity reporter thread.
 Stop and join it on success, failure, or interruption.
+During tqdm progress bars, redirect console logging through tqdm so messages
+clear and redraw the active bar. Preserve file handlers and logger propagation.
+Size bars to the current terminal width. Disable animated bars for non-terminal
+output; keep phase and activity logs available.
 Cover checksum, validation, conversion, flattening, namespace normalization,
 loading, indexing, lookup rebuilding, export, and download phases.
 
@@ -630,6 +634,27 @@ failure, and interruption. Publish transformed outputs only after processing suc
 
 ### Annual RDF updates
 
+`rdf update --translations FILE` accepts one optional `--inactive FILE`
+containing a prepared English inactive supplement. Resolve its path with the
+other managed RDF inputs. Validate and normalize it through the same streaming
+RDF preparation as `--mesh`, and load it with the source and translations before
+indexing. Record its original filename and checksum in `ready.json`. Reject
+`--inactive` with `--backup` or operations other than `update`. Do not infer
+deletions or resolve subject conflicts during this explicit supplement import;
+the operator supplies a reviewed supplement from the preparation workflow.
+
+Keep the two standalone obsolete-record preparation paths in
+`docs/rdf.md`. Before the matching NLM RDF release is available, recover records
+from the previous MTW full backup and `deleted_mh.txt` without requiring a
+new-year source or `--current-source`. This early extraction retains historical
+linked records and does not resolve conflicts with a later release. Do not use
+the previous-year backup as the comparison source for new deletions.
+After the matching release is
+available, use the official source and fresh endpoint inactive data. Give the
+official source precedence over the fresh supplement, and both precedence over
+historical backup records. Do not treat successful endpoint access as evidence
+that its release matches the selected year.
+
 For `rdf update --backup`, prepare the backup once with RIOT. Share the resulting
 N-Triples between the translation splitter and `extract-deleted`. Extract only
 predicates in `http://www.medvik.cz/schema/mesh/vocab/#` from all input graphs.
@@ -652,6 +677,11 @@ triples for those subjects. Reject an explicitly active current subject that
 the backup or report identifies as inactive. Replace recovered seed subjects'
 active values with one boolean false marker. Preserve linked subjects' status.
 Require linked subjects to exist in the backup or the new source.
+The standalone `tools extract-deleted --current-source FILE` uses the same
+subject precedence and status checks. Prepare this optional RDF input with RIOT
+and resolve its path through the standard RDF imports path rules. Reject an
+output path that matches the current source before preparing inputs. Without
+this option, preserve the existing backup-only extraction behavior.
 Apply the existing `[OBSOLETE] ` label rule only to matching report strings.
 Keep existing obsolete labels unchanged when no report is supplied.
 Validate nonempty recovery output before loading it with the source and

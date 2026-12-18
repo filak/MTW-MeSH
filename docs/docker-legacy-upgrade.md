@@ -60,8 +60,8 @@ This procedure sets new administrator credentials and application keys.
 
 1. Follow [download and build](docker.md#1-download-and-build) in a new directory.
    Select unused `MTW_INSTANCE_DIR`, `MTW_SQLITE_VOLUME`, and `MTW_DATA_VOLUME`
-   values. Keep the old storage separate. Run preparation only. Do not start
-   the complete stack before restoring the data.
+   values. Keep the old storage separate. Run preparation, then restore the data
+   before starting the complete stack.
 2. Copy the `legacy-transfer/` directory beside the new Compose file.
    Keep it separate from the new `instance/`.
 3. If the source is the stopped Docker instance copied in step 1, create its
@@ -94,7 +94,7 @@ This procedure sets new administrator credentials and application keys.
 ## 3. Migrate a transfer copy and restore
 
 Run these commands from the new Compose directory. Keep services stopped.
-Confirm that the destination SQLite file, triplestore, and text index do not exist.
+Select unused destinations for the SQLite file, triplestore, and text index.
 
 1. Make a separate transfer copy. Confirm that `legacy-transfer/db/management.db`
    does not exist. Keep `management.bak` unchanged. In PowerShell:

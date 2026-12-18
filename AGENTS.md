@@ -51,6 +51,7 @@ Link to external repositories for procedures owned by those projects.
 Give each procedure or reference one authoritative home. Cross-link instead of
 duplicating instructions. A short command example in the wiki is acceptable when
 it explains a workflow, but it must link to the maintained reference.
+Do not tell user what not to do - just tell him what to do with clear examples.
 
 When replacing an operational wiki page, preserve its URL as a short pointer to
 the relevant repository guide. Complete and review the destination for 1.8.0

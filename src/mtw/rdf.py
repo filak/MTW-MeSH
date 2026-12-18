@@ -279,6 +279,11 @@ class RdfManager:
                 "backup, then clear the configured text index directory. "
                 "Keep SPARQL_DATASET and the assembler paths unchanged"
             )
+        inactive = getattr(args, "inactive", None)
+        if inactive is not None and (
+            args.operation != "update" or not args.translations or args.backup
+        ):
+            raise ValueError("--inactive requires update with --translations")
         if args.operation == "restore":
             if not args.backup or args.mesh or args.translations:
                 raise ValueError("restore requires --backup and accepts no MeSH inputs")
@@ -339,6 +344,8 @@ class RdfManager:
                             self._extract_ntriples(prepared_backup, translation)
                         LOG.info("Translation extraction completed")
                     inputs.append(translation)
+                    if inactive is not None:
+                        inputs.append(inactive)
             for index, path in enumerate(inputs):
                 if not path.is_file() or not path.stat().st_size:
                     raise ValueError("RDF input is missing or empty")
@@ -353,10 +360,13 @@ class RdfManager:
                     path, staging / f"input-{index}.nt.gz", self.run, self.dump_gzip
                 )
                 inputs[index] = prepared
-                if index == 0 and args.operation in {"clean", "update"}:
+                if (index == 0 or path == inactive) and args.operation in {
+                    "clean",
+                    "update",
+                }:
                     with progress(LOG, "Checking and normalizing MeSH namespaces"):
                         inputs[index] = normalize_mesh(
-                            prepared, staging / "mesh-unversioned.nt.gz"
+                            prepared, staging / f"source-{index}-unversioned.nt.gz"
                         )
                     if inputs[index] != prepared:
                         LOG.info("Normalized versioned MeSH namespaces for loading")

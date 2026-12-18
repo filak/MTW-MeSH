@@ -446,6 +446,109 @@ def test_update_report_requires_backup(arguments):
     assert not (manage.DATA / "preparing").exists()
 
 
+@pytest.mark.parametrize("suffix", [".nt", ".nt.gz", ".ttl", ".ttl.gz"])
+def test_update_loads_separate_inactive_input(arguments, monkeypatch, suffix):
+    from rdflib import Graph, Literal, URIRef
+
+    arguments.operation = "update"
+    arguments.mesh.write_text('<urn:current> <urn:label> "English" .\n')
+    arguments.translations = arguments.mesh.with_name("translation.nt")
+    arguments.translations.write_text('<urn:translated> <urn:label> "Translation" .\n')
+    arguments.inactive = arguments.mesh.with_name("inactive" + suffix)
+    content = (
+        "<http://id.nlm.nih.gov/mesh/2027/D1> "
+        "<http://id.nlm.nih.gov/mesh/vocab#active> "
+        '"false"^^<http://www.w3.org/2001/XMLSchema#boolean> .\n'
+    )
+    opener = gzip.open if suffix.endswith(".gz") else open
+    with opener(arguments.inactive, "wt", encoding="utf-8") as stream:
+        stream.write(content)
+    original = arguments.inactive.read_bytes()
+    loaded = Graph()
+    loader_inputs = []
+
+    def run(*command):
+        if command[0] == "tdb2.tdbloader":
+            for filename in command[2:]:
+                path = Path(filename)
+                loader_inputs.append(path)
+                opener = gzip.open if path.suffix == ".gz" else open
+                with opener(path, "rb") as stream:
+                    loaded.parse(stream, format="nt")
+
+    @contextmanager
+    def query(command, **kwargs):
+        if command[0] == "riot":
+            with RdfManager._child(manage, command, **kwargs) as process:
+                yield process
+            return
+
+        class Process:
+            def wait(self):
+                return 0
+
+        kwargs["stdout"].write("?resource\n")
+        yield Process()
+
+    monkeypatch.setattr(manage, "run", run)
+    monkeypatch.setattr(manage, "_child", query)
+    manage.prepare(arguments)
+    assert len(loader_inputs) == 3
+    assert len(loaded) == 3
+    assert (
+        URIRef("http://id.nlm.nih.gov/mesh/D1"),
+        URIRef("http://id.nlm.nih.gov/mesh/vocab#active"),
+        Literal(False),
+    ) in loaded
+    assert arguments.inactive.read_bytes() == original
+    metadata = json.loads((manage.DATA / "ready.json").read_text())
+    assert metadata["inputs"][2] == {
+        "name": arguments.inactive.name,
+        "sha256": manage.fingerprint(arguments.inactive),
+    }
+    assert not loader_inputs[2].exists()
+
+
+@pytest.mark.parametrize(
+    "operation,backup", [("clean", False), ("restore", True), ("update", True)]
+)
+def test_inactive_requires_update_with_translations(arguments, operation, backup):
+    arguments.operation = operation
+    arguments.inactive = Path("inactive.nt")
+    arguments.backup = Path("backup.nq.gz") if backup else None
+    arguments.translations = Path("translation.nt")
+    with pytest.raises(
+        ValueError, match="--inactive requires update with --translations"
+    ):
+        manage.prepare(arguments)
+    assert not (manage.DATA / "preparing").exists()
+
+
+@pytest.mark.parametrize("content", [None, "", "invalid RDF"])
+def test_bad_inactive_prevents_loading(arguments, monkeypatch, content):
+    arguments.operation = "update"
+    arguments.mesh.write_text('<urn:s> <urn:p> "English" .\n')
+    arguments.translations = arguments.mesh
+    arguments.inactive = arguments.mesh.with_name("inactive.nt")
+    if content is not None:
+        arguments.inactive.write_text(content)
+    loaded = []
+    monkeypatch.setattr(manage, "run", lambda *command: loaded.append(command))
+    # Validate through RIOT even when the loader is mocked.
+    original_run = manage.run
+
+    def run(*command):
+        if command[0] == "riot":
+            return RdfManager.run(manage, *command)
+        return original_run(*command)
+
+    monkeypatch.setattr(manage, "run", run)
+    with pytest.raises(ValueError, match="missing or empty|Invalid RDF"):
+        manage.prepare(arguments)
+    assert not any(command[0] == "tdb2.tdbloader" for command in loaded)
+    assert not (manage.DATA / "ready.json").exists()
+
+
 @pytest.mark.parametrize("missing", [False, True])
 def test_update_rejects_bad_report_before_preparation(arguments, missing):
     arguments.operation = "update"

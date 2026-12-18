@@ -1,8 +1,11 @@
 # Fuseki for host development
 
-Run the app and worker on the host. For container commands, use the
-[development CLI launcher](cli.md#run-the-same-command-across-deployments)
-and [Compose paths](cli.md#compose-paths).
+Replace `<YEAR>` with the selected MeSH year before running commands.
+
+Containers use `FUSEKI_BASE=/data` and the host `instance/conf/mesh.ttl`.
+The default triplestore and text index paths are `/data/databases/mesh` and
+`/data/indexes/mesh`. For another dataset, match the assembler to `SPARQL_DATASET`
+as specified in [CLI storage configuration](cli.md#select-configuration).
 
 For dataset selection and annual editorial checks, use
 [Loading MeSH datasets](https://github.com/filak/MTW-MeSH/wiki/Loading-MeSH-datasets)
@@ -11,11 +14,12 @@ and [MeSH Annual Updates](https://github.com/filak/MTW-MeSH/wiki/MeSH-Annual-Upd
 See [storage and preparation rules](docker.md#storage-and-preparation-rules) for shared settings and safety requirements.
 See [Docker verification](docker.md#verify-docker-changes) for checks after Docker changes.
 
-Follow [Development](../README.md#development) for prerequisites and a new dataset.
+This mode runs only Fuseki in Docker. Run the MTW app and worker on the host with SQLite,
+MSSQL, or PostgreSQL. Follow [Development](../README.md#development) for prerequisites
+and a new dataset.
 
 Create `.env` from `.env.example` only if absent. Keep it for preparation and serving.
-Leave `MTW_DATA_VOLUME` unset to use the default RDF volume, `mtw-mesh-rdf-dev`.
-Use `MTW_MANAGEMENT_DIR` for host SQLite (default `instance/db/`)
+Set `MTW_DATA_VOLUME` for RDF, `MTW_MANAGEMENT_DIR` for host SQLite (default `instance/db/`),
 and `MTW_JAVA_OPTIONS` for heap limits. Allow additional Docker memory for loading and indexing.
 
 ```text
@@ -24,15 +28,20 @@ docker compose build
 
 ## Restore
 
-Check [SQLite restore requirements](cli.md#instance-restore-and-administrator-options).
-For pre-1.8.0 databases, complete [legacy migration](docker-legacy-upgrade.md) first.
+CLI management database restore requires the current schema version marker.
+For pre-1.8.0 databases, complete [legacy migration](docker-legacy-upgrade.md)
+on a separate copy before using CLI restore.
 
 Stop writers and take matching RDF and management database backups.
 Keep configuration, namespaces, private administrator file, and
 `instance/conf/pid_counter.json` if present. Evaluate with copies.
-Use an unused RDF volume and SQLite destination. Stop development Fuseki.
-In the [input directory](cli.md#compose-paths), place the backups in
-`rdf/mesh-backup.nq.gz` and `db/mtw-backup.bak`.
+Create `instance/_data/imports/rdf/` and `instance/_data/imports/db/`
+relative to the repository root.
+If `MTW_INSTANCE_DIR` is set in `.env`, use its `_data/imports/` directory.
+If `MTW_INPUT_DIR` is set in `.env`, use that directory instead.
+Put `mesh-backup.nq.gz` in the `rdf/` subdirectory.
+Put `mtw-backup.bak` in the `db/` subdirectory.
+The commands below use the container paths under `/input/`.
 
 If the backup set has no mtw-admin.tmp, run:
 
@@ -50,20 +59,26 @@ docker compose run --rm --no-deps mtw rdf restore --backup /input/rdf/mesh-backu
 
 ## Development updates
 
-For SQLite, follow [Back up](#back-up) through the backup command.
-Use `--name before-update` for the example below. Keep all services stopped.
-Select a fresh `MTW_DATA_VOLUME` in `.env`.
-Keep the old volume for rollback. Use `fuseki.nq.gz` from the matching backup set.
-Stage `mesh_complete.ttl.gz` in the [RDF input directory](cli.md#compose-paths).
-Check the [annual update inputs](cli.md#annual-update-inputs).
-If you have a deletion report, add `--deleted /input/rdf/deleted_mh.txt`.
+Stop the host MTW app and worker. Stop Fuseki.
+For SQLite installations, create a portable backup before selecting a fresh volume:
 
 ```text
-docker compose run --rm --no-deps mtw rdf update --target-year 2027 --mesh /input/rdf/mesh_complete.ttl.gz --backup /backups/sets/before-update/fuseki.nq.gz
+docker compose run --rm --no-deps mtw backup --name before-update
 ```
 
-After a successful load, run `mtw instance update-year --target-year 2027`
-on the host with the same instance and configuration.
+Keep services stopped. Select a fresh `MTW_DATA_VOLUME` in `.env`.
+Keep the old volume for rollback. Use `translation.nt.gz` from the backup set.
+Create `instance/_data/imports/rdf/` relative to the repository root.
+If `MTW_INSTANCE_DIR` is set in `.env`, use its `_data/imports/rdf/` directory.
+If `MTW_INPUT_DIR` is set in `.env`, use its `rdf/` subdirectory instead.
+Put the new English RDF file `mesh.nt.gz` in this directory:
+
+```text
+docker compose run --rm --no-deps mtw rdf update --year "<YEAR>" --mesh /input/rdf/mesh.nt.gz --translations /backups/sets/before-update/translation.nt.gz
+```
+
+For MTW 1.8.0, use the translation file from the portable backup.
+See [CLI input limits](cli.md#commands) for legacy N-Triples inputs.
 
 Before enabling writes, verify translations and review `/data/databases/mesh/missing-source.tsv`.
 Use `--source-ns` for a reviewed versioned namespace.
@@ -72,9 +87,7 @@ Use `--source-ns` for a reviewed versioned namespace.
 
 Before starting the host MTW app and worker, complete README development step 5.
 Set `SPARQL_HOST` in `instance/conf/mtw.ini` to the same host port for the MTW app
-and worker. Keep the trailing slash. The host processes do not read
-`MTW_FUSEKI_PORT` from `.env`. If `SPARQL_HOST` is omitted, they use port `3030`,
-which can reach another Fuseki service.
+and worker. Keep the trailing slash.
 
 For example, if `.env` contains `MTW_FUSEKI_PORT=7077`, set:
 
@@ -100,9 +113,9 @@ docker compose logs fuseki
 Use the host port from `MTW_FUSEKI_PORT` in `.env` (default `3030`).
 The dataset is at `http://127.0.0.1:<port>/mesh/`.
 The GUI at `http://127.0.0.1:<port>/` allows anonymous administration on host loopback only.
-Use preparation tools to manage datasets; do not create or delete them in the GUI.
+Use preparation tools to manage datasets. Use the GUI for queries and inspection.
 To enable the GUI on an existing prepared volume, keep `.env`, build again, then run
-`docker compose up -d --wait --force-recreate fuseki`. Do not repeat `clean`.
+`docker compose up -d --wait --force-recreate fuseki` to reuse the prepared data.
 
 After changing the port, recreate Fuseki with `docker compose up -d --wait fuseki`.
 Restart the host MTW app and worker after changing the INI.

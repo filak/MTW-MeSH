@@ -264,7 +264,14 @@ def rdf_arguments(settings: Settings, args: argparse.Namespace) -> None:
         args.mesh = (
             (settings.config_path.parent / filename).resolve() if filename else None
         )
-    for name in ("mesh", "backup", "translations", "deleted", "management_db"):
+    for name in (
+        "mesh",
+        "backup",
+        "translations",
+        "inactive",
+        "deleted",
+        "management_db",
+    ):
         filename = getattr(args, name, None)
         if filename is not None:
             path = Path(filename)

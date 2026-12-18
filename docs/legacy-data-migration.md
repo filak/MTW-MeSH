@@ -16,7 +16,7 @@ to Docker. A Docker source can move to Windows. Use the source backup instructio
 first, then the destination restore instructions.
 
 For MSSQL or PostgreSQL, use a backend-native backup and restore into a separate
-database. Keep the same backend. These SQLite procedures do not convert data.
+database. Keep the same backend. Use the procedures below for SQLite transfers.
 Review [database migration limits](database.md#utc-database-migration) before proceeding.
 
 ## 2. Collect one matching transfer set
@@ -36,7 +36,7 @@ Create a new private directory for each transfer attempt. Collect these files:
 
 If the original installation has `pid_counter.json`, keep it unchanged.
 The file is optional in the original installation. Its absence alone does not
-require counter recovery. Do not replace an existing counter with an empty file.
+require counter recovery. Preserve an existing counter's contents.
 Retain the old administrator key file, `conf/mtw-admin.tmp`, in the transfer set.
 Windows restoration preserves it. The legacy Docker procedure explicitly creates
 new administrator credentials and application keys.
@@ -73,7 +73,7 @@ Invoke-RestMethod -Uri ('http://127.0.0.1:3030/$/tasks/' + $backupTask.taskId)
 ```
 
 Use the old address, dataset name, and required authentication. Repeat the status
-request until the task finishes successfully. Do not stop Fuseki during the backup.
+request until the task finishes successfully. Keep Fuseki running until the backup completes.
 For Docker, copy the completed file to the host before removing any container.
 
 If neither administration method is available, stop Fuseki. For confirmed TDB2
@@ -89,8 +89,8 @@ file from its `Backups/` directory into the transfer set. Check the command resu
 and backup date. See [Jena backup](https://jena.apache.org/documentation/tdb2/tdb2_admin.html#backup).
 For TDB1, obtain a compatible full export before continuing.
 
-A translation export does not replace this backup. Keep the full N-Quads file
-for `mtw rdf restore`. Do not pass it through the N-Triples splitter.
+Keep the full N-Quads file for recovery with `mtw rdf restore`.
+Pass the file directly to `--backup` in the destination restore procedure.
 
 ## 3. Transfer configuration into the new defaults
 

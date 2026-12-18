@@ -9,14 +9,14 @@ For developer builds, use [Build Windows packages](../README.md#build-windows-pa
 Use the Windows distribution for the selected release if it is available from the project's
 [releases](https://github.com/filak/MTW-MeSH/releases).
 Download the Windows distribution ZIP and unpack it into an unused package directory.
-Keep its executable, static files, templates, and instance resources together.
+Keep its executables, static files, templates, tools, and instance resources together.
 Verify the package version before deployment.
 
 The examples use `C:\Programs\MTW` as the package directory. Replace this path.
 Open PowerShell in that directory.
 
-The 1.8.0 package contains one executable, `mtw.exe`. Use it for both services,
-database and administrator commands, and [RDF tools](../src/tools/README.md).
+The 1.8.0 package contains `mtw.exe`, `mtw-server.exe`, `mtw-worker.exe`, `init-database.exe`,
+`migrate-database.exe`, `set-mtw-admin.exe`, and tools under `tools/`.
 Use the packaged [management CLI](cli.md#use-the-windows-executable).
 It does not require a separate Python installation.
 Check it and add the package directory to `PATH` for the current PowerShell session:
@@ -27,11 +27,11 @@ $env:PATH = "$PWD;$env:PATH"
 ```
 
 For a Python installation, follow [the native RDF guide](rdf.md) and use `mtw app`
-and `mtw worker` from the Python environment.
+and `mtw worker` instead of the packaged server executables.
 For a native Windows 1.7.7 installation, use [the legacy Windows upgrade guide](windows-legacy-upgrade.md).
 For the old Docker installation running on Windows, use [the legacy Docker upgrade guide](docker-legacy-upgrade.md).
 For other existing installations, use [upgrade and recovery](operations.md#upgrade-an-installation).
-Do not initialize an existing database or replace its keys and counter.
+Preserve the existing database, administrator keys, and counter during upgrades.
 
 ## Install Java, Jena, and Fuseki
 
@@ -56,7 +56,7 @@ Do not initialize an existing database or replace its keys and counter.
    | Java executable | `C:\Programs\Java\jdk-21\bin\java.exe` |
    | Jena distribution | `C:\Programs\apache-jena-5.6.0` |
    | Fuseki distribution | `C:\Programs\apache-jena-fuseki-5.6.0` |
-   | New RDF storage | `D:\MTW\rdf-2026` |
+   | New RDF storage | `D:\MTW\rdf` |
 
 4. Check the packaged management CLI with `.\mtw.exe --help`.
 5. Use existing environment settings, or set these paths in the selected main
@@ -66,13 +66,14 @@ Do not initialize an existing database or replace its keys and counter.
    [management]
    JENA_HOME = C:/Programs/apache-jena-5.6.0
    FUSEKI_HOME = C:/Programs/apache-jena-fuseki-5.6.0
-   FUSEKI_BASE = D:/MTW/rdf-2026
+   FUSEKI_BASE = D:/MTW/rdf
    JAVA = C:/Programs/Java/jdk-21/bin/java.exe
    JAVA_OPTIONS = --add-modules=jdk.incubator.vector
    BACKUP_DIR = D:/MTW/backups
    ```
 
-   See [CLI paths and overrides](cli.md#configuration-paths-and-overrides) for Java selection.
+   See [CLI configuration](cli.md#select-configuration) for environment variable
+   names and Java selection precedence.
    Select unused local RDF storage for a new load.
 
 Use the management CLI to prepare and serve RDF. Keep the supplied Jena and
@@ -88,8 +89,7 @@ $env:JAVA_HOME = 'C:\Programs\Java\jdk-21'
 $env:Path = "$env:JAVA_HOME\bin;C:\Programs\apache-jena-5.6.0\bat;$env:Path"
 ```
 
-Use PowerShell 7 for RDF output redirection. Do not use Windows PowerShell 5.1's
-default file redirection for RDF text. Preserve UTF-8 encoding.
+Use PowerShell 7 for RDF output redirection to preserve UTF-8 encoding.
 For an example 8 GiB maximum Java heap in this session, set:
 
 ```powershell
@@ -108,26 +108,19 @@ as described in [Windows service setup](#install-windows-services).
    mtw instance prepare --instance-dir C:/Programs/MTW/instance
    ```
 
-   If `instance/conf/mtw.ini` is missing, copy the template manually.
-
-   ```powershell
-   if (-not (Test-Path -LiteralPath .\instance\conf\mtw.ini)) {
-       Copy-Item -LiteralPath .\instance\conf\mtw-dist.ini -Destination .\instance\conf\mtw.ini
-   }
-   ```
-
-   Keep an existing `mtw.ini`. Edit `instance/conf/mtw.ini` before initialization.
-   Leave `mtw-dist.ini` unchanged.
+   Review `instance/conf/mtw.ini`.
    See [configuration file roles and selection](cli.md#select-configuration).
    Set the public hostname in
    `[appconf] SERVER_NAME`. Set the target year and year history for the selected
    data. Set language and namespaces in `[sparqlconf]`.
 3. Keep `[worker] WORKER_HOST = http://127.0.0.1:5903/` for the default worker port.
-   Configure [private worker authentication](cli.md#worker-authentication) for both processes.
+   Set `[worker] API_STATUS = private` explicitly. Do this for both processes if
+   they use separate INI files. Keep worker authentication enabled.
 4. Put private settings in `instance/conf/cred/mtw.secrets.ini`.
    Use the matching repository's
    [private settings template](../instance/conf/cred/mtw.secrets.example.ini).
-   See [database configuration](database.md) for server database settings.
+   If worker basic authentication is used, set both values in its `[worker]`
+   section. See [database configuration](database.md) for server database settings.
 5. Check the [required instance resources](cli.md#required-instance-resources).
 6. Load the selected RDF with [initial RDF preparation](rdf.md#initial-load).
    Use the package instance and the same absolute main INI path for the RDF commands.
@@ -150,18 +143,21 @@ configure its driver and credentials first. See [Database configuration](databas
 Create administrator credentials and initialize the empty database:
 
 ```powershell
-.\mtw.exe instance set-admin --login admin
-.\mtw.exe database init
+.\set-mtw-admin.exe --login admin
+.\init-database.exe --config conf/mtw.ini
 ```
 
 Enter the administrator password at the prompt. Validate the server installation
 with the same `mtw instance init` command shown above after database initialization.
 For existing data, restore the original administrator configuration.
 If the original counter exists, restore it unchanged.
-Rerunning `mtw.exe instance set-admin` replaces
+Rerunning `set-mtw-admin.exe` replaces
 credentials and authentication keys.
 
-Use the same INI for both services. The examples use `instance/conf/mtw.ini`.
+For package commands, relative `--config` values are relative to `instance/`.
+Use the same selected INI in both app and worker commands.
+The examples explicitly select `conf/mtw.ini`.
+See [configuration file roles and selection](cli.md#select-configuration) for defaults.
 
 ## Start and validate
 
@@ -169,21 +165,21 @@ Start the prepared Fuseki dataset first. Use [Serve and check RDF](rdf.md#serve-
 Start the worker and app in separate terminals:
 
 ```powershell
-.\mtw.exe worker
+.\mtw-worker.exe --config conf/mtw.ini --host 127.0.0.1 --port 5903
 ```
 
 ```powershell
-.\mtw.exe app
+.\mtw-server.exe --config conf/mtw.ini --host 127.0.0.1 --port 5900 --prefix mtw
 ```
 
 For production, configure [the HTTPS reverse proxy](reverse-proxy.md) before
 browser login. Use `https://YOUR-HOST/mtw/`. Keep CSRF protection and secure
-session and CSRF cookies enabled. Do not use `--debug` in production.
+session and CSRF cookies enabled. Use the production service commands below.
 Select **Admin login** when signing in with the installation's administrator credentials.
 
 For a local HTTP evaluation only, add `--relax` to the app command and use
 `http://127.0.0.1:5900/mtw/`. Keep the worker command unchanged.
-Do not use the relaxed app command as a production service.
+For production, use the HTTPS configuration and service commands below.
 
 Check login, tree browsing, English and translated search, users, audit records,
 statistics, and an export. Review both process logs for startup errors.
@@ -196,8 +192,8 @@ write rotating operational logs to `instance/logs/mtw_server.log` and
 
 Use a Windows service wrapper such as [NSSM](https://nssm.cc/usage).
 Run the service manager with administrator rights. Create separate services for
-Fuseki, the worker, and the app. Do not run these commands while the same
-processes are running in terminals.
+Fuseki, the worker, and the app. Stop their terminal processes before running
+the service commands.
 
 Open each service's configuration dialog:
 
@@ -214,19 +210,20 @@ the packaged executable and the startup directory to its package directory.
 | NSSM field | MTW worker | MTW app |
 | --- | --- | --- |
 | Service name | `MTW-Worker` | `MTW-App` |
-| Application path | `C:\Programs\MTW\mtw.exe` | `C:\Programs\MTW\mtw.exe` |
+| Application path | `C:\Programs\MTW\mtw-worker.exe` | `C:\Programs\MTW\mtw-server.exe` |
 | Startup directory | `C:\Programs\MTW` | `C:\Programs\MTW` |
-| Arguments | `worker --config instance/conf/mtw.ini` | `app --config instance/conf/mtw.ini` |
+| Arguments | `--config conf/mtw.ini --host 127.0.0.1 --port 5903` | `--config conf/mtw.ini --host 127.0.0.1 --port 5900 --prefix mtw` |
 
-To change a listener or thread count, edit the service arguments.
-See [server options](cli.md#server-options). Keep `--config` explicit
+To change the bind address, port, thread count, or selected INI, edit the service's
+application arguments. Use `--host`, `--port`, `--threads`, and `--config` as
+documented in [CLI options](cli.md#select-configuration). Keep `--config` explicit
 in both services. If the worker port changes, update `[worker] WORKER_HOST` in
 the app's selected INI. Match app port and prefix changes in the reverse proxy.
 Keep `--debug` and `--relax` disabled in production service definitions.
 
 For Fuseki, use `C:\Programs\MTW\mtw.exe` as the
 application path. Use `rdf serve --instance-dir C:/Programs/MTW/instance --config
-C:/Programs/MTW/instance/conf/mtw.ini --fuseki-base D:/MTW/rdf-2026` as its
+C:/Programs/MTW/instance/conf/mtw.ini --fuseki-base D:/MTW/rdf` as its
 arguments. Replace the data directory with the completed preparation directory.
 Set its startup directory to `C:\Programs\MTW`.
 Set Java and Jena locations as described in [Java, Jena, and Fuseki setup](#install-java-jena-and-fuseki).
@@ -245,11 +242,6 @@ backups. Restrict private configuration and backups to the service account and
 administrators. Configure stdout and stderr capture in the service wrapper.
 Use the wrapper's log rotation settings for long-running services.
 
-Keep the [NSSM console stop method](https://nssm.cc/usage) enabled for both
-services. Allow enough time for Ctrl+C and process cleanup before forced
-termination. Test stop and restart with the service account. If necessary,
-increase `AppStopMethodConsole`. Forced termination can skip cleanup.
-
 Use the Windows Services console to start Fuseki, then the worker, then the app.
 Check each service and its captured stdout and stderr for startup errors before
 starting the next. Configure recovery and automatic startup in the service manager.
@@ -260,7 +252,7 @@ Stop the app, then the worker, then Fuseki before offline maintenance.
 
 If Fuseki already runs as a standalone service, keep its existing launcher.
 Configure the CLI with the same assembler. See
-[standalone storage selection](cli.md#fuseki-storage).
+[standalone storage selection](cli.md#select-configuration).
 Before offline RDF commands, stop the app, worker, and Fuseki in PowerShell:
 
 ```powershell
@@ -282,7 +274,7 @@ mtw worker-health --host 127.0.0.1 --port 5903
 mtw app-health --host 127.0.0.1 --port 5900 --prefix mtw
 ```
 
-These checks do not replace browser and data validation. If a port or prefix
+Complete browser and data validation after these health checks. If a port or prefix
 changes, update the service arguments, configuration, proxy, and health checks
 together. Use [operations](operations.md) for backup, restore, upgrades,
 rollback, and troubleshooting.

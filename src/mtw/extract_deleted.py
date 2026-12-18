@@ -9,6 +9,7 @@ from rdflib import Graph, Literal, URIRef
 from rdflib.plugins.serializers.nt import _nt_row
 from rdflib.term import Identifier
 from tqdm import tqdm
+from tqdm.contrib.logging import logging_redirect_tqdm
 
 base_uri = "http://id.nlm.nih.gov/mesh/"
 ACTIVE = URIRef(base_uri + "vocab#active")
@@ -66,8 +67,15 @@ def _scan_rdf(
     )
     predicate_prefixes = (f"<{base_uri}", "<http://www.w3.org/")
     opener = gzip.open if str(rdf_file).lower().endswith(".gz") else open
-    with opener(rdf_file, "rt", encoding="utf-8") as f:
-        for line in tqdm(f, desc="Processing RDF lines", unit="line"):
+    with logging_redirect_tqdm(), opener(rdf_file, "rt", encoding="utf-8") as f:
+        for line in tqdm(
+            f,
+            desc="Processing RDF lines",
+            unit="line",
+            ascii=True,
+            dynamic_ncols=True,
+            disable=None,
+        ):
             parts = line.split(None, 1)
             if not parts:
                 continue

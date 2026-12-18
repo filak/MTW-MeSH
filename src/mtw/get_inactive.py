@@ -10,6 +10,7 @@ from tempfile import NamedTemporaryFile
 
 from rdflib import Graph, Literal, URIRef
 from tqdm import tqdm
+from tqdm.contrib.logging import logging_redirect_tqdm
 
 from mtw.progress import progress
 
@@ -151,6 +152,7 @@ def retrieve_all_rdf(
     temporary_path = None
     try:
         with (
+            logging_redirect_tqdm(),
             NamedTemporaryFile(
                 mode="w",
                 encoding="utf-8",
@@ -159,7 +161,13 @@ def retrieve_all_rdf(
                 suffix=".part",
                 delete=False,
             ) as f,
-            tqdm(total=initial_totals[1], unit="triple", dynamic_ncols=True) as pbar,
+            tqdm(
+                total=initial_totals[1],
+                unit="triple",
+                dynamic_ncols=True,
+                ascii=True,
+                disable=None,
+            ) as pbar,
         ):
             temporary_path = Path(f.name)
             while True:

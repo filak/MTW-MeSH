@@ -79,6 +79,11 @@ def parser() -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]:
     )
     extract.add_argument("meshrdf")
     extract.add_argument("deleted", nargs="?", help="Optional deleted_mh.txt report")
+    extract.add_argument(
+        "--current-source",
+        type=Path,
+        help="Current MeSH RDF; exclude backup triples for subjects it contains",
+    )
     extract.add_argument("--out", default="mesh_inactive_backup.nt")
     tools.add_parser(
         "get-inactive", help="Fetch inactive NLM records into mesh_inactive.ttl"
@@ -114,6 +119,11 @@ def parser() -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]:
             p.add_argument("--target-year", dest="year", type=int)
             p.add_argument("--management-name")
             if operation == "update":
+                p.add_argument(
+                    "--inactive",
+                    type=Path,
+                    help="Prepared inactive RDF supplement; requires --translations",
+                )
                 p.add_argument(
                     "--deleted",
                     type=Path,
@@ -199,7 +209,14 @@ def parser() -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]:
 
 def _tool(args: argparse.Namespace) -> int:
     instance = instance_directory(args.instance_dir)
-    for name in ("inputFile", "meshrdf", "deleted", "out", "outputFile"):
+    for name in (
+        "inputFile",
+        "meshrdf",
+        "deleted",
+        "current_source",
+        "out",
+        "outputFile",
+    ):
         filename = getattr(args, name, None)
         if filename is not None:
             path = rdf_input_path(filename, instance)
@@ -235,6 +252,11 @@ def _tool(args: argparse.Namespace) -> int:
             and destination.resolve() == Path(args.deleted).resolve()
         ):
             raise ValueError("The output must differ from the deletion report")
+        if (
+            args.current_source is not None
+            and destination.resolve() == args.current_source.resolve()
+        ):
+            raise ValueError("The output must differ from the current source")
     if original.resolve() == destination.resolve():
         raise ValueError("Select a different output file")
     riot = Riot.from_options(args.java, args.jena_home, args.java_options)
@@ -263,8 +285,18 @@ def _tool(args: argparse.Namespace) -> int:
         else:
             from mtw.extract_deleted import extract_deleted
 
+            current_source = None
+            if args.current_source is not None:
+                current_source = prepare_ntriples(
+                    args.current_source,
+                    Path(temporary) / "current-source.nt.gz",
+                    riot.run,
+                    riot.dump_gzip,
+                )
             with progress(LOG, f"Extracting deleted RDF records: {original}"):
-                count = extract_deleted(prepared, args.deleted, destination)
+                count = extract_deleted(
+                    prepared, args.deleted, destination, current_source=current_source
+                )
             LOG.info(
                 "Deleted-record extraction wrote %s triples to %s", count, destination
             )

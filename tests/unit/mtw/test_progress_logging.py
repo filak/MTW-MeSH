@@ -2,12 +2,98 @@
 
 import io
 import logging
+from contextlib import nullcontext
 from unittest.mock import Mock
 
 import pytest
 from rdflib import Graph
+from tqdm import tqdm
 
-from mtw import cli, get_inactive
+from mtw import cli, extract_deleted, get_inactive
+
+
+@pytest.mark.parametrize("tool", ["extract", "download"])
+@pytest.mark.parametrize("terminal", [False, True])
+@pytest.mark.parametrize("fail", [False, True])
+def test_tool_bars_redirect_logs_and_restore_handlers(
+    tmp_path, monkeypatch, tool, terminal, fail
+):
+    class Console(io.StringIO):
+        def isatty(self):
+            return terminal
+
+    stream = Console()
+    monkeypatch.setattr("sys.stderr", stream)
+    root = logging.getLogger()
+    console = logging.StreamHandler(stream)
+    monkeypatch.setattr(root, "handlers", [console])
+    monkeypatch.setattr(root, "level", logging.INFO)
+    logger = logging.getLogger("mtw")
+    file_handler = logging.FileHandler(tmp_path / "operation.log", encoding="utf-8")
+    monkeypatch.setattr(logger, "handlers", [file_handler])
+    monkeypatch.setattr(logger, "level", logging.INFO)
+    monkeypatch.setattr(logger, "propagate", True)
+    write = Mock(wraps=tqdm.write)
+    monkeypatch.setattr(tqdm, "write", write)
+
+    def report():
+        logger.info("Activity during the bar")
+        if fail:
+            raise RuntimeError("Stopped during progress")
+
+    source = tmp_path / "input.nt"
+    source.write_text(
+        '<http://id.nlm.nih.gov/mesh/D1> <http://www.w3.org/2000/01/rdf-schema#label> "value" .\n',
+        encoding="utf-8",
+    )
+    if tool == "extract":
+
+        def graph():
+            report()
+            return Graph()
+
+        monkeypatch.setattr(extract_deleted, "Graph", graph)
+
+        def run():
+            list(extract_deleted._scan_rdf(source))
+
+    else:
+        subject = get_inactive.URIRef("http://id.nlm.nih.gov/mesh/D1")
+        pages = [[(subject, 1)], []]
+
+        def subjects(*args):
+            report()
+            return pages.pop(0)
+
+        monkeypatch.setattr(get_inactive, "fetch_inactive_subjects", subjects)
+        monkeypatch.setattr(get_inactive, "count_matching_totals", lambda _: (1, 1))
+        monkeypatch.setattr(
+            get_inactive,
+            "fetch_rdf_batch",
+            lambda *args: Graph().parse(source, format="nt"),
+        )
+
+        def run():
+            get_inactive.retrieve_all_rdf("endpoint", tmp_path / "out.ttl", delay=0)
+
+    try:
+        with (
+            pytest.raises(RuntimeError, match="Stopped during progress")
+            if fail
+            else nullcontext()
+        ):
+            run()
+        assert any(
+            call.args[0] == "Activity during the bar" for call in write.call_args_list
+        )
+        assert ("\r" in stream.getvalue()) == terminal
+        assert root.handlers == [console]
+        assert logger.handlers == [file_handler]
+        assert "Activity during the bar" in (tmp_path / "operation.log").read_text(
+            encoding="utf-8"
+        )
+    finally:
+        file_handler.close()
 
 
 @pytest.fixture

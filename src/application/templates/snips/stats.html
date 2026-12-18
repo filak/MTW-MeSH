@@ -15,12 +15,13 @@
          data-toggle="tooltip"
          data-placement="right"
          title="{{ counts }}">
-        {# Segment widths depend on the current statistics. #}
-        {# djlint:off H021 #}
-        <span class="bg-success" style="width: {{ 100 * old / maximum }}%"></span>
-        <span class="bg-info"
-              style="width: {{ 100 * (completed - old) / maximum }}%"></span>
-        {# djlint:on #}
+        <svg viewBox="0 0 100 16"
+             preserveAspectRatio="none"
+             aria-hidden="true"
+             focusable="false">
+            <rect class="text-success" width="{{ 100 * old / maximum }}" height="16" />
+            <rect class="text-info" x="{{ 100 * old / maximum }}" width="{{ 100 * (completed - old) / maximum }}" height="16" />
+        </svg>
     </div>
 {% endmacro %}
 <div class="row mb-2">
@@ -66,13 +67,9 @@
             </li>
             <li class="text-right">
                 <span class="mtw-stats font-weight-light text-info mtw-stats-new">
-                    {% if nw_desc_t_pterm > 0 %}
-                        <a href="{{ url_for('new_translations', tlist='Preferred') }}"
-                           title="Show newly translated preferred terms"
-                           class="text-info">{{ nw_desc_t_pterm | numberFormat }}</a>
-                    {% else %}
-                        {{ nw_desc_t_pterm | numberFormat }}
-                    {% endif %}
+                    <a href="{{ url_for('new_translations', tlist='Preferred') }}"
+                        title="Show newly translated preferred terms"
+                        class="text-info">{{ nw_desc_t_pterm | numberFormat }}</a>
                 </span>
             </li>
             <li class="text-right">
@@ -105,13 +102,9 @@
             </li>
             <li class="text-right">
                 <span class="mtw-stats font-weight-light text-info mtw-stats-new">
-                    {% if nw_con_t_pterm > 0 %}
-                        <a href="{{ url_for('new_translations', tlist='nonPreferred') }}"
-                           title="Show newly translated nonpreferred concepts"
-                           class="text-info">{{ nw_con_t_pterm | numberFormat }}</a>
-                    {% else %}
-                        {{ nw_con_t_pterm | numberFormat }}
-                    {% endif %}
+                    <a href="{{ url_for('new_translations', tlist='nonPreferred') }}"
+                        title="Show newly translated nonpreferred concepts"
+                        class="text-info">{{ nw_con_t_pterm | numberFormat }}</a>
                 </span>
             </li>
             <li class="text-right">
@@ -195,13 +188,9 @@
             </li>
             <li class="text-right">
                 <span class="mtw-stats font-weight-light text-info mtw-stats-new">
-                    {% if nw_desc_t_scn > 0 %}
-                        <a href="{{ url_for('new_translations', tlist='ScopeNote') }}"
-                           title="Show newly translated scope notes"
-                           class="text-info">{{ nw_desc_t_scn | numberFormat }}</a>
-                    {% else %}
-                        {{ nw_desc_t_scn | numberFormat }}
-                    {% endif %}
+                    <a href="{{ url_for('new_translations', tlist='ScopeNote') }}"
+                        title="Show newly translated scope notes"
+                        class="text-info">{{ nw_desc_t_scn | numberFormat }}</a>
                 </span>
             </li>
             <li class="text-right">
@@ -234,13 +223,9 @@
             </li>
             <li class="text-right">
                 <span class="mtw-stats font-weight-light text-info mtw-stats-new">
-                    {% if nw_desc_t_scnx > 0 %}
-                        <a href="{{ url_for('new_translations', tlist='nonPrefScopeNote') }}"
-                           title="Show newly translated nonpreferred scope notes"
-                           class="text-info">{{ nw_desc_t_scnx | numberFormat }}</a>
-                    {% else %}
-                        {{ nw_desc_t_scnx | numberFormat }}
-                    {% endif %}
+                    <a href="{{ url_for('new_translations', tlist='nonPrefScopeNote') }}"
+                        title="Show newly translated nonpreferred scope notes"
+                        class="text-info">{{ nw_desc_t_scnx | numberFormat }}</a>
                 </span>
             </li>
             <li class="text-right">
@@ -311,13 +296,9 @@
             </li>
             <li class="text-right">
                 <span class="mtw-stats font-weight-light text-info mtw-stats-new">
-                    {% if ac_desc_t_term > 0 %}
-                        <a href="{{ url_for('new_translations', tlist='nonPrefTermsPreferred') }}"
-                           title="Show newly added nonpreferred terms in preferred concepts"
-                           class="text-info">{{ ac_desc_t_term | numberFormat }}</a>
-                    {% else %}
-                        {{ ac_desc_t_term | numberFormat }}
-                    {% endif %}
+                    <a href="{{ url_for('new_translations', tlist='nonPrefTermsPreferred') }}"
+                        title="Show newly added nonpreferred terms in preferred concepts"
+                        class="text-info">{{ ac_desc_t_term | numberFormat }}</a>
                 </span>
             </li>
         </ul>
@@ -335,13 +316,9 @@
             </li>
             <li class="text-right">
                 <span class="mtw-stats font-weight-light text-info mtw-stats-new">
-                    {% if ac_con_t_term > 0 %}
-                        <a href="{{ url_for('new_translations', tlist='nonPrefTermsNonPref') }}"
-                           title="Show newly added nonpreferred terms in nonpreferred concepts"
-                           class="text-info">{{ ac_con_t_term | numberFormat }}</a>
-                    {% else %}
-                        {{ ac_con_t_term | numberFormat }}
-                    {% endif %}
+                    <a href="{{ url_for('new_translations', tlist='nonPrefTermsNonPref') }}"
+                        title="Show newly added nonpreferred terms in nonpreferred concepts"
+                        class="text-info">{{ ac_con_t_term | numberFormat }}</a>
                 </span>
             </li>
         </ul>

@@ -1,19 +1,20 @@
 # Upgrade a legacy Windows installation
 
 Use this procedure to upgrade a native Windows MTW 1.7.7 installation with SQLite
-to MTW 1.8.0 and load the new MeSH year in one maintenance window. The examples change 2026
-to 2027. Use your actual years and input filenames.
+to MTW 1.8.0 and load the new MeSH year in one maintenance window.
+Replace `<YEAR>` with the new MeSH year before running commands.
+Use your actual input filenames.
 
 Keep `SPARQL_DATASET`, `FUSEKI_BASE`, and the dataset paths unchanged.
 Use the full Fuseki backup directly with `mtw rdf update --backup`.
-You do not need to convert N-Quads to N-Triples or run `mtw tools nt2trx`.
+Pass the N-Quads backup directly to `--backup` as shown in step 5.
 
 Use the [legacy data transfer checklist](legacy-data-migration.md) for the required
 files and configuration comparison. Its separate old-year validation sequence
 is not used in this combined Windows procedure.
 For the old Docker installation, use [the Docker upgrade checklist](docker-legacy-upgrade.md).
 For MSSQL, use backend-native backup and restore and [UTC migration](database.md#utc-database-migration).
-The SQLite commands below do not transfer a server database.
+Use the commands below for SQLite installations.
 
 ## 1. Prepare the maintenance window
 
@@ -52,15 +53,13 @@ jobs, and other writers. Leave Fuseki running until its backup completes.
 
 In the Fuseki administration UI, select the existing dataset, normally `mesh`.
 Start its backup operation. Wait for successful completion.
-Copy the completed `.nq.gz` file to `D:\MTW\upgrade-backup\mesh_2026_bkp.nq.gz`.
+Copy the completed `.nq.gz` file to `D:\MTW\upgrade-backup\mesh_bkp.nq.gz`.
 Check that the file is nonempty and no longer growing.
 See [full Fuseki backup](legacy-data-migration.md#full-fuseki-backup) for the
 server backup location and alternatives when the UI is unavailable.
 
 Stop Fuseki after the backup completes. Keep all services stopped.
-Do not delete the dataset through the Fuseki GUI. The GUI can remove
-`configuration/mesh.ttl` while leaving the triplestore and text index on disk.
-Keep this configuration file. Move the old storage aside in step 5,
+Keep `configuration/mesh.ttl`. Move the old storage aside in step 5,
 after the complete matching backup set is available.
 
 ### Management database and installation files
@@ -72,7 +71,7 @@ Include the selected INI files, private settings, site-specific resources,
 service/proxy settings, `instance/conf/mtw-admin.tmp`, and the original
 `instance/conf/pid_counter.json` if present.
 If the original key file is missing, stop and recover it.
-Do not replace an existing counter with an empty file or reset administrator credentials.
+Preserve the existing counter contents and administrator credentials.
 
 Install the matching new CLI as described in [CLI installation](cli.md#use-the-windows-executable).
 With all writers stopped, back up SQLite using the old installation's actual INI:
@@ -101,20 +100,17 @@ Remove environment overrides that select the old package, INI, or database.
 mtw instance prepare
 ```
 
-If the new package has no `instance/conf/mtw.ini`, [copy the template manually](windows.md#prepare-a-new-installation).
-Keep any existing configuration. Edit the new `instance/conf/mtw.ini`.
-Compare it with the old INI using the
+Compare the new `instance/conf/mtw.ini` with the old INI using the
 [configuration transfer table](legacy-data-migration.md#3-transfer-configuration-into-the-new-defaults).
 Create the private settings file as specified there.
 Keep the old year until step 5. Preserve the language, namespaces, and workflow settings.
 Use the same main INI for the app and worker.
 Copy the original administrator key file and counter to the same relative paths
-in the new instance. Do not run `mtw instance set-admin`.
+in the new instance to retain the administrator credentials.
 
 Verify that the CLI selects the installed Java, Jena, and Fuseki and the existing
 `FUSEKI_BASE`. Keep settings that already resolve correctly. Add only missing
 values through the supported [CLI configuration](cli.md#select-configuration).
-You do not need to add a `[management]` section or set `BACKUP_DIR` for this procedure.
 Retain the reviewed [Java memory setting](rdf.md#native-java-memory).
 Keep current packaged resources. Transfer reviewed site-specific customizations.
 
@@ -154,7 +150,7 @@ Restore the migrated copy. CLI restore rejects unversioned legacy databases:
 mtw instance restore-sqlite --database D:/MTW/upgrade-work/db/management.db
 ```
 
-Do not run `mtw database init` on the restored database.
+Keep the restored database and continue with the RDF import below.
 
 ## 5. Retain the old RDF storage and import the new year
 
@@ -170,7 +166,7 @@ Do not run `mtw database init` on the restored database.
    `E:\apache-jena-data5\indexes\mesh-before-upgrade`.
    Confirm that both rollback destinations are unused before moving either directory.
    Use your actual base and dataset name. Retain both directories unchanged
-   until validation is complete. Do not open them with the new Jena/Fuseki runtime.
+   until validation is complete. Reserve them for rollback with the original Jena/Fuseki runtime.
    Keep `E:\apache-jena-data5\configuration\mesh.ttl` and the selected
    `instance/conf/mesh.ttl`. Keep their dataset name and storage paths unchanged.
    Both configured storage directories must be empty or absent.
@@ -183,14 +179,14 @@ Do not run `mtw database init` on the restored database.
 5. Import the new English data with the retained translations:
 
    ```text
-   mtw rdf update --target-year 2027 --mesh mesh.nt.gz --backup mesh_bkp.nq.gz
+   mtw rdf update --year "<YEAR>" --mesh mesh.nt.gz --backup mesh_bkp.nq.gz
    ```
 
    If you already have a reviewed file containing only translation triples,
    put it in the same input directory and use this command instead:
 
    ```text
-   mtw rdf update --target-year 2027 --mesh mesh.nt.gz --translations translation.nt.gz
+   mtw rdf update --year "<YEAR>" --mesh mesh.nt.gz --translations translation.nt.gz
    ```
 
    Use exactly one of `--backup` and `--translations`. Filenames without a
@@ -201,7 +197,7 @@ Do not run `mtw database init` on the restored database.
 7. After a successful import and report review, apply the year change:
 
    ```text
-   mtw instance update-year --target-year 2027
+   mtw instance update-year --year "<YEAR>"
    mtw instance init
    ```
 
@@ -214,7 +210,7 @@ Do not run `mtw database init` on the restored database.
 Configure the new app and worker services using [Windows service setup](windows.md#install-windows-services).
 Keep the old definitions available but stopped. Prevent their automatic restart.
 Set the new services' startup directory to the new package directory.
-Use `--config instance/conf/mtw.ini` in both packaged app and worker arguments.
+Use `--config conf/mtw.ini` in both packaged app and worker arguments.
 Give the service accounts access to the instance, RDF storage, and backup paths.
 
 For Fuseki, use the new package's `mtw.exe` with these service arguments:
@@ -241,9 +237,8 @@ Stop all new services. Preserve failed storage and logs for diagnosis.
 
 This rollback returns to MTW 1.7.7 and its original runtime. It is a manual
 recovery procedure. `mtw rdf restore --backup` can rebuild RDF in unused storage
-for MTW 1.8.0. It does not restore the old runtime, service settings, or management
-database before migration. Do not use the general CLI restore procedure as a
-rollback to the legacy installation.
+for MTW 1.8.0. To return to the legacy installation, restore the original runtime,
+service settings, and database from before migration with the steps below.
 
 1. Keep public access blocked. Stop Fuseki, the app, the worker, scheduled jobs,
    and other writers. Prevent automatic service restarts.
@@ -255,7 +250,7 @@ rollback to the legacy installation.
 4. Select the unchanged old package and instance. If any old instance files were
    changed, restore their matching copies from step 2, including the original
    database, INI files, administrator keys, and counter.
-   Do not use the migrated database with the old app.
+   Pair the old app with the original database from before migration.
 5. Restore the recorded old service and proxy settings. Disable the new service
    definitions. Confirm that the old services select the old package, instance,
    database, and RDF storage.

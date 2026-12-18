@@ -5,21 +5,6 @@ For container commands, use [complete Docker backup and restore](docker.md#back-
 or [host development operations](docker-development.md).
 Use the [management CLI reference](cli.md) for options and input limits.
 
-## Set the new-translation start date
-
-In the selected `conf/mtw.ini`, set the English MeSH update date:
-
-```ini
-[appconf]
-NEW_AFTER = 2026-12-13
-```
-
-Use the `YYYY-MM-DD` format. New translation listings include additions from
-midnight UTC on this date. The MeSH year filter also applies.
-If the value is absent or empty, the listings have no date limit.
-This setting does not change the statistics.
-Restart the MTW app after a change.
-
 ## Before maintenance
 
 Record the application version, selected INI, instance directory, database backend,
@@ -35,13 +20,13 @@ Prevent user writes until validation is complete.
 
 ## Back up a native installation
 
-For SQLite installations, check the [Fuseki storage requirements](cli.md#fuseki-storage).
+For SQLite installations with RDF prepared by the management CLI:
 
 1. Stop all writers and Fuseki.
 2. Select the live RDF directory and an unused backup name:
 
    ```text
-   mtw backup --instance-dir C:/MTW/instance --fuseki-base D:/MTW/rdf-2026 --backup-dir D:/MTW/backups --name before-update
+   mtw backup --instance-dir C:/MTW/instance --fuseki-base D:/MTW/rdf --backup-dir D:/MTW/backups --name before-update
    ```
 
 3. Keep `D:/MTW/backups/sets/before-update/` private. Retain the complete directory.
@@ -58,26 +43,27 @@ For separate SQLite and RDF backups, with the same services stopped:
 
 ```text
 mtw instance backup-sqlite --instance-dir C:/MTW/instance --backup-dir D:/MTW/backups --name before-update.bak
-mtw rdf backup --instance-dir C:/MTW/instance --fuseki-base D:/MTW/rdf-2026 --backup-dir D:/MTW/backups --name before-update.nq.gz
+mtw rdf backup --instance-dir C:/MTW/instance --fuseki-base D:/MTW/rdf --backup-dir D:/MTW/backups --name before-update.nq.gz
 ```
 
 Keep matching instance configuration, resources, private settings,
 `conf/mtw-admin.tmp`, and `conf/pid_counter.json` (if present) with these separate files.
-Do not treat a translation-only export as a complete backup.
+Use the full RDF dump for recovery. Use the translation export for annual updates.
 
 For MSSQL or PostgreSQL, use the backend's native backup and restore tools.
 Keep all writers stopped while taking the matching database, RDF, and instance
 snapshots. The portable `mtw backup` bundle supports SQLite only.
 Check native database backups by restoring to a separate database.
 
-For incompatible legacy Jena storage, [export a full RDF dump](legacy-data-migration.md#full-fuseki-backup)
-with the matching legacy tools. Keep the original data. Do not copy raw TDB
-files between Jena versions.
+For legacy Jena storage without management CLI preparation metadata, export a full
+RDF dump with the compatible legacy Jena/Fuseki tools. Keep the original data.
+Use that dump as input to the new restore procedure.
+Export with the old Jena tools and restore with the new Jena tools.
 
 ## Restore a native installation
 
 Keep the current installation stopped. Use an unused instance and RDF directory.
-Do not run `instance prepare` before bundle restore.
+Run bundle restore first. Prepare the restored instance resources afterward.
 The example assumes the same default SQLite filename as the backup.
 
 ```text
@@ -108,10 +94,16 @@ Review each service's instance, configuration, and RDF path before switching it.
 Start Fuseki, then the worker, then the app.
 Complete [validation](#validate-before-enabling-writes) before enabling writes.
 
-For separate files, follow the [explicit instance restore instructions](cli.md#instance-restore-and-administrator-options).
-Keep the original backup INI unchanged. Use the restored configuration for all later commands.
+For separate legacy files, first copy the source INI to
+`NEW-INSTANCE/conf/restore.ini`. Use that copy with
+`instance restore --database FILE --config NEW-INSTANCE/conf/restore.ini
+--admin FILE --counter FILE`. Keep selecting this INI in subsequent commands.
+The explicit restore command uses `--config` as both its source and output path.
+Keep the original backup INI unchanged. Use a new instance and copy matching private
+settings into its `conf/cred/`.
+See [CLI restore details](cli.md#commands).
 For server databases, restore with native backend tools and configure the new
-database name. Do not use the SQLite bundle procedure.
+database name. Use the bundle procedure above for SQLite installations.
 
 ## Upgrade an installation
 
@@ -125,11 +117,9 @@ update handoff. For other native upgrades, use this general checklist:
 2. Stop writers. Take and verify matching database, RDF, instance, keys, and
    counter backups. Keep the old binaries/source and Jena tools.
 3. Install the selected release in a separate directory. Keep matching templates, static files,
-   runtime dependencies, and tools together. Do not run a build against a live
-   distribution directory.
-4. Restore the backups to unused destinations. Do not initialize a replacement
-   database. If `pid_counter.json` exists, keep it unchanged.
-   Do not replace an existing counter with an empty file.
+   runtime dependencies, and tools together. Use a separate output directory for builds.
+4. Restore the backups to unused destinations. Use the restored database.
+   If `pid_counter.json` exists, keep it unchanged.
 5. Review the new public settings. Move applicable private values into
    `conf/cred/mtw.secrets.ini`. Set `[worker] API_STATUS = private` explicitly.
    Keep existing keys unless a reviewed upgrade procedure requires replacement.
@@ -164,37 +154,24 @@ management database, RDF, and application version into unused destinations.
 Switch service paths only after validation.
 If writes occurred after the upgrade, preserve the current state and review how
 to retain those edits before restoring an older snapshot.
-Do not combine a previous triplestore with a newer management database or counter.
+Use the triplestore, management database, and counter from the same snapshot.
 Historical UTC migration has no automatic downgrade.
 
 ## Troubleshooting
 
-All web processes that review the same proposals must share the same temporary
-directory. If a review returns HTTP 409, reload the page and check the decision.
-If the conflict persists after an unexpected shutdown, stop all web processes
-before you remove a stale `_proposal_<apid>.lock` file. Check the RDF data and
-the audit history before you retry the decision.
-
-If automatic rollback is cancelled, review the current RDF data and the audit
-history. The proposal stays pending. Older records can lack a verified copy of
-the previous value. Review these records manually. If an edit remains blocked
-after a shutdown, stop all web processes before removing a stale
-`_concept_<hash>.lock` file.
-
 | Symptom | Check or action |
 | --- | --- |
 | Configuration validation fails | Check the selected instance and INI. Use absolute paths in services. Check year history, language, namespace, and required workflow settings. |
-| App refuses database startup | Check the configured database and migration state. Restore a missing database. Do not initialize an empty replacement. |
-| App exits during startup | Check the failing service and attempt count in the log. Verify the app can reach the configured worker and Fuseki URLs. See [server options](cli.md#server-options). |
+| App refuses database startup | Check the configured database and migration state. Restore a missing database from its matching backup. |
 | Worker returns 403 | Check `API_STATUS`, matching keys, and optional basic-authentication values in both processes. Keep the worker's `--relax` option disabled. |
 | Login fails or redirects repeat | Check public hostname, prefix, HTTPS, cookies, and forwarded headers in the proxy guide. |
 | Search fails after RDF loading | Check the selected RDF directory and prepared index. Review preparation output and the source namespace. |
-| RDF preparation failed | Retain logs and inputs. Select another unused RDF directory before retrying. Do not mark the failed directory ready. |
-| Maintenance reports an active lock | Stop all relevant processes, including legacy launchers and external writers. Do not delete persistent OS lock files. |
-| `_lockdb.lock` remains after a crash | Confirm that no writer or maintenance operation is active before removing the maintenance flag. Never remove an active lock. |
+| RDF preparation failed | Retain logs and inputs. Select another unused RDF directory before retrying. Start services after preparation succeeds. |
+| Maintenance reports an active lock | Stop all relevant processes, including legacy launchers and external writers. Keep persistent OS lock files in place. Retry after the processes exit. |
+| `_lockdb.lock` remains after a crash | Stop all writers and maintenance operations. Confirm that they have exited, then remove the stale maintenance flag. |
 | SQLite compaction fails after migration | The migration remains applied. Review the failure separately or restore matching backups for rollback. |
 
-See [exit codes](cli.md#exit-codes) and [offline operations](cli.md#offline-operations) for
+See [the CLI reference](cli.md#database-upgrades-and-recovery) for exit codes and
 command-specific limitations. Normal logs go to stdout and stderr. The app,
 worker, and management CLI also write rotating logs under `instance/logs` as
 `mtw_server.log`, `mtw_worker.log`, and `mtw_cli.log`. Inspect the service

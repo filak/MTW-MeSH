@@ -460,14 +460,23 @@ def test_prepare_preserves_files_and_excludes_private_source_defaults(tmp_path):
     write_ini(defaults)
     (defaults / "conf/cred").mkdir()
     (defaults / "conf/cred/mtw.secrets.ini").write_text("private", encoding="utf-8")
+    template = defaults / "conf/cred/mtw.secrets.example.ini"
+    template.write_text("[worker]\n# Public template\n", encoding="utf-8")
     settings.defaults = defaults
     manager = InstanceManager(settings)
     manager.prepare()
+    selected_template = settings.instance_dir / "conf/cred/mtw.secrets.example.ini"
+    assert selected_template.read_bytes() == template.read_bytes()
+    private = settings.instance_dir / "conf/cred/mtw.secrets.ini"
+    assert not private.exists()
+    private.write_text("existing private settings", encoding="utf-8")
+    selected_template.write_text("# retained template", encoding="utf-8")
     path = settings.instance_dir / "conf/mtw.ini"
     path.write_text("# retained", encoding="utf-8")
     manager.prepare()
     assert path.read_text(encoding="utf-8") == "# retained"
-    assert not (settings.instance_dir / "conf/cred/mtw.secrets.ini").exists()
+    assert private.read_text(encoding="utf-8") == "existing private settings"
+    assert selected_template.read_text(encoding="utf-8") == "# retained template"
     assert not (settings.instance_dir / "db/mtw.db").exists()
     assert (settings.instance_dir / "_data/backups/sets").is_dir()
 
@@ -941,6 +950,8 @@ def test_new_instance_initialization_and_restart_preserve_identity(
     assert cli.main([*arguments, "init"]) == 0
     keys = tmp_path / "conf/mtw-admin.tmp"
     counter = tmp_path / "conf/pid_counter.json"
+    template = tmp_path / "resources/mtw/pid_counter.json"
+    assert counter.read_bytes() == template.read_bytes()
     original = keys.read_bytes(), counter.read_bytes()
     assert cli.main([*arguments, "init"]) == 0
     assert (keys.read_bytes(), counter.read_bytes()) == original
@@ -951,6 +962,13 @@ def test_new_instance_initialization_and_restart_preserve_identity(
     counter.unlink()
     assert cli.main([*arguments, "init"]) == 1
     assert not counter.exists()
+    assert cli.main([*arguments, "init", "--empty-counter"]) == 0
+    assert counter.read_bytes() == template.read_bytes()
+    retained = b'{"cpid_count":73,"issued":[],"issued_for":[]}'
+    counter.write_bytes(retained)
+    (tmp_path / ".docker-database-initialized").unlink()
+    assert cli.main([*arguments, "init", "--empty-counter"]) == 0
+    assert counter.read_bytes() == retained
 
 
 @pytest.mark.parametrize("legacy", [False, True])

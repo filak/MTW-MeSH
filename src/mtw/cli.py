@@ -149,6 +149,12 @@ def parser() -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]:
         ("set-admin", "Replace administrator credentials or rotate the worker API key"),
     ):
         p = instance.add_parser(operation, help=help_text)
+        if operation == "init":
+            p.add_argument(
+                "--empty-counter",
+                action="store_true",
+                help="Create a missing counter after confirming no concept identifiers were allocated",
+            )
         if operation == "restore":
             for name in ("bundle", "database", "admin", "counter"):
                 p.add_argument("--" + name, type=Path)
@@ -618,7 +624,7 @@ def dispatch(settings: Settings, args: argparse.Namespace) -> None:
                 else:
                     database_init.main(parameters)
             elif args.operation == "init":
-                manager.initialize()
+                manager.initialize(empty_counter=args.empty_counter)
             elif args.operation == "restore":
                 args.config = Path(args.config).resolve() if args.config else None
                 manager.restore(args)

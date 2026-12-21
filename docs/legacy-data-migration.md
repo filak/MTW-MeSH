@@ -1,8 +1,10 @@
 # Move legacy data to MTW 1.8.0
 
 Use this checklist for MTW 1.7.x data from Windows or the legacy Docker stack.
-Keep the existing MeSH year during the move. Validate the migrated installation
-before starting an annual MeSH update.
+For a full dataset restore, keep the existing MeSH year during the move.
+Validate the migrated installation before starting an annual MeSH update.
+For a Docker destination with the new complete English RDF dataset already prepared, use the
+[prepared English dataset alternative](docker-legacy-upgrade.md#use-a-prepared-complete-english-dataset).
 
 ## 1. Select the destination procedure
 
@@ -35,14 +37,91 @@ Create a new private directory for each transfer attempt. Collect these files:
 | Deployment record | Service arguments, environment overrides, ports, prefix, proxy settings, Fuseki assembler and storage paths, historical timezone, and application version |
 
 If the original installation has `pid_counter.json`, keep it unchanged.
-The file is optional in the original installation. Its absence alone does not
-require counter recovery. Preserve an existing counter's contents.
+The file is optional in the original installation. If it is absent, follow
+[missing concept counter](#missing-concept-counter). Preserve an existing counter's contents.
 Retain the old administrator key file, `conf/mtw-admin.tmp`, in the transfer set.
 Windows restoration preserves it. The legacy Docker procedure explicitly creates
 new administrator credentials and application keys.
 
 Protect the transfer set as private data. It contains credentials and user data.
 Keep it outside the new live instance. Retain the old installation and storage.
+
+### Prepare the transfer directory
+
+Use `legacy-transfer/` as the transfer directory for the Docker destination.
+For an old Docker source, run the commands below from the old Compose directory.
+For an already backed-up Windows source, run them from the new Compose directory.
+Select a directory where `legacy-transfer/` does not yet exist.
+In PowerShell:
+
+```powershell
+New-Item -ItemType Directory ./legacy-transfer
+New-Item -ItemType Directory ./legacy-transfer/instance, ./legacy-transfer/db, ./legacy-transfer/rdf
+```
+
+Populate the directory with one matching transfer set:
+
+```text
+legacy-transfer/
+  instance/                 Contents of the complete old instance directory
+    conf/                   Old configuration, keys, and counter if present
+    db/                     Old SQLite file and any matching -wal and -shm files
+  db/
+    management.bak          Checked SQLite backup
+  rdf/
+    mesh-full.nq.gz          Completed full Fuseki dataset backup
+```
+
+Copy the contents of the old instance directly into `legacy-transfer/instance/`.
+Confirm that the copied configuration is under `legacy-transfer/instance/conf/`.
+If the old database uses an external location, retain it with its companion files
+and record that location in the deployment record.
+Keep the deployment record, old Compose files, and Fuseki configuration with this set.
+
+For an old Docker source, follow [Docker data collection](docker-legacy-upgrade.md#1-collect-the-old-data)
+to copy the instance and RDF backup. Create `db/management.bak` with the new image
+in [Docker preparation, step 3](docker-legacy-upgrade.md#2-prepare-the-new-installation).
+
+For a Windows source, first complete [Windows backup](windows-legacy-upgrade.md#2-stop-writers-and-back-up-the-legacy-installation).
+Then copy the stopped old instance and the checked backups into the transfer directory.
+The following PowerShell example uses the Windows guide's backup paths.
+Replace the old instance path with the actual location:
+
+```powershell
+Get-ChildItem -LiteralPath C:/Programs/MTW-old/instance -Force | Copy-Item -Destination ./legacy-transfer/instance/ -Recurse -Force
+Copy-Item -LiteralPath D:/MTW/upgrade-backup/db/management.bak -Destination ./legacy-transfer/db/management.bak
+Copy-Item -LiteralPath D:/MTW/upgrade-backup/mesh_bkp.nq.gz -Destination ./legacy-transfer/rdf/mesh-full.nq.gz
+```
+
+Before restoring, place the completed `legacy-transfer/` directory beside the new
+`compose.install.yaml`. Keep the new live instance at a separate path.
+Keep `management.bak` and `mesh-full.nq.gz` unchanged during migration.
+Create the working `db/management.db` copy later, as directed by the Docker guide.
+
+### Missing concept counter
+
+If the original counter is missing, check the old installation's RDF identifiers
+and allocation history before selecting an empty counter.
+If custom concept identifiers were allocated, restore the matching counter from
+a backup or reconcile its allocation state with the RDF data before startup.
+If no concept identifiers were allocated, use the empty template supplied with
+MTW 1.8.0. Follow the selected destination procedure below.
+
+For complete Docker, restore the data and set the administrator credentials first.
+Then initialize with:
+
+```text
+docker compose -f compose.install.yaml run --rm --no-deps mtw instance init --empty-counter
+```
+
+For native Windows, create the counter before the explicit instance restore.
+From the new installation directory, run:
+
+```powershell
+Copy-Item -LiteralPath ./instance/resources/mtw/pid_counter.json -Destination ./instance/conf/pid_counter.json
+```
+
+Keep this new file in `conf/` for the Windows initialization step.
 
 ### SQLite from Windows
 

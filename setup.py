@@ -20,6 +20,7 @@ class BuildWithDefaults(build_py):
             "conf/mtw.ini",
             "conf/mesh.ttl",
             "conf/norm_chars_table.tsv.txt",
+            "conf/cred/mtw.secrets.example.ini",
             "resources/**/*",
         ):
             for path in source.glob(pattern):

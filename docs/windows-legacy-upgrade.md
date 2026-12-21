@@ -107,6 +107,9 @@ Keep the old year until step 5. Preserve the language, namespaces, and workflow 
 Use the same main INI for the app and worker.
 Copy the original administrator key file and counter to the same relative paths
 in the new instance to retain the administrator credentials.
+If the original counter is missing, complete the
+[counter procedure](legacy-data-migration.md#missing-concept-counter)
+before the restore step.
 
 Verify that the CLI selects the installed Java, Jena, and Fuseki and the existing
 `FUSEKI_BASE`. Keep settings that already resolve correctly. Add only missing

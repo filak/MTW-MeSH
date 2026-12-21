@@ -1,6 +1,7 @@
 include requirements_mtw.txt
 include instance/conf/mtw.ini instance/conf/mesh.ttl instance/conf/norm_chars_table.tsv.txt
 include instance/conf/mesh_tree_top_cs.json instance/conf/mesh_tree_top_fr.json
+include instance/conf/cred/mtw.secrets.example.ini
 exclude instance/conf/pid_counter.json
 recursive-include instance/resources *
 global-exclude __pycache__ *.py[cod]

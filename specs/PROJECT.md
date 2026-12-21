@@ -109,7 +109,11 @@ or generate credentials during preparation.
 Instance initialization preserves existing credentials, keys, and counters.
 Require the matching administrator file and counter for an existing database.
 Refuse replacement initialization if an existing instance has lost SQLite.
-Only a new database can receive an empty counter. Write any generated initial
+Copy a missing counter from `resources/mtw/pid_counter.json` for a new database.
+For an existing database, require `instance init --empty-counter` to authorize
+this copy after the operator confirms that no concept identifiers were allocated.
+Preserve an existing counter even when this option is supplied.
+Write any generated initial
 password to a private file without printing it. Invalidate derived caches when
 the RDF generation changes.
 

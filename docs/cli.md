@@ -519,9 +519,15 @@ For server databases, verify a backend-native backup before upgrading.
 Use `--vacuum` only with SQLite and `--upgrade`.
 If compaction fails, the migration remains applied. Restore matching backups for rollback.
 
-Current CLI limitation: `mtw instance init` requires a counter for an existing
-database. `mtw instance restore` also requires a counter. These checks can block
-an upgrade from an original installation where the optional file was never created.
+`mtw instance init` copies `resources/mtw/pid_counter.json` to
+`conf/pid_counter.json` for a new database when the counter is missing.
+For an existing database, restore its matching counter. If no concept identifiers
+were allocated, use `mtw instance init --empty-counter` to copy the empty template.
+This option preserves an existing counter. The operator must confirm the allocation
+history before using the option. The command does not check historical RDF identifiers.
+`mtw instance restore` requires a counter file. For a legacy installation without
+allocated concept identifiers, use a separate copy of the empty template as its
+`--counter FILE` input. See the [transfer checklist](legacy-data-migration.md#missing-concept-counter).
 Preserve administrator keys through the upgrade. Replace them only when the
 selected upgrade procedure requires it.
 

@@ -3,8 +3,12 @@
 Use this procedure to move SQLite and RDF data from the legacy
 [MTW-MeSH-Docker installation](https://github.com/Inserm-IST/MTW-MeSH-Docker)
 to the complete MTW 1.8.0 installation. Use matching application and Compose revisions.
-Keep the existing MeSH year during migration.
-For native Windows data already backed up, start at step 2.
+Keep the existing MeSH year for a full dataset restore.
+If the new complete English RDF dataset is already prepared, use the
+[prepared English dataset alternative](#use-a-prepared-complete-english-dataset).
+For native Windows data already backed up, prepare the
+[transfer directory](legacy-data-migration.md#prepare-the-transfer-directory),
+then start at step 2.
 For a native Windows destination, use [Windows upgrade](windows-legacy-upgrade.md).
 
 Use the shared [data transfer checklist](legacy-data-migration.md) for the required
@@ -24,8 +28,9 @@ This procedure sets new administrator credentials and application keys.
    docker compose stop server
    ```
 
-4. Create a private `legacy-transfer/` directory outside the new instance.
-   Create its `instance/`, `db/`, and `rdf/` subdirectories.
+4. Create a private `legacy-transfer/` directory with the
+   [transfer directory commands](legacy-data-migration.md#prepare-the-transfer-directory).
+   Run them from the old Compose directory.
    Copy the stopped container's complete instance to the host. For PowerShell:
 
    ```powershell
@@ -62,7 +67,9 @@ This procedure sets new administrator credentials and application keys.
    Select unused `MTW_INSTANCE_DIR`, `MTW_SQLITE_VOLUME`, and `MTW_DATA_VOLUME`
    values. Keep the old storage separate. Run preparation, then restore the data
    before starting the complete stack.
-2. Copy the `legacy-transfer/` directory beside the new Compose file.
+2. Copy the `legacy-transfer/` directory beside the new `compose.install.yaml`.
+   If you prepared a Windows transfer set there, keep it in that location.
+   Check its [directory layout](legacy-data-migration.md#prepare-the-transfer-directory).
    Keep it separate from the new `instance/`.
 3. If the source is the stopped Docker instance copied in step 1, create its
    SQLite backup with the new management image:
@@ -79,10 +86,19 @@ This procedure sets new administrator credentials and application keys.
 4. Put `management.bak` in `instance/_data/imports/db/`.
    Put `mesh-full.nq.gz` in `instance/_data/imports/rdf/`.
    Use the configured host import directory if `MTW_INPUT_DIR` differs.
+   With the default paths, run these PowerShell commands from the new Compose directory:
+
+   ```powershell
+   Copy-Item -LiteralPath ./legacy-transfer/db/management.bak -Destination ./instance/_data/imports/db/management.bak
+   Copy-Item -LiteralPath ./legacy-transfer/rdf/mesh-full.nq.gz -Destination ./instance/_data/imports/rdf/mesh-full.nq.gz
+   ```
+
+   Keep the source files in `legacy-transfer/` unchanged.
 5. Complete the [configuration transfer table](legacy-data-migration.md#3-transfer-configuration-into-the-new-defaults).
    Edit the newly prepared `instance/conf/mtw.ini`.
    Create `instance/conf/cred/mtw.secrets.ini` from the new private template.
-   If the original counter exists, copy it to `instance/conf/pid_counter.json`.
+   If the original counter exists, copy it unchanged to `instance/conf/pid_counter.json`.
+   If it is missing, complete the [counter check](legacy-data-migration.md#missing-concept-counter).
    Set `TIMEZONE` explicitly for the historical database timestamps.
    Keep the year and RDF namespaces unchanged.
 6. Validate the new configuration:
@@ -120,7 +136,8 @@ Select unused destinations for the SQLite file, triplestore, and text index.
    docker compose -f compose.install.yaml run --rm --no-deps --volume ./legacy-transfer:/transfer mtw instance restore-sqlite --database /transfer/db/management.db
    ```
 
-2. Restore the full Fuseki dataset:
+2. Restore the full Fuseki dataset. To load prepared English RDF instead, replace
+   this step with the [prepared English dataset alternative](#use-a-prepared-complete-english-dataset):
 
    ```text
    docker compose -f compose.install.yaml run --rm --no-deps mtw rdf restore --backup /input/rdf/mesh-full.nq.gz
@@ -138,7 +155,65 @@ Select unused destinations for the SQLite file, triplestore, and text index.
    docker compose -f compose.install.yaml run --rm --no-deps mtw instance init
    ```
 
-   Confirm that the restored database and original counter remain present.
+   If the original counter was absent and no concept identifiers were allocated,
+   add `--empty-counter` to this command. See the
+   [counter procedure](legacy-data-migration.md#missing-concept-counter).
+   Confirm that the restored database and selected counter remain present.
+
+### Use a prepared complete English dataset
+
+Use this alternative in place of step 3.2 when the new complete English RDF
+dataset, `mesh_complete.nt.gz`, is already prepared.
+The file must contain the complete English source for the selected year,
+including required inactive records. See
+[RDF preparation](rdf.md#prepare-optional-source-and-translation-inputs).
+If the English dataset year differs from the old year, complete the
+[annual editorial preparation](rdf.md#annual-update) before loading it.
+Review namespace compatibility with the [RDF input rules](cli.md#rdf-input-formats).
+Keep the matching legacy database, instance files, counter, and full RDF backup.
+Complete the database migration and restore in step 3.1 first.
+Keep all services stopped and use unused RDF storage.
+
+1. Copy `mesh_complete.nt.gz` into `instance/_data/imports/rdf/`.
+   Use the configured host import directory if `MTW_INPUT_DIR` differs.
+2. Extract translations from the old full dataset backup. Run this command from
+   the new Compose directory:
+
+   ```text
+   docker compose -f compose.install.yaml run --rm --no-deps --volume ./legacy-transfer:/transfer mtw tools nt2trx /input/rdf/mesh-full.nq.gz --out /transfer/rdf/translation
+   ```
+
+   Keep the exact output filename reported by the tool, such as
+   `legacy-transfer/rdf/translation_YYYY-MM-DD.nt.gz`.
+   Review the extracted labels, notes, custom concepts, identifiers, and language tags.
+   The tool selects predicates in `http://www.medvik.cz/schema/mesh/vocab/#`
+   from all input graphs and writes triples without graph names.
+   Confirm that this selection covers the required translation data.
+   See the maintained [tool reference](cli.md#tool-arguments-and-outputs).
+3. Load the complete English RDF and accepted translation file. Replace `<YEAR>`
+   with the English dataset year. Replace `YYYY-MM-DD` with the reported date:
+
+   ```text
+   docker compose -f compose.install.yaml run --rm --no-deps --volume ./legacy-transfer:/transfer mtw rdf update --year "<YEAR>" --mesh /input/rdf/mesh_complete.nt.gz --translations /transfer/rdf/translation_YYYY-MM-DD.nt.gz
+   ```
+
+   Review `/data/databases/mesh/missing-source.tsv` before enabling writes.
+   To read the report while services are stopped, run:
+
+   ```text
+   docker compose -f compose.install.yaml run --rm --no-deps --entrypoint cat mtw /data/databases/mesh/missing-source.tsv
+   ```
+
+4. Continue with steps 3.3 and 3.4 to set administrator credentials and initialize
+   the instance. Preserve the target namespace, language, and original counter.
+5. If the English dataset year differs from the old year, resolve the missing-source
+   report before applying the year change:
+
+   ```text
+   docker compose -f compose.install.yaml run --rm --no-deps mtw instance update-year --year "<YEAR>"
+   ```
+
+   Then continue with step 4 below and complete the annual editorial validation.
 
 ## 4. Start and accept the migrated installation
 
@@ -152,4 +227,5 @@ Log in with the new administrator credentials. Complete
 [migration acceptance](legacy-data-migration.md#4-restore-migrate-and-check)
 before enabling editorial changes. Configure [HTTPS](reverse-proxy.md) for production.
 Take a new [complete backup](docker.md#back-up-and-restore-the-complete-installation)
-after acceptance. Perform any annual RDF update in a separate operation.
+after acceptance. For the full dataset restore path, perform any annual RDF update
+in a separate operation.

@@ -172,6 +172,7 @@ class InstanceManager:
             "conf/mesh_tree_top_cs.json",
             "conf/mesh_tree_top_fr.json",
             "conf/norm_chars_table.tsv.txt",
+            "conf/cred/mtw.secrets.example.ini",
             "resources/**/*",
         )
         for source in (
@@ -280,23 +281,27 @@ class InstanceManager:
         self.own_files()
         LOG.info("SQLite restored; integrity and database version checked")
 
-    def initialize(self) -> None:
+    def initialize(self, *, empty_counter: bool = False) -> None:
         """Initialize a new database or validate an existing installation."""
         self.validate()
         config_path = self.runtime_config()
         config = self.load_config(config_path)
         database = self.database_path()
         admin = self.INSTANCE / "conf/mtw-admin.tmp"
-        if (database is None or database.exists()) and not (
-            self.INSTANCE / "conf/pid_counter.json"
-        ).is_file():
+        counter = self.INSTANCE / "conf/pid_counter.json"
+        existing_database = database is None or database.exists()
+        if existing_database and not counter.is_file() and not empty_counter:
             raise ValueError(
-                "Existing database requires its matching concept counter. Restore the counter before startup"
+                "Existing database requires its matching concept counter. "
+                "Restore the counter before startup. If no concept identifiers were "
+                "allocated, use instance init --empty-counter."
             )
         if (database is None or database.exists()) and (not admin.exists()):
             raise ValueError(
                 "Existing database requires its matching administrator configuration"
             )
+        if not counter.exists():
+            self.copy_new(self.INSTANCE / "resources/mtw/pid_counter.json", counter)
         if not admin.exists():
             import bcrypt
 
@@ -319,14 +324,6 @@ class InstanceManager:
             admin.chmod(384)
             LOG.info("Initial password saved: %s", credential)
         if database is not None and not database.exists():
-            counter = self.INSTANCE / "conf/pid_counter.json"
-            if not counter.exists():
-                with (
-                    staged(counter) as pending,
-                    pending.open("w", encoding="utf-8") as stream,
-                ):
-                    json.dump({"cpid_count": 0, "issued": [], "issued_for": []}, stream)
-                counter.chmod(384)
             (self.INSTANCE / ".docker-database-initialized").touch(exist_ok=True)
             from mtw import database_init
 

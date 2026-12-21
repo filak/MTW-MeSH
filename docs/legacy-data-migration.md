@@ -108,11 +108,16 @@ If no concept identifiers were allocated, use the empty template supplied with
 MTW 1.8.0. Follow the selected destination procedure below.
 
 For complete Docker, restore the data and set the administrator credentials first.
-Then initialize with:
+If no concept identifiers were allocated, initialize with:
 
 ```text
 docker compose -f compose.install.yaml run --rm --no-deps mtw instance init --empty-counter
 ```
+
+This command copies `resources/mtw/pid_counter.json` to `conf/pid_counter.json`
+when the destination is missing. It preserves an existing counter.
+For a restored database, `instance init` requires `--empty-counter` to select
+the empty template. A new database receives the empty template automatically.
 
 For native Windows, create the counter before the explicit instance restore.
 From the new installation directory, run:

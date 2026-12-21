@@ -155,9 +155,10 @@ Select unused destinations for the SQLite file, triplestore, and text index.
    docker compose -f compose.install.yaml run --rm --no-deps mtw instance init
    ```
 
-   If the original counter was absent and no concept identifiers were allocated,
-   add `--empty-counter` to this command. See the
+   If the original pid counter was absent, follow the
    [counter procedure](legacy-data-migration.md#missing-concept-counter).
+   If no concept identifiers were allocated, run `instance init --empty-counter`
+   in this step to copy the supplied empty counter.
    Confirm that the restored database and selected counter remain present.
 
 ### Use a prepared complete English dataset
@@ -205,7 +206,9 @@ Keep all services stopped and use unused RDF storage.
    ```
 
 4. Continue with steps 3.3 and 3.4 to set administrator credentials and initialize
-   the instance. Preserve the target namespace, language, and original counter.
+   the instance. If the original counter is missing, complete the
+   [counter procedure](legacy-data-migration.md#missing-concept-counter) during
+   step 3.4. Preserve the target namespace, language, and original counter when present.
 5. If the English dataset year differs from the old year, resolve the missing-source
    report before applying the year change:
 

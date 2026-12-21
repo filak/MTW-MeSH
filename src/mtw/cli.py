@@ -727,6 +727,6 @@ def main(argv: list[str] | None = None) -> int:
             "Operation failed (%s). Check configuration, storage locks, and retained backups",
             type(error).__name__,
         )
-        if isinstance(error, ValueError):
+        if isinstance(error, (ValueError, FileNotFoundError)):
             LOG.error("%s", error)
         return 1

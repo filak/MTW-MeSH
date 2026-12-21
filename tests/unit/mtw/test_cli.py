@@ -992,6 +992,25 @@ def test_new_instance_initialization_and_restart_preserve_identity(
     assert counter.read_bytes() == retained
 
 
+@pytest.mark.parametrize(
+    "error",
+    [
+        FileNotFoundError(
+            errno.ENOENT, "No such file or directory", "missing-file.json"
+        ),
+        FileNotFoundError("Required file missing: missing-file.json"),
+    ],
+)
+def test_initialization_reports_missing_file(tmp_path, monkeypatch, caplog, error):
+    def missing_file(settings, args):
+        raise error
+
+    monkeypatch.setattr(cli, "dispatch", missing_file)
+    assert cli.main(["--instance-dir", str(tmp_path), "instance", "init"]) == 1
+    assert "Operation failed (FileNotFoundError)" in caplog.text
+    assert "missing-file.json" in caplog.text
+
+
 def test_initialization_reports_missing_counter_template(tmp_path, caplog):
     arguments = ["--instance-dir", str(tmp_path), "instance"]
     assert cli.main([*arguments, "prepare"]) == 0

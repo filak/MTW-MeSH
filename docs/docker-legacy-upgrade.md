@@ -155,16 +155,50 @@ Select unused destinations for the SQLite file, triplestore, and text index.
    docker compose -f compose.install.yaml run --rm --no-deps mtw instance set-admin --login admin
    ```
 
-4. Validate the restored instance:
+4. If the original counter is missing, complete the
+   [counter check](legacy-data-migration.md#missing-concept-counter) before
+   initialization. After the RDF restore or preparation in step 3.2 succeeds,
+   start only Fuseki for this check:
+
+   ```text
+   docker compose -f compose.install.yaml up -d --no-deps --wait --wait-timeout 1800 fuseki
+   ```
+
+   Keep the app, worker, and external writers stopped. Use the same Compose
+   project, instance, and RDF volume as the restore. The host query endpoint is
+   `http://127.0.0.1:<MTW_FUSEKI_PORT>/mesh/query`. The default port is `3030`.
+   Use the `MTW_FUSEKI_PORT` value from the installation's `.env` or environment.
+
+   Save the query from the counter check as `counter-check.rq`. Replace its
+   prefix, target year, and predicate as instructed there. In PowerShell, submit
+   it with the following command. Replace `3030` if the host port differs:
+
+   ```powershell
+   Invoke-RestMethod -Method Post -Uri 'http://127.0.0.1:3030/mesh/query' -ContentType 'application/x-www-form-urlencoded' -Headers @{ Accept = 'application/sparql-results+json' } -Body @{ query = (Get-Content -Raw -LiteralPath ./counter-check.rq) }
+   ```
+
+   Record the returned `boolean` value. If it is `false`, the counter check
+   permits an empty counter. If it is `true`, restore or reconcile the matching
+   counter as directed by the counter procedure. If the request fails, resolve
+   the error and repeat the check before selecting a counter.
+   After the check, stop Fuseki:
+
+   ```text
+   docker compose -f compose.install.yaml stop fuseki
+   ```
+
+   Validate the restored instance with the selected counter:
 
    ```text
    docker compose -f compose.install.yaml run --rm --no-deps mtw instance init
    ```
 
-   If the original pid counter was absent, follow the
-   [counter procedure](legacy-data-migration.md#missing-concept-counter).
-   If the counter check permits an empty counter, run `instance init --empty-counter`
-   in this step to copy the supplied empty counter.
+   If the counter check permits an empty counter, use this command instead:
+
+   ```text
+   docker compose -f compose.install.yaml run --rm --no-deps mtw instance init --empty-counter
+   ```
+
    Confirm that the restored database and selected counter remain present.
 
 ### Use a prepared complete English dataset

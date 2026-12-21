@@ -153,7 +153,10 @@ def parser() -> tuple[argparse.ArgumentParser, argparse.ArgumentParser]:
             p.add_argument(
                 "--empty-counter",
                 action="store_true",
-                help="Create a missing counter after confirming no concept identifiers were allocated",
+                help=(
+                    "Create a missing counter after confirming RDF has no identifiers "
+                    "for the configured concept prefix and target year"
+                ),
             )
         if operation == "restore":
             for name in ("bundle", "database", "admin", "counter"):

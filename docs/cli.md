@@ -182,7 +182,7 @@ Set the local MeSH input file with `[rdf] MESH_FILE`.
 Existing `[docker]` aliases remain valid. Conflicting aliases fail validation.
 Use `--mesh` or `MTW_MESH_FILE` to override `MESH_FILE`.
 RDF preparation requires a local file. The CLI does not download MeSH data.
-The year comes from `--year`, `MTW_YEAR`, or `[appconf] TARGET_YEAR`.
+The year comes from `--target-year`, `MTW_TARGET_YEAR`, or `[appconf] TARGET_YEAR`.
 The source namespace comes from `--source-ns`, `MTW_SOURCE_NS`, or `[sparqlconf] SOURCE_NS`.
 
 Use `--host`, `--port`, and app `--prefix` for serving and health commands.
@@ -237,12 +237,12 @@ Keep the worker's `--relax` option disabled in private mode.
 | `mtw instance backup-sqlite [--name NAME.bak]` | Create an integrity-checked SQLite backup. |
 | `mtw instance restore-sqlite --database FILE` | Restore SQLite into an unused configured filename. |
 | `mtw instance restore --bundle DIRECTORY` | Verify and restore a matching portable SQLite/instance set. Restore RDF separately. |
-| `mtw instance update-year --year YEAR` | Explicitly update year history and clear derived caches. |
-| `mtw rdf clean --year YEAR --mesh FILE` | Load English RDF into unused storage and build the index. |
+| `mtw instance update-year --target-year YEAR` | Explicitly update year history and clear derived caches. |
+| `mtw rdf clean --target-year YEAR --mesh FILE` | Load English RDF into unused storage and build the index. |
 | `mtw rdf restore --backup FILE` | Restore all RDF graphs into unused storage. |
 | `mtw rdf ensure` | Keep a matching prepared dataset; otherwise initialize unused RDF storage. |
 | `mtw rdf backup [--name NAME.nq.gz]` | Dump all graphs from a stopped triplestore. |
-| `mtw rdf update --year YEAR --mesh FILE --translations FILE [--inactive FILE]` | Combine new English RDF, retained translations, and an optional prepared inactive supplement. |
+| `mtw rdf update --target-year YEAR --mesh FILE --translations FILE [--inactive FILE]` | Combine new English RDF, retained translations, and an optional prepared inactive supplement. |
 | `mtw rdf serve [--ui]` | Serve completed RDF storage. Use the anonymous UI only on loopback. |
 | `mtw app`, `mtw worker` | Start separate existing Flask/Waitress services. |
 | `mtw app-health`, `mtw worker-health`, `mtw fuseki-health` | Check existing service endpoints. Fuseki uses `/$/ping`. |
@@ -285,7 +285,8 @@ translation triples as `translation.nt.gz`. The translation file is accepted by
 `mtw rdf update --backup FILE` extracts translations from a full Fuseki backup.
 It accepts the formats listed above and selects only
 `http://www.medvik.cz/schema/mesh/vocab/#` predicates. For N-Quads, it selects
-only the default graph. Named graphs and old English triples are not imported.
+triples from all input graphs and discards graph names. Previous English records
+are recovered separately for inactive records and their required links.
 Use exactly one of `--backup` and `--translations`.
 With `update --translations`, optional `--inactive FILE` loads one prepared
 English inactive supplement with `--mesh`. It uses the same MeSH namespace
@@ -296,7 +297,7 @@ exit code 1; unsupported command options return exit code 2.
 Identify deletions and resolve conflicting labels and links during supplement review.
 Use the [inactive-record preparation workflow](rdf.md#3-prepare-optional-inactive-records)
 to prepare and review the supplement before importing it.
-For example, `mtw rdf update --year "<YEAR>" --mesh mesh.ttl.gz --translations translation.ttl.gz`
+For example, `mtw rdf update --target-year "<YEAR>" --mesh mesh.ttl.gz --translations translation.ttl.gz`
 accepts two Turtle graphs without a separate conversion command.
 `mtw rdf restore --backup FILE.nq.gz` restores a full dataset without this splitter.
 Restore does not normalize MeSH namespaces. Turtle and N-Triples restore triples
@@ -304,6 +305,23 @@ into the default graph. Use N-Quads backups to preserve named graphs.
 Use native backend backup and restore
 procedures for MSSQL and PostgreSQL. Portable bundles currently require SQLite.
 Keep the same database backend when restoring data.
+
+### Select an RDF update route
+
+Use this table for MTW 1.8.0 annual updates and legacy imports into a prepared
+English dataset. Both routes require the English source for the selected year.
+
+| Available input and required result | Route |
+| --- | --- |
+| Full previous dataset backup; recover its translations and historical inactive records with their required links | `rdf update --backup FILE` |
+| Reviewed translation file; the prepared English input already includes the required inactive records | `rdf update --translations FILE` |
+| Reviewed translation file and a separate reviewed English inactive supplement | `rdf update --translations FILE --inactive FILE` |
+
+Use `mtw tools nt2trx` when translations from a full backup need separate review
+or modification before import. Pass the accepted output to `--translations`.
+This extraction supplies translation predicates. Supply the required English
+inactive records through `--mesh` or `--inactive` for this route.
+For preparation and review, follow [RDF preparation](rdf.md#3-prepare-optional-inactive-records).
 
 ### Instance restore and administrator options
 
@@ -321,8 +339,17 @@ Keep the original backup INI unchanged. Start with a fresh destination that
 contains only the copied `conf/restore.ini` configuration file.
 Keep selecting `restore.ini` in subsequent commands. For bundle restore, omit
 `--config` to restore the bundled main INI into the new instance's `conf/mtw.ini`.
-`--password-file FILE` can supply a private administrator password for `set-admin`
-without placing it in the command line.
+For `mtw instance set-admin --login NAME`, select one password method:
+
+| Method | Example |
+| --- | --- |
+| Interactive password prompt | `mtw instance set-admin --login admin` |
+| Private password file | `mtw instance set-admin --login admin --password-file administrator-password.txt` |
+| Legacy command-line password | `mtw instance set-admin --login admin --pwd "<PASSWORD>"` |
+
+`--pwd` and `--password-file` are mutually exclusive. Command-line passwords can
+appear in shell history and process arguments. Use the prompt or a private
+password file to keep the password out of command-line arguments.
 
 ### RDF input filenames
 
@@ -338,7 +365,7 @@ to the selected INI directory. `--management-db` keeps its existing path rules.
 For example, put both files in `instance/_data/imports/rdf`, then run:
 
 ```text
-mtw rdf update --year "<YEAR>" --mesh mesh.nt.gz --backup mesh-full.nq.gz
+mtw rdf update --target-year "<YEAR>" --mesh mesh.nt.gz --backup mesh-full.nq.gz
 ```
 
 ## RDF tool commands
@@ -390,7 +417,7 @@ Malformed RDF fails before a transformed output is published.
 | `mtw tools get-inactive` | Fetch inactive records from the fixed NLM SPARQL endpoint. | No CLI arguments. Confirm the interactive prompt for a new download. | Writes `mesh_inactive.ttl` in `MTW_DATA_DIR/imports/rdf/`. An existing file is reused without validation. Move it to a separate location to download again. New downloads require resource and triple counts. Each resource must have 1 to 9,000 triples. The tool validates each resource's triple count and the initial and final totals. Unavailable counts, mismatches, or unsupported resource sizes return exit code 1. New downloads use a temporary file until validation succeeds. Failures and interruptions remove the temporary file. |
 | `mtw tools extract-deleted` | Recover official inactive records from an RDF backup. An optional `deleted_mh.txt` adds newly deleted records. | `meshrdf [deleted] [--current-source FILE] [--out FILE]` | Writes plain N-Triples; default `mesh_inactive_backup.nt` in `MTW_DATA_DIR/imports/rdf/`. Always selects backup subjects with boolean `meshv:active false`. Follows descriptor-to-concept and concept-to-term links. Excludes MTW translation predicates. Uses unversioned NLM MeSH resource IRIs. Optional `--current-source FILE` accepts the supported RDF formats and excludes all backup triples for subjects present in that source. An explicitly active current subject that the backup or report identifies as inactive fails. The output must differ from the current source. Without this option, historical linked subjects can conflict with the current source when merged. An optional report requires tab-separated `Language`, `DescriptorUI`, `ConceptUI`, and `String` columns; selects `ENG` rows. Missing report identifiers or linked resources fail. Writes one false active marker per selected inactive or reported subject. Prefixes matching report labels with `[OBSOLETE] ` only once. Processes RDF without retaining the complete graph in memory. Replaces the destination only after success. Failures remove temporary files and return exit code 1. |
 | `mtw tools trx2nt` | Convert extended UMLS translation TSV, plain or gzipped, into translation RDF. | `inputFile langCode meshxPrefix [--out PREFIX]` | Writes `PREFIX-LANGUAGE_YYYY-MM-DD.nt.gz`; default prefix `mesh-trx`. Requires the 11 columns below in order. Match `langCode` and `meshxPrefix` to `TARGET_LANG` and `TARGET_NS`. Generates new UUIDs for translated resources. Use a full RDF backup to preserve existing resource identifiers for recovery. |
-| `mtw tools nt2trx` | Extract MTW translation predicates from RDF. | `inputFile [--out PREFIX]` | Writes `PREFIX_YYYY-MM-DD.nt.gz`; default prefix `mtw-trx`. Selects the fixed `http://www.medvik.cz/schema/mesh/vocab/#` predicate namespace from all input graphs. Omits unrelated predicates and graph names. For MTW 1.8.0 annual updates, use `rdf update --backup` with the full RDF dump from `mtw backup`; see [Commands](#commands). |
+| `mtw tools nt2trx` | Extract MTW translation predicates from RDF. | `inputFile [--out PREFIX]` | Writes `PREFIX_YYYY-MM-DD.nt.gz`; default prefix `mtw-trx`. Selects the fixed `http://www.medvik.cz/schema/mesh/vocab/#` predicate namespace from all input graphs. Omits unrelated predicates and graph names. Use for separate translation review before `rdf update --translations`; see [Select an RDF update route](#select-an-rdf-update-route). |
 
 `YYYY-MM-DD` in generated filenames is the run date, not the MeSH data year.
 Use the shared [exit codes](#exit-codes).
@@ -521,12 +548,18 @@ If compaction fails, the migration remains applied. Restore matching backups for
 
 `mtw instance init` copies `resources/mtw/pid_counter.json` to
 `conf/pid_counter.json` for a new database when the counter is missing.
-For an existing database, restore its matching counter. If no concept identifiers
-were allocated, use `mtw instance init --empty-counter` to copy the empty template.
-This option preserves an existing counter. The operator must confirm the allocation
-history before using the option. The command does not check historical RDF identifiers.
-`mtw instance restore` requires a counter file. For a legacy installation without
-allocated concept identifiers, use a separate copy of the empty template as its
+For an existing database, preserve its matching counter when available.
+Identifiers use `PID_PREFIX_CONCEPT` + `TARGET_YEAR` + a number padded to at least
+four digits. For example, prefix `F` and target year `2027` start at `F20270001`.
+If the counter is missing and the RDF dataset has no identifiers beginning with
+the configured prefix and target year, use `mtw instance init --empty-counter`.
+Earlier-year identifiers alone do not require the original counter.
+This option preserves an existing counter. The operator must check RDF first;
+the command does not perform this check. Allocation rejects an identifier already
+in RDF and a concept that already has an identifier. A collision stops allocation;
+it does not advance the counter to find an unused number.
+`mtw instance restore` requires a counter file. When the empty-counter condition
+is met, use a separate copy of the empty template as its
 `--counter FILE` input. See the [transfer checklist](legacy-data-migration.md#missing-concept-counter).
 Preserve administrator keys through the upgrade. Replace them only when the
 selected upgrade procedure requires it.

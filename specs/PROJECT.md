@@ -111,7 +111,11 @@ Require the matching administrator file and counter for an existing database.
 Refuse replacement initialization if an existing instance has lost SQLite.
 Copy a missing counter from `resources/mtw/pid_counter.json` for a new database.
 For an existing database, require `instance init --empty-counter` to authorize
-this copy after the operator confirms that no concept identifiers were allocated.
+this copy after the operator confirms that the RDF dataset has no concept
+identifiers beginning with the configured `PID_PREFIX_CONCEPT` and `TARGET_YEAR`.
+Earlier-year identifiers do not prevent use of an empty counter. Initialization
+does not check RDF. Allocation checks both the proposed identifier and any
+existing identifier on the selected concept before writing.
 Preserve an existing counter even when this option is supplied.
 Write any generated initial
 password to a private file without printing it. Invalidate derived caches when

@@ -24,7 +24,7 @@ class BuildWithDefaults(build_py):
             "resources/**/*",
         ):
             for path in source.glob(pattern):
-                if path.is_file() and path.name != "pid_counter.json":
+                if path.is_file():
                     target = destination / path.relative_to(source)
                     target.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(path, target)

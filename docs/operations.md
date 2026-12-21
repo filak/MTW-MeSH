@@ -143,6 +143,24 @@ history, users, statistics, and representative exports.
 
 After annual updates, review `missing-source.tsv`, inactive and deleted records,
 translation coverage, and the editorial team's change reports.
+
+After RDF preparation or a translation lookup rebuild, open the CSV at the path
+logged as `Translation duplicate report saved:`. The report is under
+`<MTW_DATA_DIR>/lookups/` and is named
+`<SPARQL_DATASET>-duplicates_<UTC timestamp>.csv`.
+The warning `Translation lookup contains N existing duplicate label groups;
+translations were retained` reports existing data conflicts. It does not by itself
+mean that the import failed. The count is the number of duplicate groups, not CSV
+rows or lost translations.
+
+Review each group with the editorial team. Use `record_group`, `language`, and
+`comparison_key` to identify a group. Check its labels, term URIs, concept URIs,
+descriptor URIs, and preferred-term flags. Compare representative groups with the
+old dataset to confirm which conflicts were already present. Record accepted
+existing conflicts and required corrections before enabling writes. Retain the
+CSV with the validation record. Use the duplicate-label view in the app to review
+the affected records and apply approved editorial corrections.
+
 Confirm that the app and worker use the same instance and authentication keys.
 Check that exports appear in `instance/_data/out/`.
 Keep a record of validation and the snapshot used for rollback.

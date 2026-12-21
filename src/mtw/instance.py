@@ -293,15 +293,19 @@ class InstanceManager:
         if existing_database and not counter.is_file() and not empty_counter:
             raise ValueError(
                 "Existing database requires its matching concept counter. "
-                "Restore the counter before startup. If no concept identifiers were "
-                "allocated, use instance init --empty-counter."
+                "Restore the counter before startup. If RDF has no identifiers for "
+                "the configured concept prefix and target year, "
+                "use instance init --empty-counter."
             )
         if (database is None or database.exists()) and (not admin.exists()):
             raise ValueError(
                 "Existing database requires its matching administrator configuration"
             )
         if not counter.exists():
-            self.copy_new(self.INSTANCE / "resources/mtw/pid_counter.json", counter)
+            template = self.INSTANCE / "resources/mtw/pid_counter.json"
+            if not template.is_file():
+                raise ValueError(f"Missing concept counter template: {template}")
+            self.copy_new(template, counter)
         if not admin.exists():
             import bcrypt
 

@@ -74,7 +74,7 @@ If `MTW_INPUT_DIR` is set in `.env`, use its `rdf/` subdirectory instead.
 Put the new English RDF file `mesh.nt.gz` in this directory:
 
 ```text
-docker compose run --rm --no-deps mtw rdf update --year "<YEAR>" --mesh /input/rdf/mesh.nt.gz --translations /backups/sets/before-update/translation.nt.gz
+docker compose run --rm --no-deps mtw rdf update --target-year "<YEAR>" --mesh /input/rdf/mesh.nt.gz --translations /backups/sets/before-update/translation.nt.gz
 ```
 
 For MTW 1.8.0, use the translation file from the portable backup.

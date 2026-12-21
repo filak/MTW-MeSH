@@ -9,6 +9,9 @@ If the new complete English RDF dataset is already prepared, use the
 For native Windows data already backed up, prepare the
 [transfer directory](legacy-data-migration.md#prepare-the-transfer-directory),
 then start at step 2.
+For a transfer containing only `mtw.ini` and `mtw_db.bak`, use the
+[separate Windows backup files procedure](legacy-data-migration.md#use-separate-windows-backup-files)
+to arrange the available files and collect the matching RDF input.
 For a native Windows destination, use [Windows upgrade](windows-legacy-upgrade.md).
 
 Use the shared [data transfer checklist](legacy-data-migration.md) for the required
@@ -85,6 +88,9 @@ This procedure sets new administrator credentials and application keys.
    For a Windows source, use its existing checked SQLite backup instead.
 4. Put `management.bak` in `instance/_data/imports/db/`.
    Put `mesh-full.nq.gz` in `instance/_data/imports/rdf/`.
+   If the transfer supplies a reviewed translation export instead of a full RDF
+   backup, copy only the SQLite backup here. Select the RDF input with the
+   [prepared English dataset alternative](#use-a-prepared-complete-english-dataset).
    Use the configured host import directory if `MTW_INPUT_DIR` differs.
    With the default paths, run these PowerShell commands from the new Compose directory:
 
@@ -157,7 +163,7 @@ Select unused destinations for the SQLite file, triplestore, and text index.
 
    If the original pid counter was absent, follow the
    [counter procedure](legacy-data-migration.md#missing-concept-counter).
-   If no concept identifiers were allocated, run `instance init --empty-counter`
+   If the counter check permits an empty counter, run `instance init --empty-counter`
    in this step to copy the supplied empty counter.
    Confirm that the restored database and selected counter remain present.
 
@@ -168,17 +174,23 @@ dataset, `mesh_complete.nt.gz`, is already prepared.
 The file must contain the complete English source for the selected year,
 including required inactive records. See
 [RDF preparation](rdf.md#prepare-optional-source-and-translation-inputs).
+Use this route when translations need separate review before import.
+For recovery of historical inactive records from the full backup, select
+`rdf update --backup` with the [RDF update route reference](cli.md#select-an-rdf-update-route).
 If the English dataset year differs from the old year, complete the
 [annual editorial preparation](rdf.md#annual-update) before loading it.
 Review namespace compatibility with the [RDF input rules](cli.md#rdf-input-formats).
-Keep the matching legacy database, instance files, counter, and full RDF backup.
+Keep the matching legacy database, available instance files, selected counter,
+and original RDF backup or translation export.
 Complete the database migration and restore in step 3.1 first.
 Keep all services stopped and use unused RDF storage.
 
 1. Copy `mesh_complete.nt.gz` into `instance/_data/imports/rdf/`.
    Use the configured host import directory if `MTW_INPUT_DIR` differs.
-2. Extract translations from the old full dataset backup. Run this command from
-   the new Compose directory:
+2. Select the translation input. If the transfer already includes a reviewed
+   translation export, copy it into `legacy-transfer/rdf/` and use its actual
+   `/transfer/rdf/` filename in step 3. Otherwise, extract translations from the
+   old full dataset backup. Run this command from the new Compose directory:
 
    ```text
    docker compose -f compose.install.yaml run --rm --no-deps --volume ./legacy-transfer:/transfer mtw tools nt2trx /input/rdf/mesh-full.nq.gz --out /transfer/rdf/translation
@@ -195,7 +207,7 @@ Keep all services stopped and use unused RDF storage.
    with the English dataset year. Replace `YYYY-MM-DD` with the reported date:
 
    ```text
-   docker compose -f compose.install.yaml run --rm --no-deps --volume ./legacy-transfer:/transfer mtw rdf update --year "<YEAR>" --mesh /input/rdf/mesh_complete.nt.gz --translations /transfer/rdf/translation_YYYY-MM-DD.nt.gz
+   docker compose -f compose.install.yaml run --rm --no-deps --volume ./legacy-transfer:/transfer mtw rdf update --target-year "<YEAR>" --mesh /input/rdf/mesh_complete.nt.gz --translations /transfer/rdf/translation_YYYY-MM-DD.nt.gz
    ```
 
    Review `/data/databases/mesh/missing-source.tsv` before enabling writes.
@@ -213,7 +225,7 @@ Keep all services stopped and use unused RDF storage.
    report before applying the year change:
 
    ```text
-   docker compose -f compose.install.yaml run --rm --no-deps mtw instance update-year --year "<YEAR>"
+   docker compose -f compose.install.yaml run --rm --no-deps mtw instance update-year --target-year "<YEAR>"
    ```
 
    Then continue with step 4 below and complete the annual editorial validation.

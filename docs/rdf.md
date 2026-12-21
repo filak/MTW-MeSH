@@ -73,7 +73,7 @@ For translated input, use [Load English and translation data](#load-english-and-
 4. Load the input:
 
    ```text
-   mtw rdf clean --instance-dir MTW_ROOT/instance --fuseki-base MTW_ROOT/rdf --year "<YEAR>" --mesh MTW_ROOT/imports/mesh.nt.gz
+   mtw rdf clean --instance-dir MTW_ROOT/instance --fuseki-base MTW_ROOT/rdf --target-year "<YEAR>" --mesh MTW_ROOT/imports/mesh.nt.gz
    ```
 
 5. Continue with [Serve and check](#serve-and-check).
@@ -204,7 +204,7 @@ For `rdf update --translations`, use `--inactive` to import the reviewed
 supplement separately:
 
 ```text
-mtw rdf update --instance-dir MTW_ROOT/instance --year "<YEAR>" --mesh MTW_ROOT/imports/source/mesh-english.nt.gz --inactive MTW_ROOT/imports/source/mesh_inactive.nt --translations MTW_ROOT/imports/translation.nt.gz
+mtw rdf update --instance-dir MTW_ROOT/instance --target-year "<YEAR>" --mesh MTW_ROOT/imports/source/mesh-english.nt.gz --inactive MTW_ROOT/imports/source/mesh_inactive.nt --translations MTW_ROOT/imports/translation.nt.gz
 ```
 
 Run the import during the [annual update](#annual-update), after its backup and
@@ -275,7 +275,7 @@ Use `update` with reviewed translation RDF for a new translated installation or
 an annual replacement. Use an unused RDF directory:
 
 ```text
-mtw rdf update --instance-dir MTW_ROOT/instance --fuseki-base MTW_ROOT/rdf --year "<YEAR>" --mesh MTW_ROOT/imports/mesh.nt.gz --translations MTW_ROOT/imports/translation.nt.gz
+mtw rdf update --instance-dir MTW_ROOT/instance --fuseki-base MTW_ROOT/rdf --target-year "<YEAR>" --mesh MTW_ROOT/imports/mesh.nt.gz --translations MTW_ROOT/imports/translation.nt.gz
 ```
 
 Use the actual input filenames. Review
@@ -358,7 +358,7 @@ Select the path according to the availability of the matching NLM RDF release.
    Load the new English RDF with this translation file:
 
    ```text
-   mtw rdf update --instance-dir MTW_ROOT/instance --year "<YEAR>" --mesh mesh.nt.gz --translations MTW_ROOT/backups/sets/before-update/translation.nt.gz
+   mtw rdf update --instance-dir MTW_ROOT/instance --target-year "<YEAR>" --mesh mesh.nt.gz --translations MTW_ROOT/backups/sets/before-update/translation.nt.gz
    ```
 
    Put `mesh.nt.gz` in the selected instance's `_data/imports/rdf` directory.
@@ -368,7 +368,7 @@ Select the path according to the availability of the matching NLM RDF release.
 5. Apply the year change:
 
    ```text
-   mtw instance update-year --instance-dir MTW_ROOT/instance --year "<YEAR>"
+   mtw instance update-year --instance-dir MTW_ROOT/instance --target-year "<YEAR>"
    ```
 
 6. Keep the service's dataset name, storage paths, and `FUSEKI_BASE` unchanged.
@@ -394,7 +394,7 @@ of the translation file:
 2. Run the update:
 
    ```text
-   mtw rdf update --instance-dir MTW_ROOT/instance --year "<YEAR>" --mesh mesh.nt.gz --backup mesh-full.nq.gz
+   mtw rdf update --instance-dir MTW_ROOT/instance --target-year "<YEAR>" --mesh mesh.nt.gz --backup mesh-full.nq.gz
    ```
 
 3. Continue with step 4 of [Annual update](#annual-update).

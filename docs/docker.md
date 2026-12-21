@@ -249,8 +249,8 @@ Select a fresh `MTW_DATA_VOLUME`. Keep the current SQLite volume and instance.
 Put the new English dataset in `imports/rdf/`:
 
 ```text
-docker compose -f compose.install.yaml run --rm --no-deps mtw rdf update --year "<YEAR>" --mesh /input/rdf/mesh.nt.gz --translations /backups/sets/before-update/translation.nt.gz
-docker compose -f compose.install.yaml run --rm --no-deps mtw instance update-year --year "<YEAR>"
+docker compose -f compose.install.yaml run --rm --no-deps mtw rdf update --target-year "<YEAR>" --mesh /input/rdf/mesh.nt.gz --translations /backups/sets/before-update/translation.nt.gz
+docker compose -f compose.install.yaml run --rm --no-deps mtw instance update-year --target-year "<YEAR>"
 docker compose -f compose.install.yaml up -d --wait
 ```
 

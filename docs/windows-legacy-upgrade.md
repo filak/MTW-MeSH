@@ -107,6 +107,14 @@ Keep the old year until step 5. Preserve the language, namespaces, and workflow 
 Use the same main INI for the app and worker.
 Copy the original administrator key file and counter to the same relative paths
 in the new instance to retain the administrator credentials.
+If the administrator key file is unavailable, create new administrator credentials:
+
+```text
+mtw instance set-admin --login admin
+```
+
+Enter the new password at the prompt. See the
+[administrator options](cli.md#instance-restore-and-administrator-options).
 If the original counter is missing, complete the
 [counter procedure](legacy-data-migration.md#missing-concept-counter)
 before the restore step.
@@ -182,16 +190,17 @@ Keep the restored database and continue with the RDF import below.
 5. Import the new English data with the retained translations:
 
    ```text
-   mtw rdf update --year "<YEAR>" --mesh mesh.nt.gz --backup mesh_bkp.nq.gz
+   mtw rdf update --target-year "<YEAR>" --mesh mesh.nt.gz --backup mesh_bkp.nq.gz
    ```
 
    If you already have a reviewed file containing only translation triples,
    put it in the same input directory and use this command instead:
 
    ```text
-   mtw rdf update --year "<YEAR>" --mesh mesh.nt.gz --translations translation.nt.gz
+   mtw rdf update --target-year "<YEAR>" --mesh mesh.nt.gz --translations translation.nt.gz
    ```
 
+   Select the input with the [RDF update route reference](cli.md#select-an-rdf-update-route).
    Use exactly one of `--backup` and `--translations`. Filenames without a
    directory select files in the instance's `_data/imports/rdf` directory.
    See [CLI input filenames](cli.md#rdf-input-filenames).
@@ -200,11 +209,11 @@ Keep the restored database and continue with the RDF import below.
 7. After a successful import and report review, apply the year change:
 
    ```text
-   mtw instance update-year --year "<YEAR>"
+   mtw instance update-year --target-year "<YEAR>"
    mtw instance init
    ```
 
-   Confirm that the restored database, original counter, and original keys remain present.
+   Confirm that the restored database, selected counter, and administrator keys remain present.
    If preparation fails, keep services stopped and retain the partial storage for
    diagnosis. Restore the matching backup or clear the failed storage before retrying.
 

@@ -5,6 +5,7 @@ import errno
 import json
 import os
 from pathlib import Path
+import runpy
 import sqlite3
 import subprocess
 import sys
@@ -940,9 +941,29 @@ def test_database_migration_is_explicit_and_receives_resolved_config(
     assert "--upgrade" in calls[1]
 
 
+@pytest.mark.parametrize("packaged", [False, True])
 def test_new_instance_initialization_and_restart_preserve_identity(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, packaged
 ):
+    if packaged:
+        import setuptools
+        from setuptools.command.build_py import build_py
+        from mtw import config
+
+        with monkeypatch.context() as patch:
+            patch.setattr(setuptools, "setup", lambda **kwargs: None)
+            namespace = runpy.run_path(
+                str(Path(__file__).resolve().parents[3] / "setup.py")
+            )
+            builder = namespace["BuildWithDefaults"](setuptools.Distribution())
+            builder.build_lib = str(tmp_path / "build")
+            patch.setattr(build_py, "run", lambda self: None)
+            builder.run()
+        defaults = Path(builder.build_lib) / "mtw/defaults"
+        assert not (defaults / "conf/pid_counter.json").exists()
+        assert not (defaults / "conf/mtw-admin.tmp").exists()
+        assert not (defaults / "conf/cred/mtw.secrets.ini").exists()
+        monkeypatch.setattr(config, "defaults_directory", lambda: defaults)
     monkeypatch.setenv("MTW_DATABASE_TYPE", "sqlite")
     monkeypatch.setenv("MTW_SQLITE_DB", "mtw")
     arguments = ["--instance-dir", str(tmp_path), "instance"]
@@ -969,6 +990,18 @@ def test_new_instance_initialization_and_restart_preserve_identity(
     (tmp_path / ".docker-database-initialized").unlink()
     assert cli.main([*arguments, "init", "--empty-counter"]) == 0
     assert counter.read_bytes() == retained
+
+
+def test_initialization_reports_missing_counter_template(tmp_path, caplog):
+    arguments = ["--instance-dir", str(tmp_path), "instance"]
+    assert cli.main([*arguments, "prepare"]) == 0
+    template = tmp_path / "resources/mtw/pid_counter.json"
+    template.unlink()
+    assert cli.main([*arguments, "init", "--empty-counter"]) == 1
+    assert "Missing concept counter template" in caplog.text
+    assert str(template) in caplog.text
+    assert not (tmp_path / "conf/pid_counter.json").exists()
+    assert not (tmp_path / "conf/mtw-admin.tmp").exists()
 
 
 @pytest.mark.parametrize("legacy", [False, True])

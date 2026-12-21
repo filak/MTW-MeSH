@@ -32,16 +32,18 @@ Create a new private directory for each transfer attempt. Collect these files:
 | File or record | Required content |
 | --- | --- |
 | `db/management.bak` | Complete SQLite backup with users, audit history, and management state |
-| `rdf/mesh-full.nq.gz` | Complete Fuseki dataset, including all graphs and translations |
-| `instance/` | Copy of the old instance, including all selected INI files, `conf/pid_counter.json` if present, administrator keys, private settings, and customized resources |
+| `rdf/mesh-full.nq.gz` | Complete Fuseki dataset, including all graphs and translations. The [prepared English dataset route](docker-legacy-upgrade.md#use-a-prepared-complete-english-dataset) can use a separate reviewed translation export instead. |
+| `instance/` | Available original INI files, counter, administrator keys, private settings, and customized resources. Copy the complete old instance when available. For separate backup files, use the [backup-only transfer](#use-separate-windows-backup-files). |
 | Deployment record | Service arguments, environment overrides, ports, prefix, proxy settings, Fuseki assembler and storage paths, historical timezone, and application version |
 
 If the original installation has `pid_counter.json`, keep it unchanged.
 The file is optional in the original installation. If it is absent, follow
 [missing concept counter](#missing-concept-counter). Preserve an existing counter's contents.
-Retain the old administrator key file, `conf/mtw-admin.tmp`, in the transfer set.
-Windows restoration preserves it. The legacy Docker procedure explicitly creates
-new administrator credentials and application keys.
+If available, retain the old administrator key file, `conf/mtw-admin.tmp`, in the
+transfer set. Windows restoration preserves it. If it is unavailable, follow the
+[backup-only transfer](#use-separate-windows-backup-files) instructions.
+The legacy Docker procedure explicitly creates new administrator credentials and
+application keys.
 
 Protect the transfer set as private data. It contains credentials and user data.
 Keep it outside the new live instance. Retain the old installation and storage.
@@ -59,7 +61,9 @@ New-Item -ItemType Directory ./legacy-transfer
 New-Item -ItemType Directory ./legacy-transfer/instance, ./legacy-transfer/db, ./legacy-transfer/rdf
 ```
 
-Populate the directory with one matching transfer set:
+If the complete old instance is available, populate the directory as follows.
+If you have separate Windows backup files, use the
+[backup-only alternative](#use-separate-windows-backup-files).
 
 ```text
 legacy-transfer/
@@ -98,17 +102,82 @@ Before restoring, place the completed `legacy-transfer/` directory beside the ne
 Keep `management.bak` and `mesh-full.nq.gz` unchanged during migration.
 Create the working `db/management.db` copy later, as directed by the Docker guide.
 
+### Use separate Windows backup files
+
+Use this alternative when the Windows transfer contains `mtw.ini` and
+`mtw_db.bak` instead of a complete old instance directory.
+These files supply the old configuration and SQLite backup. Obtain the matching
+full RDF backup to complete the transfer set. For a separately reviewed translation
+export, select the [prepared English dataset route](docker-legacy-upgrade.md#use-a-prepared-complete-english-dataset)
+and the [RDF update inputs](cli.md#select-an-rdf-update-route).
+
+For a Docker destination, create the directories with the
+[transfer directory commands](#prepare-the-transfer-directory).
+Then run the following PowerShell commands from the new Compose directory.
+Replace `D:/MTW/windows-backup` with the directory containing the supplied files:
+
+```powershell
+New-Item -ItemType Directory ./legacy-transfer/instance/conf
+Copy-Item -LiteralPath D:/MTW/windows-backup/mtw.ini -Destination ./legacy-transfer/instance/conf/mtw.ini
+Copy-Item -LiteralPath D:/MTW/windows-backup/mtw_db.bak -Destination ./legacy-transfer/db/management.bak
+```
+
+`management.bak` is the example filename used by the remaining Docker steps.
+The copy above gives `mtw_db.bak` that name in the transfer directory.
+Keep the supplied files unchanged. When the full RDF backup is available, copy
+it separately. Replace the source filename with the actual backup filename:
+
+```powershell
+Copy-Item -LiteralPath D:/MTW/windows-backup/mesh_bkp.nq.gz -Destination ./legacy-transfer/rdf/mesh-full.nq.gz
+```
+
+Record the available files and resolve these items before acceptance:
+
+| Missing file or setting | Action |
+| --- | --- |
+| `conf/mtw-admin.tmp` | For Docker, create new administrator credentials in the destination procedure. For native Windows, use the administrator setup in [Windows preparation](windows-legacy-upgrade.md#3-prepare-the-new-package-and-configuration). |
+| `conf/pid_counter.json` | Complete the [counter check](#missing-concept-counter) before selecting an empty template. |
+| Private settings | Create the destination private INI from its supplied example. Supply the required credentials from the site's private records. Use the [configuration transfer table](#3-transfer-configuration-into-the-new-defaults). |
+| Customized resources | Compare site records with the new packaged resources. Restore required site customizations from a matching backup. Record acceptance of packaged defaults when applicable. |
+| Historical timezone or deployment settings | Obtain the values from the operator or service records. Record the historical `TIMEZONE` before database migration. |
+
+For Docker, continue at [new installation preparation](docker-legacy-upgrade.md#2-prepare-the-new-installation).
+Use the supplied SQLite backup in place of the old-instance backup step.
+The next step copies `legacy-transfer/db/management.bak` into the import directory.
+For native Windows, select the supplied backup's actual path when making the
+separate working database copy in [Windows migration](windows-legacy-upgrade.md#4-migrate-a-transfer-copy-and-restore-the-management-database).
+
 ### Missing concept counter
 
-If the original counter is missing, check the old installation's RDF identifiers
-and allocation history before selecting an empty counter.
-If custom concept identifiers were allocated, restore the matching counter from
-a backup or reconcile its allocation state with the RDF data before startup.
-If no concept identifiers were allocated, use the empty template supplied with
-MTW 1.8.0. Follow the selected destination procedure below.
+If the original counter is missing, check the RDF dataset selected for the new
+installation. Use the configured `PID_PREFIX_CONCEPT` and `TARGET_YEAR`.
+See the [counter rules](cli.md#database-upgrades-and-recovery).
+Keep the app, worker, and other writers stopped during this check.
+With Fuseki running, submit this query to the selected dataset's SPARQL endpoint.
+Replace `F2027` with the configured prefix followed by the target year.
+Replace the predicate IRI if `TRX_NS_VOCAB` differs:
+
+```sparql
+ASK {
+  {
+    ?concept <http://www.medvik.cz/schema/mesh/vocab/#identifier> ?identifier .
+  } UNION {
+    GRAPH ?graph {
+      ?concept <http://www.medvik.cz/schema/mesh/vocab/#identifier> ?identifier .
+    }
+  }
+  FILTER(STRSTARTS(STR(?identifier), "F2027"))
+}
+```
+
+If the result is `false`, use the empty template supplied with MTW 1.8.0.
+Identifiers from earlier years do not change this decision.
+If the result is `true`, restore the matching counter or reconcile its allocation
+state with the RDF data before allocation. If the query fails, complete the check
+before selecting a counter. Stop Fuseki again before offline restore operations.
 
 For complete Docker, restore the data and set the administrator credentials first.
-If no concept identifiers were allocated, initialize with:
+If the check permits an empty counter, initialize with:
 
 ```text
 docker compose -f compose.install.yaml run --rm --no-deps mtw instance init --empty-counter

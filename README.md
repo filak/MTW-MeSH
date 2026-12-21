@@ -241,7 +241,7 @@ If a build fails, check the displayed error and `!build_dist_pyinstaller.rep`.
 The script builds one console executable,
 `dist/mtw.exe`.
 Use `mtw.exe app` and `mtw.exe worker` in separate processes. Run
-`mtw.exe tools --help` for the standalone tools.
+`mtw.exe tools --help` for RDF tool commands.
 Edit `conf/mtw.ini` before starting the services.
 Verify the package before following [Windows deployment](docs/windows.md).
 
@@ -262,5 +262,5 @@ Follow [Install and run MTW on Windows](docs/windows.md).
 - [Native RDF preparation, restore, and annual update](docs/rdf.md)
 - [Maintenance, backup, upgrades, and recovery](docs/operations.md)
 - [HTTPS reverse proxy](docs/reverse-proxy.md)
-- [Standalone RDF tools](src/tools/README.md)
+- [RDF tool commands](docs/cli.md#rdf-tool-commands)
 - [SPARQL examples](docs/sparql/README.md)

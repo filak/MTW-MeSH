@@ -84,7 +84,7 @@ Use this sequence when the selected English input needs namespace conversion or
 inactive records, or when a supplied UMLS translation needs conversion.
 Select the steps required for your inputs. For dataset choices, use the
 [wiki dataset guide](https://github.com/filak/MTW-MeSH/wiki/Loading-MeSH-datasets).
-Use [the standalone tools reference](../src/tools/README.md) for arguments, input
+Use [the RDF tool reference](cli.md#rdf-tool-commands) for arguments, input
 formats, output naming, and limitations.
 
 ### 1. Stage the inputs
@@ -95,8 +95,8 @@ Use a different directory for each preparation attempt. The tools can overwrite
 existing outputs.
 
 The examples use the English file `MTW_ROOT/downloads/mesh.nt.gz`.
-Replace its year and paths for your selected data. Run source tools from the
-matching repository root with its Python environment active.
+Replace its year and paths for your selected data.
+Use the installed `mtw tools` commands or `mtw.exe tools` on Windows.
 
 For standalone Jena commands, make Java and `riot` available on `PATH`.
 When redirecting RDF output to a file, preserve UTF-8 encoding.
@@ -113,7 +113,7 @@ If a reviewed mapping requires changing the versioned source namespace to the
 unversioned namespace, create the working file with that mapping instead:
 
 ```text
-python src/tools/update-ns.py MTW_ROOT/downloads/mesh.nt.gz "http://id.nlm.nih.gov/mesh/<YEAR>/" http://id.nlm.nih.gov/mesh/ MTW_ROOT/imports/source/mesh-english.nt.gz
+mtw tools update-ns MTW_ROOT/downloads/mesh.nt.gz "http://id.nlm.nih.gov/mesh/<YEAR>/" http://id.nlm.nih.gov/mesh/ MTW_ROOT/imports/source/mesh-english.nt.gz
 ```
 
 Use the actual old and new namespaces. Set `[sparqlconf] SOURCE_NS` to match the
@@ -133,7 +133,7 @@ Use the reviewed output from one preparation attempt.
 
 These examples require the unversioned NLM source namespace. For other source
 namespaces, obtain a reviewed compatible export or mapping before proceeding.
-Use the [tool reference](../src/tools/README.md) for supported formats and
+Use the [tool reference](cli.md#rdf-tool-commands) for supported formats and
 current-source conflict checks. Keep the complete original backup for recovery.
 
 #### Path A: Before NLM publishes the new RDF release
@@ -162,7 +162,7 @@ Keep the supplement for review until the matching new-year English source is ava
 Use that new-year source for `--current-source`: reported deletions can still be
 active in the previous-year backup. Before combining historical data with
 that source, follow Path B or regenerate the backup supplement using the
-`--current-source` rules in the [tool reference](../src/tools/README.md#current-source).
+`--current-source` rules in the [tool reference](cli.md#current-source).
 Review conflicts against the matching release before merging the supplement.
 
 #### Path B: After NLM publishes the matching RDF release
@@ -234,13 +234,13 @@ is optional. Keep translation RDF separate from this English source file.
 ### 5. Prepare optional translation input
 
 For a supplied extended UMLS TSV translation, check its
-[required column layout](../src/tools/README.md#extended-umls-tsv-input).
+[required column layout](cli.md#extended-umls-tsv-input).
 Use a `.txt` or `.txt.gz` input filename for the converter.
 Convert it with the intended target language and namespace. This example uses
 French; replace both values with those selected in the main INI:
 
 ```text
-python src/tools/mesh-trx2nt.py MTW_ROOT/downloads/trans_only_extended.txt fr http://id.mesh.fr/ --out MTW_ROOT/imports/source/translation
+mtw tools trx2nt MTW_ROOT/downloads/trans_only_extended.txt fr http://id.mesh.fr/ --out MTW_ROOT/imports/source/translation
 ```
 
 Validate the exact output filename reported by the tool. Its date suffix is the

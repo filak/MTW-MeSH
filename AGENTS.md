@@ -34,11 +34,11 @@ conflict before making a material change.
 - `README.md` owns developer setup and checks. It also provides clear entry links
   to the operational documentation and the conceptual wiki.
 - `docs/cli.md` owns the management CLI reference, including options, configuration
-  resolution, supported inputs, limitations, and exit codes. Task guides in
-  `docs/` own complete operational procedures.
-- `src/tools/README.md` owns the standalone tool reference, including purposes,
-  inputs, outputs, arguments, examples, and limitations. `docs/sparql/README.md`
-  explains the example queries and their relationship to production templates.
+  resolution, supported inputs, limitations, and exit codes. It also owns the
+  `mtw tools` reference, including purposes, inputs, outputs, arguments, examples,
+  and limitations. Task guides in `docs/` own complete operational procedures.
+- `docs/sparql/README.md` explains the example queries and their relationship to
+  production templates.
 - `specs/PROJECT.md` owns internal architecture and implementation constraints.
   Do not make it a prerequisite for wiki readers or operators.
 

@@ -515,7 +515,7 @@ Remove partial output after interrupted streamed dumps.
 
 ### Standalone tools and progress
 
-Dispatch [standalone tools](../src/tools/README.md) without loading the instance
+Dispatch [RDF tool commands](../docs/cli.md#rdf-tool-commands) without loading the instance
 INI. Resolve paths through `mtw.paths` and Java settings from arguments and
 environment. Only RDF-input tools require RIOT. Create missing output parents.
 

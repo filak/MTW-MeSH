@@ -1,0 +1,46 @@
+# Template: src/shared/templates/sparql/descriptor_view_ag.sparql
+# Example configuration: Czech (cs), current MeSH namespace.
+
+PREFIX rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX xsd:  <http://www.w3.org/2001/XMLSchema#>
+PREFIX owl:  <http://www.w3.org/2002/07/owl#>
+PREFIX meshv:  <http://id.nlm.nih.gov/mesh/vocab#>
+PREFIX mesh:   <http://id.nlm.nih.gov/mesh/>
+PREFIX text:   <http://jena.apache.org/text#>
+PREFIX meshx:  <http://mesh.medvik.cz/link/>
+PREFIX mesht:  <http://www.medvik.cz/schema/mesh/vocab/#>
+
+## Structured descriptor view. Source and target terms retain their own IDs.
+SELECT DISTINCT ?descriptor ?preferredConcept ?concept ?conceptPreferred
+                ?scopeEn ?scopeTarget ?term ?termPreferred ?labelEn ?labelTarget
+WHERE {
+  BIND(mesh:D009369 AS ?descriptor)
+  ?descriptor meshv:preferredConcept ?preferredConcept .
+  ?descriptor (meshv:preferredConcept|meshv:concept|mesht:concept) ?concept .
+  BIND(?concept = ?preferredConcept AS ?conceptPreferred)
+
+  OPTIONAL { ?concept meshv:scopeNote ?sourceScopeEn }
+  OPTIONAL {
+    ?concept mesht:scopeNote ?targetScopeEn .
+    FILTER(LANG(?targetScopeEn) = "en")
+  }
+  BIND(COALESCE(?sourceScopeEn, ?targetScopeEn) AS ?scopeEn)
+  OPTIONAL {
+    ?concept mesht:scopeNote ?scopeTarget .
+    FILTER(LANG(?scopeTarget) = "cs")
+  }
+  OPTIONAL {
+    ?concept (meshv:preferredTerm|meshv:term|mesht:preferredTerm|mesht:term) ?term .
+    BIND(EXISTS {
+      ?concept (meshv:preferredTerm|mesht:preferredTerm) ?term
+    } AS ?termPreferred)
+    OPTIONAL { ?term meshv:prefLabel ?labelEn }
+    OPTIONAL {
+      ?term mesht:prefLabel ?labelTarget .
+      FILTER(LANG(?labelTarget) = "cs")
+    }
+  }
+}
+ORDER BY DESC(?conceptPreferred) ?concept DESC(?termPreferred) ?term
+         ?scopeEn ?scopeTarget ?labelEn ?labelTarget

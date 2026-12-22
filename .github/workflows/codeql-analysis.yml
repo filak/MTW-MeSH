@@ -6,23 +6,27 @@ on:
     paths-ignore:
       - 'AGENTS.md'
       - 'README.md'
+      - 'docker/**'
       - 'docs/**'
-      - 'screenshots/**'
-      - 'sparql/**'
+      - 'instance/db/**'
+      - 'instance/resources/**'
       - 'specs/**'
+      - 'tests/**'
       - '.codex/**'
-      - '.vscode/**'     
+      - '.vscode/**'
   pull_request:
     branches: [ master ]
     paths-ignore:
       - 'AGENTS.md'
       - 'README.md'
+      - 'docker/**'
       - 'docs/**'
-      - 'screenshots/**'
-      - 'sparql/**'
+      - 'instance/db/**'
+      - 'instance/resources/**'
       - 'specs/**'
+      - 'tests/**'
       - '.codex/**'
-      - '.vscode/**'   
+      - '.vscode/**'
 
 permissions:
   contents: read
@@ -39,9 +43,8 @@ jobs:
           python-version: 3.12
       - name: Install dependencies
         run: |
-          cd flask-app
           python -m pip install --upgrade pip
-          pip install -r mtw_requirements.txt
+          pip install -r requirements_mtw.txt
       - uses: github/codeql-action/init@v3
         with:
           languages: python

@@ -1,0 +1,35 @@
+# Template: src/shared/templates/sparql/exports/lookups_use_instead.sparql
+# Example configuration: Czech (cs), current MeSH namespace.
+
+## useInstead Descriptor-qualifs export query v1.2
+
+PREFIX rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX xsd:  <http://www.w3.org/2001/XMLSchema#>
+PREFIX owl:  <http://www.w3.org/2002/07/owl#>
+PREFIX meshv:  <http://id.nlm.nih.gov/mesh/vocab#>
+PREFIX mesh:   <http://id.nlm.nih.gov/mesh/>
+PREFIX text:   <http://jena.apache.org/text#>
+PREFIX meshx:  <http://mesh.medvik.cz/link/>
+PREFIX mesht:  <http://www.medvik.cz/schema/mesh/vocab/#>
+
+SELECT ?dui (GROUP_CONCAT(DISTINCT ?o ; separator='|') AS ?qn)
+WHERE {
+  ?ddq meshv:hasDescriptor ?d .
+
+  # Assume absence of meshv:active as true
+  BIND(NOT EXISTS { ?ddq meshv:active false } AS ?ddqactive)
+  FILTER(?ddqactive) .
+
+  ?d meshv:identifier ?dui .
+  ?ddq meshv:useInstead ?adq .
+
+  BIND(NOT EXISTS { ?adq meshv:active false } AS ?adqactive)
+  FILTER(?adqactive) .
+
+  ?ddq meshv:hasQualifier ?q .
+  ?q meshv:identifier ?qui .
+  BIND( CONCAT(STR(?qui), '~', REPLACE(STR(?adq), str(mesh:), '')) AS ?o)
+}
+GROUP BY ?dui
+#LIMIT 100

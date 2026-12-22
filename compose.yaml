@@ -1,0 +1,57 @@
+name: mtw-mesh
+
+x-fuseki: &fuseki
+  image: mtw-mesh
+  build:
+    context: .
+    dockerfile: docker/Dockerfile
+  environment: &rdf-environment
+    JAVA_TOOL_OPTIONS: --add-modules=jdk.incubator.vector ${MTW_JAVA_OPTIONS:--Xms256m -Xmx8g}
+  volumes:
+    - fuseki-data:/data
+    - ${MTW_INSTANCE_DIR:-./instance}:/app/instance:ro
+    - ${MTW_DATA_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data}:/app/instance/_data:ro
+    - ${MTW_INSTANCE_DIR:-./instance}/logs:/app/instance/logs
+
+services:
+  fuseki:
+    <<: *fuseki
+    user: ${MTW_UID:-1000}:${MTW_GID:-1000}
+    command: [rdf, serve, --ui]
+    ports:
+      - "127.0.0.1:${MTW_FUSEKI_PORT:-3030}:3030"
+    healthcheck:
+      test: [CMD, curl, --fail, --silent, http://127.0.0.1:3030/$$/ping]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    init: true
+    stop_grace_period: 60s
+
+  mtw:
+    <<: *fuseki
+    # Preparation and offline tools set ownership for the runtime user.
+    user: "0:0"
+    profiles: [tools]
+    environment:
+      <<: *rdf-environment
+      MTW_UID: ${MTW_UID:-1000}
+      MTW_GID: ${MTW_GID:-1000}
+    volumes:
+      - fuseki-data:/data
+      - type: bind
+        source: ${MTW_INPUT_DIR:-${MTW_DATA_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data}/imports}
+        target: /input
+        read_only: true
+      - type: bind
+        source: ${MTW_MANAGEMENT_DIR:-./instance/db}
+        target: /app/instance/db
+      - ${MTW_BACKUP_DIR:-${MTW_DATA_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data}/backups}:/backups
+      - ${MTW_INSTANCE_DIR:-./instance}:/app/instance
+      - ${MTW_DATA_DIR:-${MTW_INSTANCE_DIR:-./instance}/_data}:/app/instance/_data
+    command: [--help]
+
+volumes:
+  fuseki-data:
+    name: ${MTW_DATA_VOLUME:-mtw-mesh-rdf-dev}

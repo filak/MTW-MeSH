@@ -1,0 +1,8 @@
+{
+    "indent_size": 4,
+    "indent_char": " ",
+    "preserve_newlines": true,
+    "max_preserve_newlines": 2,
+    "end_with_newline": true,
+    "wrap_line_length": 120
+}

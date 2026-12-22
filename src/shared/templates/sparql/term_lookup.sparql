@@ -1,0 +1,36 @@
+{% include 'sparql/_namespaces.sparql' %}
+SELECT DISTINCT ?group ?lang ?term ?concept ?descriptor ?label ?preferred
+WHERE {
+  {% if concepts is not none %}
+  {
+    { VALUES ?concept { {% for uri in concepts %}{{ uri|sparql_resource }} {% endfor %} } }
+    UNION {
+      VALUES ?selectedConcept { {% for uri in concepts %}{{ uri|sparql_resource }} {% endfor %} }
+      ?selectedConcept (mesht:preferredTerm|mesht:term) ?sharedTerm .
+      ?concept (mesht:preferredTerm|mesht:term) ?sharedTerm .
+    }
+  }
+  {% endif %}
+  VALUES (?type ?group) {
+    (meshv:TopicalDescriptor "descriptors")
+    (meshv:GeographicalDescriptor "descriptors")
+    (meshv:PublicationType "descriptors")
+    (meshv:CheckTag "descriptors")
+    (meshv:Qualifier "qualifiers")
+  }
+  ?descriptor a ?type ;
+    (meshv:preferredConcept|meshv:concept|mesht:concept) ?concept .
+  FILTER NOT EXISTS { ?descriptor meshv:active false }
+  {% if not inactive %}
+  FILTER NOT EXISTS { ?concept mesht:active false }
+  {% endif %}
+  ?concept (mesht:preferredTerm|mesht:term) ?term .
+  ?term mesht:prefLabel ?label .
+  BIND(EXISTS { ?concept mesht:preferredTerm ?term } AS ?preferred)
+  {% if not inactive %}
+  FILTER NOT EXISTS { ?term mesht:active false }
+  {% endif %}
+  FILTER(LCASE(LANG(?label)) = {{ config.TARGET_LANG|lower|sparql_literal }})
+  FILTER(STRLEN(STR(?label)) > 0)
+  BIND({{ config.TARGET_LANG|lower|sparql_literal }} AS ?lang)
+}

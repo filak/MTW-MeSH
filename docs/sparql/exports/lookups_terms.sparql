@@ -1,0 +1,54 @@
+# Template: src/shared/templates/sparql/exports/lookups_terms.sparql
+# Example configuration: Czech (cs), current MeSH namespace.
+
+## Terms export query v1.2
+
+PREFIX rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX xsd:  <http://www.w3.org/2001/XMLSchema#>
+PREFIX owl:  <http://www.w3.org/2002/07/owl#>
+PREFIX meshv:  <http://id.nlm.nih.gov/mesh/vocab#>
+PREFIX mesh:   <http://id.nlm.nih.gov/mesh/>
+PREFIX text:   <http://jena.apache.org/text#>
+PREFIX meshx:  <http://mesh.medvik.cz/link/>
+PREFIX mesht:  <http://www.medvik.cz/schema/mesh/vocab/#>
+
+SELECT ?dui ?active
+      (GROUP_CONCAT(DISTINCT ?pterm ; separator='~') AS ?terms)
+      (GROUP_CONCAT(DISTINCT ?ptermx ; separator='~') AS ?termsx)
+      (GROUP_CONCAT(DISTINCT ?nterm ; separator='~') AS ?nterms)
+      (GROUP_CONCAT(DISTINCT ?ntermx ; separator='~') AS ?ntermsx)
+WHERE {
+  ?d rdf:type ?dtype .
+  FILTER(?dtype IN(meshv:TopicalDescriptor,meshv:GeographicalDescriptor,meshv:PublicationType,meshv:CheckTag,meshv:Qualifier))
+
+  # Assume absence of meshv:active as true
+  BIND(NOT EXISTS { ?d meshv:active false } AS ?active)
+
+  ?d meshv:identifier ?dui .
+  ?d meshv:preferredConcept ?c .
+
+  OPTIONAL {
+    ?c meshv:term ?pt .
+    ?pt meshv:prefLabel ?pterm
+  }
+
+  OPTIONAL {
+    ?c mesht:term ?ptt .
+    ?ptt mesht:prefLabel ?ptermx
+  }
+
+  OPTIONAL {
+    ?d meshv:concept ?ct .
+    ?ct meshv:term|meshv:preferredTerm ?nt .
+    ?nt meshv:prefLabel ?nterm
+  }
+
+  OPTIONAL {
+    ?d meshv:concept|mesht:concept ?cct .
+    ?cct mesht:term|mesht:preferredTerm ?ntx .
+    ?ntx mesht:prefLabel ?ntermx
+  }
+}
+GROUP BY ?dui ?active
+#LIMIT 100

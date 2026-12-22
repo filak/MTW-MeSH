@@ -1,0 +1,54 @@
+# Template: src/shared/templates/sparql/updates/concept.sparql
+# Example configuration: Czech (cs), current MeSH namespace.
+# Example: replace one existing term and its relation; preserve dateCreated.
+# Mutates data. Review identifiers and values before execution.
+
+## Update mesht: attribute
+## params: concept_list, term_list
+
+PREFIX rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX xsd:  <http://www.w3.org/2001/XMLSchema#>
+PREFIX owl:  <http://www.w3.org/2002/07/owl#>
+PREFIX meshv:  <http://id.nlm.nih.gov/mesh/vocab#>
+PREFIX mesh:   <http://id.nlm.nih.gov/mesh/>
+PREFIX text:   <http://jena.apache.org/text#>
+PREFIX meshx:  <http://mesh.medvik.cz/link/>
+PREFIX mesht:  <http://www.medvik.cz/schema/mesh/vocab/#>
+
+   ### UPSERT TERM ###
+
+    DELETE WHERE {
+          <http://id.nlm.nih.gov/mesh/M0014585> ?p <http://mesh.medvik.cz/link/cze0010615>
+        };
+
+    DELETE {
+          <http://mesh.medvik.cz/link/cze0010615> ?p ?o
+          } WHERE {
+          <http://mesh.medvik.cz/link/cze0010615> ?p ?o .
+          FILTER(?p NOT IN(mesht:dateCreated))
+        };
+
+    INSERT DATA {
+        <http://mesh.medvik.cz/link/cze0010615>
+            mesht:dateUpdated
+                "2026-12-12"^^xsd:date
+        };
+
+    INSERT DATA {
+        <http://id.nlm.nih.gov/mesh/M0014585>
+            mesht:preferredTerm
+                <http://mesh.medvik.cz/link/cze0010615>
+        };
+
+    INSERT DATA {
+        <http://mesh.medvik.cz/link/cze0010615>
+            mesht:prefLabel
+                "Ukázkový termín"@cs
+        };
+
+      INSERT DATA {
+          <http://mesh.medvik.cz/link/cze0010615>
+              mesht:identifier
+                  "cze0010615"
+          };

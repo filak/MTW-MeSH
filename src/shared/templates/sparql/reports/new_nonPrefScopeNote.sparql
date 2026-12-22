@@ -1,0 +1,36 @@
+{% include 'sparql/_namespaces.sparql' %}
+
+SELECT DISTINCT ?label ?d ?c ?conceptLabel ?type ?active ?val ?scnt ?lockedBy ?tui ?descriptorTranslated
+WHERE {
+  VALUES (?d ?c) {
+    {% for item in query %}
+      ({{ (config.SOURCE_NS ~ item.dui) | sparql_resource }} {{ item.curi | sparql_resource }})
+    {% endfor %}
+  }
+  ?d meshv:concept ?c ;
+     rdf:type ?type ;
+     rdfs:label ?label .
+  FILTER(?type IN(meshv:TopicalDescriptor,meshv:GeographicalDescriptor,meshv:PublicationType,meshv:CheckTag,meshv:Qualifier))
+  FILTER(lang(?label) = 'en')
+  FILTER NOT EXISTS { ?d meshv:preferredConcept ?c }
+  ?c mesht:scopeNote ?scnt .
+  FILTER(lang(?scnt) = {{ lang | sparql_literal }})
+  OPTIONAL {
+    ?c meshv:preferredTerm/meshv:prefLabel ?conceptLabel .
+    FILTER(lang(?conceptLabel) = 'en')
+  }
+  OPTIONAL {
+    ?c mesht:preferredTerm ?term .
+    ?term mesht:prefLabel ?val .
+    FILTER(lang(?val) = {{ lang | sparql_literal }})
+  }
+  BIND(EXISTS {
+    ?d meshv:preferredConcept/mesht:preferredTerm/mesht:prefLabel ?preferredLabel .
+    FILTER(lang(?preferredLabel) = {{ lang | sparql_literal }})
+  } AS ?descriptorTranslated)
+  BIND(STRAFTER(STR(?c), {{ config.SOURCE_NS | sparql_literal }}) AS ?tui)
+  BIND(NOT EXISTS { ?d meshv:active false } AS ?active)
+  OPTIONAL { ?d mesht:lockedBy ?lockedBy }
+}
+ORDER BY ?label ?d ?c
+LIMIT 1000

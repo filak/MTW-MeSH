@@ -1,0 +1,48 @@
+# Template: src/shared/templates/sparql/descriptor.sparql
+# Example configuration: Czech (cs), current MeSH namespace.
+
+## Descriptor query v1.0
+
+PREFIX rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX xsd:  <http://www.w3.org/2001/XMLSchema#>
+PREFIX owl:  <http://www.w3.org/2002/07/owl#>
+PREFIX meshv:  <http://id.nlm.nih.gov/mesh/vocab#>
+PREFIX mesh:   <http://id.nlm.nih.gov/mesh/>
+PREFIX text:   <http://jena.apache.org/text#>
+PREFIX meshx:  <http://mesh.medvik.cz/link/>
+PREFIX mesht:  <http://www.medvik.cz/schema/mesh/vocab/#>
+
+SELECT ?p ?o ?label ?tlabel ?cas ?rn
+(GROUP_CONCAT(DISTINCT ?rnr ; separator='~') AS ?rrn)
+{
+  {
+    SELECT ?p ?o
+    WHERE {
+      BIND(mesh:D009369 as ?d)
+      ?d ?p ?o .
+      FILTER (?p NOT IN(meshv:concept,meshv:term,mesht:concept,mesht:term))
+    }
+  }
+   OPTIONAL {
+   ?o rdfs:label ?label
+  }
+   OPTIONAL {
+   ?o mesht:preferredTerm ?t .
+   ?t mesht:prefLabel ?tlabel
+  }
+   OPTIONAL {
+   ?d meshv:preferredConcept ?o .
+   ?o meshv:casn1_label ?cas
+  }
+   OPTIONAL {
+   ?d meshv:preferredConcept ?o .
+   ?o meshv:registryNumber ?rn
+  }
+   OPTIONAL {
+   ?d meshv:preferredConcept ?o .
+   ?o meshv:relatedRegistryNumber ?rnr
+  }
+}
+GROUP BY ?p ?o ?label ?tlabel ?cas ?rn
+ORDER BY ?p ?label

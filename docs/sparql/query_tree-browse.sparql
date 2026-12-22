@@ -1,0 +1,59 @@
+# Template: src/shared/templates/sparql/tree-browse.sparql
+# Example configuration: Czech (cs), current MeSH namespace.
+# Options: top=C, query=C??.*, status=all, show=all, no toptn.
+# Requires USE_PROP_LISTS=true and the matching Jena text index.
+
+## Browse query v1.1 - always with a treeNumber prefix !
+
+## Preferred concepts AKA descriptors
+
+PREFIX rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX xsd:  <http://www.w3.org/2001/XMLSchema#>
+PREFIX owl:  <http://www.w3.org/2002/07/owl#>
+PREFIX meshv:  <http://id.nlm.nih.gov/mesh/vocab#>
+PREFIX mesh:   <http://id.nlm.nih.gov/mesh/>
+PREFIX text:   <http://jena.apache.org/text#>
+PREFIX meshx:  <http://mesh.medvik.cz/link/>
+PREFIX mesht:  <http://www.medvik.cz/schema/mesh/vocab/#>
+
+SELECT distinct ?tn ?label ?d ?type ?val ?active ?scn ?scnt ?ntx ?lockedBy {
+
+  {SELECT distinct ?tn
+  WHERE {
+  ### __BASE__  ###
+
+      ## TOP ##
+      (?tn ?score) text:query ( "C??.*" 1000) .
+
+        }
+  }
+
+  ?d meshv:treeNumber ?tn .
+  ?d meshv:preferredConcept ?c .
+
+  ?d rdf:type ?type .
+  ?d rdfs:label ?label .
+    FILTER (lang(?label) = 'en')
+
+    # Assume absence of meshv:active as true
+    BIND(NOT EXISTS { ?d meshv:active false } AS ?active)
+
+    OPTIONAL {
+      ?c mesht:preferredTerm ?termID .
+      ?termID mesht:prefLabel ?val
+    }
+
+    OPTIONAL {?c meshv:scopeNote ?scnv .
+              BIND('YES' as ?scn)
+             }
+
+    OPTIONAL {?c mesht:scopeNote ?scntv
+              BIND('YES' as ?scnt)
+             }
+
+    OPTIONAL { ?c mesht:notTranslatable ?ntx }
+    OPTIONAL { ?d mesht:lockedBy ?lockedBy }
+}
+
+ORDER BY ?tn

@@ -1,0 +1,82 @@
+# Template: src/shared/templates/sparql/reports/todo_customConcepts.sparql
+# Example configuration: Czech (cs), current MeSH namespace.
+
+### Custom nonPreferred Concepts - v1.1 ###
+
+PREFIX rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX xsd:  <http://www.w3.org/2001/XMLSchema#>
+PREFIX owl:  <http://www.w3.org/2002/07/owl#>
+PREFIX meshv:  <http://id.nlm.nih.gov/mesh/vocab#>
+PREFIX mesh:   <http://id.nlm.nih.gov/mesh/>
+PREFIX text:   <http://jena.apache.org/text#>
+PREFIX meshx:  <http://mesh.medvik.cz/link/>
+PREFIX mesht:  <http://www.medvik.cz/schema/mesh/vocab/#>
+
+SELECT distinct ?label ?d ?type ?active ?val ?lockedBy ?tui {
+{
+  SELECT *
+  WHERE {
+    BIND(mesht:narrowerConcept as ?p)
+    ?c ?p ?t .
+    ?d meshv:preferredConcept ?c .
+    ?d rdf:type ?type .
+
+    # Assume absence of meshv:active as true
+    BIND(NOT EXISTS { ?d meshv:active false } AS ?active)
+
+    ?d rdfs:label ?label .
+    FILTER (lang(?label) = 'en')
+    OPTIONAL {
+      ?t mesht:preferredTerm ?id .
+      ?id mesht:prefLabel ?val
+    }
+  OPTIONAL { ?c mesht:notTranslatable ?ntx }
+  OPTIONAL { ?d mesht:lockedBy ?lockedBy }
+  OPTIONAL { ?t mesht:identifier ?tui }
+  }
+} UNION {
+  SELECT *
+  WHERE {
+    BIND(mesht:broaderConcept as ?p)
+    ?c ?p ?t .
+    ?d meshv:preferredConcept ?c .
+    ?d rdf:type ?type .
+
+    # Assume absence of meshv:active as true
+    BIND(NOT EXISTS { ?d meshv:active false } AS ?active)
+
+    ?d rdfs:label ?label .
+    FILTER (lang(?label) = 'en')
+    OPTIONAL {
+      ?t mesht:preferredTerm ?id .
+      ?id mesht:prefLabel ?val
+    }
+  OPTIONAL { ?c mesht:notTranslatable ?ntx }
+  OPTIONAL { ?d mesht:lockedBy ?lockedBy }
+  OPTIONAL { ?t mesht:identifier ?tui }
+  }
+} UNION {
+  SELECT *
+  WHERE {
+    BIND(mesht:relatedConcept as ?p)
+    ?c ?p ?t .
+    ?d meshv:preferredConcept ?c .
+    ?d rdf:type ?type .
+
+    # Assume absence of meshv:active as true
+    BIND(NOT EXISTS { ?d meshv:active false } AS ?active)
+
+    ?d rdfs:label ?label .
+    FILTER (lang(?label) = 'en')
+    OPTIONAL {
+      ?t mesht:preferredTerm ?id .
+      ?id mesht:prefLabel ?val
+    }
+  OPTIONAL { ?c mesht:notTranslatable ?ntx }
+  OPTIONAL { ?d mesht:lockedBy ?lockedBy }
+  OPTIONAL { ?t mesht:identifier ?tui }
+  }
+}
+}
+ORDER BY ?label LIMIT 500

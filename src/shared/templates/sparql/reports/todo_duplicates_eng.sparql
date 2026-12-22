@@ -1,0 +1,42 @@
+{# djlint:off #}
+### Search for duplicates in official dataset v1.1
+
+{% include 'sparql/_namespaces.sparql' %}
+
+SELECT ?trx ?ttype ?cnt ?ids {
+{
+SELECT ?trx ?ttype (count(*) as ?cnt)
+    (GROUP_CONCAT(DISTINCT ?dui ; separator='~') AS ?ids)
+WHERE {
+  ?d rdf:type ?type .
+  FILTER(?type IN(meshv:TopicalDescriptor,meshv:GeographicalDescriptor,meshv:PublicationType,meshv:CheckTag))
+  FILTER NOT EXISTS { ?d meshv:active false }
+  ?d meshv:identifier ?dui .
+  ?d meshv:preferredConcept|meshv:concept ?c .
+  ?c meshv:preferredTerm|meshv:term ?t .
+  ?t meshv:prefLabel ?val .
+  BIND(LCASE(STR(?val)) AS ?trx)
+  BIND('descriptors' AS ?ttype)
+}
+GROUP BY ?trx ?ttype
+HAVING (COUNT(*) > 1)
+} UNION
+{
+SELECT ?trx ?ttype (count(*) as ?cnt)
+   (GROUP_CONCAT(DISTINCT ?dui ; separator='~') AS ?ids)
+WHERE {
+  ?d rdf:type ?type .
+  FILTER(?type IN(meshv:Qualifier))
+  FILTER NOT EXISTS { ?d meshv:active false }
+  ?d meshv:identifier ?dui .
+  ?d meshv:preferredConcept|meshv:concept ?c .
+  ?c meshv:preferredTerm|meshv:term ?t .
+  ?t meshv:prefLabel ?val .
+  BIND(LCASE(STR(?val)) AS ?trx)
+  BIND('qualifiers' AS ?ttype)
+}
+GROUP BY ?trx ?ttype
+HAVING (COUNT(*) > 1)
+}
+} ORDER BY ?ttype ?trx
+{# djlint:on #}

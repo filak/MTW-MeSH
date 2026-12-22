@@ -1,0 +1,52 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "DEV Server",
+            "type": "debugpy",
+            "request": "launch",
+            "python": "${workspaceFolder}/.venv/Scripts/python.exe",
+            "cwd": "${workspaceFolder}",
+            "module": "flask",
+            "justMyCode": true,
+            "env": {
+                "FLASK_APP": "application.main:create_app(debug=True)",
+                "PYTHONPATH": "${workspaceFolder}/src",
+                "FLASK_DEBUG": "1"
+            },
+            "args": [
+                "run",
+                //"--port=80",
+                "--port=5900",
+                "--debugger",
+                "--reload",
+                "--extra-files",
+                "${workspaceFolder}/instance/conf/mtw.ini"
+            ],
+            "jinja": true
+        },
+        {
+            "name": "DEV Worker",
+            "type": "debugpy",
+            "request": "launch",
+            "python": "${workspaceFolder}/.venv/Scripts/python.exe",
+            "cwd": "${workspaceFolder}",
+            "module": "flask",
+            "justMyCode": true,
+            "env": {
+                "FLASK_APP": "worker:create_app(debug=True)",
+                "PYTHONPATH": "${workspaceFolder}/src",
+                "FLASK_DEBUG": "1"
+            },
+            "args": [
+                "run",
+                "--port=5903",
+                "--debugger",
+                "--reload",
+                "--extra-files",
+                "${workspaceFolder}/instance/conf/mtw.ini"
+            ],
+            "jinja": true
+        }
+    ]
+}

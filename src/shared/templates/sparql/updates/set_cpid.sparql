@@ -1,0 +1,19 @@
+{# djlint:off #}
+## Insert mesht:identifier
+## params: Custom Concept URI + value
+
+{% include "sparql/_namespaces.sparql" %}
+
+{% if predicate != '' %}
+
+  INSERT {
+      {{ uri|sparql_resource }}
+          mesht:identifier
+              {{ value|sparql_literal }}
+      } WHERE {
+    FILTER NOT EXISTS { {{ uri|sparql_resource }} mesht:identifier ?old }
+    FILTER NOT EXISTS { ?other mesht:identifier {{ value|sparql_literal }} }
+};
+
+{% endif %}
+{# djlint:on #}

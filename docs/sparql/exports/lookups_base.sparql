@@ -1,0 +1,81 @@
+# Template: src/shared/templates/sparql/exports/lookups_base.sparql
+# Example configuration: Czech (cs), current MeSH namespace.
+
+## Base export query v1.6
+
+PREFIX rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX xsd:  <http://www.w3.org/2001/XMLSchema#>
+PREFIX owl:  <http://www.w3.org/2002/07/owl#>
+PREFIX meshv:  <http://id.nlm.nih.gov/mesh/vocab#>
+PREFIX mesh:   <http://id.nlm.nih.gov/mesh/>
+PREFIX text:   <http://jena.apache.org/text#>
+PREFIX meshx:  <http://mesh.medvik.cz/link/>
+PREFIX mesht:  <http://www.medvik.cz/schema/mesh/vocab/#>
+
+SELECT ?dui ?cui ?dtype ?den ?trx ?notrx ?active ?crt ?est ?last ?nlm ?cas ?rn
+      (GROUP_CONCAT(DISTINCT ?rnr ; separator='~') AS ?rrn)
+      (GROUP_CONCAT(DISTINCT ?trns ; separator='~') AS ?trn)
+      (GROUP_CONCAT(DISTINCT ?pac ; separator='~') AS ?pa)
+      (GROUP_CONCAT(DISTINCT ?bd ; separator='~') AS ?btd)
+      (GROUP_CONCAT(DISTINCT ?nd ; separator='~') AS ?ntd)
+      (GROUP_CONCAT(DISTINCT ?rd ; separator='~') AS ?rtd)
+WHERE {
+  ?d rdf:type ?dtype .
+  FILTER(?dtype IN(meshv:TopicalDescriptor,meshv:GeographicalDescriptor,meshv:PublicationType,meshv:CheckTag,meshv:Qualifier))
+  ?d meshv:identifier ?dui .
+
+  # Assume absence of meshv:active as true
+  BIND(NOT EXISTS { ?d meshv:active false } AS ?active)
+
+  ?d meshv:dateEstablished|meshv:dateIntroduced ?est .
+
+  ?d meshv:preferredConcept ?c .
+  ?c meshv:identifier ?cui .
+  ?c meshv:preferredTerm ?t .
+  ?t meshv:prefLabel ?den .
+
+  OPTIONAL { ?d meshv:dateCreated ?crt }
+
+  OPTIONAL { ?d meshv:lastActiveYear ?last }
+  OPTIONAL {
+    ?d meshv:treeNumber ?tree .
+    ?tree rdfs:label ?trns
+  }
+
+  OPTIONAL {
+    ?c mesht:preferredTerm ?tp .
+    ?tp mesht:prefLabel ?trx
+  }
+  OPTIONAL {
+    ?d meshv:broaderDescriptor ?bdx .
+    ?bdx meshv:identifier ?bd
+  }
+  OPTIONAL {
+    ?ndx meshv:broaderDescriptor ?d .
+    ?ndx meshv:identifier ?nd
+  }
+  OPTIONAL {
+    ?d meshv:broaderQualifier ?bdx .
+    ?bdx meshv:identifier ?bd
+  }
+  OPTIONAL {
+    ?ndx meshv:broaderQualifier ?d .
+    ?ndx meshv:identifier ?nd
+  }
+  OPTIONAL {
+    ?d meshv:seeAlso ?rdx .
+    ?rdx meshv:identifier ?rd
+  }
+  OPTIONAL { ?c mesht:notTranslatable ?notrx }
+  OPTIONAL { ?d meshv:nlmClassificationNumber ?nlm }
+  OPTIONAL {
+    ?d meshv:pharmacologicalAction ?phac .
+    ?phac meshv:identifier ?pac
+  }
+  OPTIONAL { ?c meshv:registryNumber ?rn }
+  OPTIONAL { ?c meshv:relatedRegistryNumber ?rnr }
+  OPTIONAL { ?c meshv:casn1_label ?cas }
+}
+GROUP BY ?dui ?cui ?dtype ?den ?trx ?notrx ?active ?crt ?est ?last ?nlm ?cas ?rn
+#LIMIT 100

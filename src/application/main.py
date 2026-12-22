@@ -34,6 +34,30 @@ from application.modules.database_setup import (
 from shared.database_config import load_private_settings
 
 
+def _load_app_config(app: Flask) -> bool:
+    adminConfig = shared_utils.getConfig(app.config["admin_config_file"], admin=True)
+    if not adminConfig:
+        return False
+
+    d = shared_utils.getAdminConfValue(adminConfig, fp=app.config["admin_config_file"])
+    if not d:
+        return False
+
+    app.config.update(d)
+
+    localConfig = shared_utils.getConfig(app.config["local_config_file"])
+    if not localConfig:
+        return False
+
+    d = shared_utils.getLocalConfValue(localConfig, fp=app.config["local_config_file"])
+    if not d:
+        return False
+
+    app.config.update(d)
+
+    return True
+
+
 def create_app(
     debug=False,
     port=5900,
@@ -118,31 +142,8 @@ def create_app(
 
         app.logger.info(f"MTW config: {config_path} - port: {port}")
 
-        adminConfig = shared_utils.getConfig(
-            app.config["admin_config_file"], admin=True
-        )
-        if not adminConfig:
+        if not _load_app_config(app):
             return
-
-        d = shared_utils.getAdminConfValue(
-            adminConfig, fp=app.config["admin_config_file"]
-        )
-        if not d:
-            return
-
-        app.config.update(d)
-
-        localConfig = shared_utils.getConfig(app.config["local_config_file"])
-        if not localConfig:
-            return
-
-        d = shared_utils.getLocalConfValue(
-            localConfig, fp=app.config["local_config_file"]
-        )
-        if not d:
-            return
-
-        app.config.update(d)
 
         # Server settings
         app.config.update(load_private_settings())

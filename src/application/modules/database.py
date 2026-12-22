@@ -354,6 +354,39 @@ def getNewlyTranslatedNonPreferredConcepts() -> list[dict[str, str]]:
     return result
 
 
+def _parse_term_snapshot(row):
+    if not re.fullmatch(r"M[0-9]{6,9}", row["opid"] or ""):
+        return None
+    try:
+        params = json.loads(row["params"])
+    except (ValueError, TypeError):
+        return None
+    curi = app.config["SOURCE_NS"] + row["opid"]
+    if not isinstance(params, dict) or params.get("curi") != curi:
+        return None
+    old, new = params.get("old"), params.get("new")
+    if not isinstance(old, dict) or not isinstance(new, dict):
+        return None
+    old_terms, new_terms = old.get("terms"), new.get("terms")
+    if not isinstance(old_terms, list) or not isinstance(new_terms, list):
+        return None
+    if not all(
+        isinstance(term, dict)
+        and term.get("ttype") in ("B", "N")
+        and isinstance(term.get("prefLabel"), str)
+        and isinstance(term.get("lang"), str)
+        and isinstance(term.get("rt"), str)
+        for term in old_terms + new_terms
+    ):
+        return None
+    try:
+        for term in old_terms + new_terms:
+            validate_resource(term["rt"])
+    except BadRequest:
+        return None
+    return curi, old_terms, new_terms
+
+
 def getNewlyAddedNonPreferredTerms() -> list[dict[str, str]]:
     """Return added target nonpreferred term IDs from valid audit snapshots."""
     statement = (
@@ -374,35 +407,10 @@ def getNewlyAddedNonPreferredTerms() -> list[dict[str, str]]:
     result = []
     seen = set()
     for row in _rows(statement):
-        if not re.fullmatch(r"M[0-9]{6,9}", row["opid"] or ""):
+        snapshot = _parse_term_snapshot(row)
+        if snapshot is None:
             continue
-        try:
-            params = json.loads(row["params"])
-        except (ValueError, TypeError):
-            continue
-        curi = app.config["SOURCE_NS"] + row["opid"]
-        if not isinstance(params, dict) or params.get("curi") != curi:
-            continue
-        old, new = params.get("old"), params.get("new")
-        if not isinstance(old, dict) or not isinstance(new, dict):
-            continue
-        old_terms, new_terms = old.get("terms"), new.get("terms")
-        if not isinstance(old_terms, list) or not isinstance(new_terms, list):
-            continue
-        if not all(
-            isinstance(term, dict)
-            and term.get("ttype") in ("B", "N")
-            and isinstance(term.get("prefLabel"), str)
-            and isinstance(term.get("lang"), str)
-            and isinstance(term.get("rt"), str)
-            for term in old_terms + new_terms
-        ):
-            continue
-        try:
-            for term in old_terms + new_terms:
-                validate_resource(term["rt"])
-        except BadRequest:
-            continue
+        curi, old_terms, new_terms = snapshot
         old_uris = {term["rt"] for term in old_terms}
         for term in new_terms:
             key = (row["dui"], curi, term["rt"])

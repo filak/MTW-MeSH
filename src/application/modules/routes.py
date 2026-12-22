@@ -43,7 +43,8 @@ requests.packages.urllib3.disable_warnings()
 pp = pprint.PrettyPrinter(indent=2)
 
 
-def ref_redirect():
+def ref_redirect() -> str:
+    """Return a local redirect target or the introduction page."""
     fallback = url_for("intro")
     referrer = request.referrer
 
@@ -52,41 +53,32 @@ def ref_redirect():
 
     try:
         purl = urlparse(referrer)
-        decoded_path = unquote(purl.path or "/")
     except (TypeError, ValueError, UnicodeError):
         return fallback
 
-    # Allow only HTTP(S) URLs.
-    if purl.scheme and purl.scheme not in {"http", "https"}:
+    if purl.scheme and (purl.scheme not in {"http", "https"} or not purl.netloc):
         return fallback
 
-    # Reject referrers from another host.
     if purl.netloc and purl.netloc.lower() != request.host.lower():
         return fallback
 
-    # Require a local absolute path.
-    if not decoded_path.startswith("/"):
+    # Validate decoded separators but preserve the original URL encoding.
+    path = purl.path or "/"
+    if not path.startswith("/"):
         return fallback
 
-    # Reject protocol-relative paths, including encoded variants.
-    if decoded_path.startswith("//"):
+    decoded_path = unquote(path)
+    if decoded_path.startswith("//") or "\\" in decoded_path:
         return fallback
 
-    # Some clients interpret backslashes as path separators.
-    if "\\" in decoded_path:
-        return fallback
-
-    # Reject control characters.
     if any(ord(char) < 32 for char in decoded_path):
         return fallback
 
-    # Return the original encoded path to preserve URL semantics.
-    new_url = purl.path or "/"
-
-    if purl.query:
-        new_url = f"{new_url}?{purl.query}"
-
-    return new_url
+    # Check the exact value passed to redirect(), after removing the origin.
+    target = f"{path}?{purl.query}" if purl.query else path
+    if not urlparse(target).netloc and not urlparse(target).scheme:
+        return target
+    return fallback
 
 
 def show_elapsed(begin, started=None, tag="", msg=False):
@@ -330,8 +322,103 @@ def update_clipboard(dui):
         return _update_clipboard(dui)
 
 
+def _require_clipboard_lock_access(dui, locked_by):
+    if session["ugroup"] not in ("admin", "manager", "editor", "contributor"):
+        abort(403)
+    if shared_utils.getLockFpath("lockdb").is_file():
+        abort(403)
+    if not re.fullmatch(r"[DQ][0-9]+", dui):
+        abort(400)
+    data = shared_sparql.getSparqlData("descriptor", query=dui)
+    if not data:
+        abort(503)
+    if not data["results"]["bindings"]:
+        abort(404)
+    descriptor = sparql.parseDescriptor(data)
+    owner = descriptor.get("lockedBy")
+    if owner and owner != locked_by and session["ugroup"] not in ("admin", "manager"):
+        abort(403)
+
+
+def _update_descriptor_lock(action, dui, duri, locked_by, label):
+    if action == "lock":
+        resp_ok = sparql.updateTriple(
+            template="lock",
+            uri=duri,
+            predicate="lock",
+            value=locked_by,
+            dui=dui,
+            cache=cache,
+        )
+        if resp_ok:
+            _record_rdf_change(
+                otype="descriptor",
+                opid=dui,
+                dui=dui,
+                label=label,
+                event="lock",
+                tstate="locked",
+            )
+
+    else:
+        resp_ok = sparql.updateTriple(
+            template="lock", uri=duri, predicate="unlock", dui=dui, cache=cache
+        )
+        if resp_ok:
+            audit = mdb.getAuditLocked(dui)
+            if audit and audit.get("apid"):
+                error = mdb.updateAuditResolved(
+                    audit["apid"],
+                    tstate="unlocked",
+                    resolvedby=session["uname"],
+                )
+                if error:
+                    _report_audit_failure(dui, "unlock")
+
+
+def _add_to_clipboard(action, dui, label):
+    if action == "add":
+
+        params = mtu.get_uparams(session["userid"])
+        switch = False
+
+        if dui not in params["selected_check"]:
+            params["selected"].update({dui: label})
+            params["selected_check"].append(dui)
+            switch = True
+
+        if len(params["selected_check"]) > app.config["CLIPBOARD_SIZE"]:
+            rem = params["selected_check"].pop(0)
+            del params["selected"][rem]
+
+        if switch:
+            mdb.updateUserParams(session["userid"], json.dumps(params))
+
+    else:
+
+        params = mtu.get_uparams(session["userid"])
+        dlist = mtu.get_dui_labels(request.form, "append", with_values=False)
+        ddict = mtu.get_dui_labels(request.form, "append")
+        switch = False
+
+        for dui in dlist:
+            if dui not in params["selected_check"]:
+                params["selected"].update({dui: ddict[dui]})
+                params["selected_check"].append(dui)
+                switch = True
+
+            if len(params["selected_check"]) > app.config["CLIPBOARD_SIZE"]:
+                rem = params["selected_check"].pop(0)
+                del params["selected"][rem]
+                switch = True
+
+        if switch:
+            mdb.updateUserParams(session["userid"], json.dumps(params))
+
+
 def _update_clipboard(dui):
-    if request.form.get("action"):
+    action = request.form.get("action")
+    if action:
         session.modified = True
 
         dui = dui.replace("?", "").strip()
@@ -339,73 +426,20 @@ def _update_clipboard(dui):
         locked_by = mtu.get_locked_by(session["userid"], session["uname"])
         label = request.form.get("label")
 
-        if request.form["action"] in ("lock", "unlock"):
-            if session["ugroup"] not in ("admin", "manager", "editor", "contributor"):
-                abort(403)
-            if shared_utils.getLockFpath("lockdb").is_file():
-                abort(403)
-            if not re.fullmatch(r"[DQ][0-9]+", dui):
-                abort(400)
-            data = shared_sparql.getSparqlData("descriptor", query=dui)
-            if not data:
-                abort(503)
-            if not data["results"]["bindings"]:
-                abort(404)
-            descriptor = sparql.parseDescriptor(data)
-            owner = descriptor.get("lockedBy")
-            if (
-                owner
-                and owner != locked_by
-                and session["ugroup"] not in ("admin", "manager")
-            ):
-                abort(403)
+        if action in ("lock", "unlock"):
+            _require_clipboard_lock_access(dui, locked_by)
 
-        if request.form["action"] == "clear":
+        if action == "clear":
             session.pop("visited", {})
             session.pop("visited_check", [])
 
             params = mtu.get_uparams_skeleton()
             mdb.updateUserParams(session["userid"], json.dumps(params))
 
-        elif request.form["action"] == "add":
+        elif action in ("add", "append"):
+            _add_to_clipboard(action, dui, label)
 
-            params = mtu.get_uparams(session["userid"])
-            switch = False
-
-            if dui not in params["selected_check"]:
-                params["selected"].update({dui: label})
-                params["selected_check"].append(dui)
-                switch = True
-
-            if len(params["selected_check"]) > app.config["CLIPBOARD_SIZE"]:
-                rem = params["selected_check"].pop(0)
-                del params["selected"][rem]
-
-            if switch:
-                mdb.updateUserParams(session["userid"], json.dumps(params))
-
-        elif request.form["action"] == "append":
-
-            params = mtu.get_uparams(session["userid"])
-            dlist = mtu.get_dui_labels(request.form, "append", with_values=False)
-            ddict = mtu.get_dui_labels(request.form, "append")
-            switch = False
-
-            for dui in dlist:
-                if dui not in params["selected_check"]:
-                    params["selected"].update({dui: ddict[dui]})
-                    params["selected_check"].append(dui)
-                    switch = True
-
-                if len(params["selected_check"]) > app.config["CLIPBOARD_SIZE"]:
-                    rem = params["selected_check"].pop(0)
-                    del params["selected"][rem]
-                    switch = True
-
-            if switch:
-                mdb.updateUserParams(session["userid"], json.dumps(params))
-
-        elif request.form["action"] == "remove" and session["ugroup"] != "admin":
+        elif action == "remove" and session["ugroup"] != "admin":
 
             dlist = mtu.get_dui_labels(request.form, "remove", with_values=False)
 
@@ -418,39 +452,8 @@ def _update_clipboard(dui):
 
                 mdb.updateUserParams(session["userid"], json.dumps(params))
 
-        elif request.form["action"] == "lock" and dui:
-            resp_ok = sparql.updateTriple(
-                template="lock",
-                uri=duri,
-                predicate="lock",
-                value=locked_by,
-                dui=dui,
-                cache=cache,
-            )
-            if resp_ok:
-                _record_rdf_change(
-                    otype="descriptor",
-                    opid=dui,
-                    dui=dui,
-                    label=label,
-                    event="lock",
-                    tstate="locked",
-                )
-
-        elif request.form["action"] == "unlock" and dui:
-            resp_ok = sparql.updateTriple(
-                template="lock", uri=duri, predicate="unlock", dui=dui, cache=cache
-            )
-            if resp_ok:
-                audit = mdb.getAuditLocked(dui)
-                if audit and audit.get("apid"):
-                    error = mdb.updateAuditResolved(
-                        audit["apid"],
-                        tstate="unlocked",
-                        resolvedby=session["uname"],
-                    )
-                    if error:
-                        _report_audit_failure(dui, "unlock")
+        elif action in ("lock", "unlock") and dui:
+            _update_descriptor_lock(action, dui, duri, locked_by, label)
 
     else:
         flash("Bad request !", "danger")

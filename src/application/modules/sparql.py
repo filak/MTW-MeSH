@@ -290,6 +290,32 @@ def parseSparqlData(data, sort_tree=None):
         return data
 
 
+def _parse_preferred_concept(row, labels, details):
+    if row.get("tlabel"):
+        labels["target"] = row["tlabel"]["value"]
+
+    labels["prefCui"] = row["o"]["value"].replace(app.config["SOURCE_NS"], "")
+
+    if row.get("cas"):
+        details.append({"p": "CAS N1", "val": row["cas"].get("value", "")})
+
+    if row.get("rn"):
+        details.append({"p": "RN", "val": row["rn"].get("value", "")})
+
+    if row.get("rrn"):
+        details.append(
+            {
+                "p": "RN Related",
+                "val": row["rrn"].get("value", "").replace("~", "<br>"),
+            }
+        )
+
+
+def _parse_descriptor_note(row, p, notes):
+    key = "note" if row["o"]["xml:lang"] == "en" else "tnote"
+    notes.setdefault(p, {})[key] = row["o"]["value"]
+
+
 def parseDescriptor(descriptor):
 
     result = {}
@@ -308,28 +334,7 @@ def parseDescriptor(descriptor):
             p = clearPredicateUri(p)
 
         if p == "preferredConcept":
-            # if row.get('label'):
-            #     result['labels']['en'] = row['label']['value']
-            if row.get("tlabel"):
-                result["labels"]["target"] = row["tlabel"]["value"]
-
-            result["labels"]["prefCui"] = row["o"]["value"].replace(
-                app.config["SOURCE_NS"], ""
-            )
-
-            if row.get("cas"):
-                details.append({"p": "CAS N1", "val": row["cas"].get("value", "")})
-
-            if row.get("rn"):
-                details.append({"p": "RN", "val": row["rn"].get("value", "")})
-
-            if row.get("rrn"):
-                details.append(
-                    {
-                        "p": "RN Related",
-                        "val": row["rrn"].get("value", "").replace("~", "<br>"),
-                    }
-                )
+            _parse_preferred_concept(row, result["labels"], details)
 
         elif p == "allowableQualifier":
             ui = row["o"]["value"]
@@ -362,20 +367,7 @@ def parseDescriptor(descriptor):
                 result["labels"]["en"] = val
 
         elif p in app.config["DESC_NOTES"]:
-            note = {}
-            val = row["o"]["value"]
-            lang = row["o"]["xml:lang"]
-
-            if lang == "en":
-                note["note"] = val
-            else:
-                note["tnote"] = val
-
-            if notes.get(p):
-                notes[p].update(note)
-            else:
-                notes[p] = {}
-                notes[p] = note
+            _parse_descriptor_note(row, p, notes)
 
         else:
             val = row["o"]["value"]
@@ -403,6 +395,93 @@ def parseDescriptor(descriptor):
     return result
 
 
+def _parse_concept_metadata(row, c, rc):
+    concept = {}
+    concept["terms"] = {}
+    concept["terms"]["en"] = []
+    concept["terms"]["target"] = []
+    concept["cui"] = c
+    concept["rc"] = rc
+    if row.get("cpid"):
+        concept["cpid"] = row["cpid"]["value"]
+
+    concept["status"] = row["status"]["value"]
+    if row.get("rel"):
+        concept["rel"] = row["rel"]["value"]
+
+    concept["type"] = row["ctype"]["value"]
+    concept["label"] = row["label"]["value"]
+    concept["lang"] = row["label"]["xml:lang"]
+    if row.get("cactive"):
+        concept["active"] = row["cactive"]["value"]
+    else:
+        concept["active"] = "true"
+
+    if row.get("scn"):
+        concept["scn"] = row["scn"]["value"]
+    if row.get("scnt"):
+        concept["scnt"] = row["scnt"]["value"]
+    if row.get("scne"):
+        concept["scne"] = row["scne"]["value"]
+    if row.get("sourceNote"):
+        concept["sourceNote"] = row["sourceNote"]["value"]
+    if row.get("cnote"):
+        concept["tnote"] = row["cnote"]["value"]
+    if row.get("ntx"):
+        concept["ntx"] = "notrx"
+
+    if row.get("dateDeleted"):
+        concept["dateDeleted"] = row["dateDeleted"]["value"]
+
+    return concept
+
+
+def _parse_term(row):
+    td = {}
+    rt = row["t"]["value"]
+    t = rt.replace(app.config["SOURCE_NS"], "")
+    t = t.replace(app.config["TARGET_NS"], "")
+    td["tui"] = t
+    td["rt"] = rt
+    if row.get("tpid"):
+        td["tpid"] = row["tpid"]["value"]
+
+    ttype = row["ttype"]["value"]
+
+    if ttype == "NT":
+        ttype = "N"
+
+    td["ttype"] = ttype
+
+    td["prefLabel"] = row["tlabel"]["value"]
+
+    if row.get("ltag"):
+        td["lexicalTag"] = row["ltag"]["value"]
+    else:
+        td["lexicalTag"] = ""
+
+    if row.get("dateCreated"):
+        td["dateCreated"] = row["dateCreated"]["value"]
+
+    if row.get("dateUpdated"):
+        td["dateUpdated"] = row["dateUpdated"]["value"]
+
+    td["lang"] = row["tlabel"]["xml:lang"]
+
+    if row.get("tactive"):
+        td["active"] = row["tactive"]["value"]
+    else:
+        td["active"] = "true"
+
+    if row.get("altlabel"):
+        td["altLabel"] = row["altlabel"]["value"]
+
+    if row.get("tnote"):
+        td["tnote"] = row["tnote"]["value"]
+
+    return td
+
+
 def parseConcept(concepts):
 
     result = {}
@@ -421,88 +500,12 @@ def parseConcept(concepts):
                 con_list.append(c)
 
             if not con_dict.get(c):
-                con_dict[c] = {}
-                con_dict[c]["terms"] = {}
-                con_dict[c]["terms"]["en"] = []
-                con_dict[c]["terms"]["target"] = []
-                con_dict[c]["cui"] = c
-                con_dict[c]["rc"] = rc
-                if row.get("cpid"):
-                    con_dict[c]["cpid"] = row["cpid"]["value"]
+                con_dict[c] = _parse_concept_metadata(row, c, rc)
 
-                con_dict[c]["status"] = row["status"]["value"]
-                if row.get("rel"):
-                    con_dict[c]["rel"] = row["rel"]["value"]
-
-                con_dict[c]["type"] = row["ctype"]["value"]
-                con_dict[c]["label"] = row["label"]["value"]
-                con_dict[c]["lang"] = row["label"]["xml:lang"]
-                if row.get("cactive"):
-                    con_dict[c]["active"] = row["cactive"]["value"]
-                else:
-                    con_dict[c]["active"] = "true"
-
-                if row.get("scn"):
-                    con_dict[c]["scn"] = row["scn"]["value"]
-                if row.get("scnt"):
-                    con_dict[c]["scnt"] = row["scnt"]["value"]
-                if row.get("scne"):
-                    con_dict[c]["scne"] = row["scne"]["value"]
-                if row.get("sourceNote"):
-                    con_dict[c]["sourceNote"] = row["sourceNote"]["value"]
-                if row.get("cnote"):
-                    con_dict[c]["tnote"] = row["cnote"]["value"]
-                if row.get("ntx"):
-                    con_dict[c]["ntx"] = "notrx"
-
-                if row.get("dateDeleted"):
-                    con_dict[c]["dateDeleted"] = row["dateDeleted"]["value"]
-
-            td = {}
-            rt = row["t"]["value"]
-            t = rt.replace(app.config["SOURCE_NS"], "")
-            t = t.replace(app.config["TARGET_NS"], "")
-            td["tui"] = t
-            td["rt"] = rt
-            if row.get("tpid"):
-                td["tpid"] = row["tpid"]["value"]
-
-            ttype = row["ttype"]["value"]
-
-            if ttype == "NT":
-                ttype = "N"
-
-            td["ttype"] = ttype
-
-            td["prefLabel"] = row["tlabel"]["value"]
-
-            if row.get("ltag"):
-                td["lexicalTag"] = row["ltag"]["value"]
-            else:
-                td["lexicalTag"] = ""
-
-            if row.get("dateCreated"):
-                td["dateCreated"] = row["dateCreated"]["value"]
-
-            if row.get("dateUpdated"):
-                td["dateUpdated"] = row["dateUpdated"]["value"]
-
-            td["lang"] = row["tlabel"]["xml:lang"]
-
+            td = _parse_term(row)
             target = "en"
             if td["lang"] != "en":
                 target = "target"
-
-            if row.get("tactive"):
-                td["active"] = row["tactive"]["value"]
-            else:
-                td["active"] = "true"
-
-            if row.get("altlabel"):
-                td["altLabel"] = row["altlabel"]["value"]
-
-            if row.get("tnote"):
-                td["tnote"] = row["tnote"]["value"]
 
             con_dict[c]["terms"][target].append(td)
 

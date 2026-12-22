@@ -2,6 +2,9 @@ name: mtw-mesh-install
 
 x-app: &app
   image: mtw-mesh:${MTW_VERSION:-1.8.0}
+  # Preparation and offline tools set ownership for the runtime user.
+  # Long-running services override this identity below.
+  user: "0:0"
   environment: &settings
     MTW_SQLITE_BACKUP_DIR: /backups/db
     MTW_ADMIN_LOGIN: ${MTW_ADMIN_LOGIN:-admin}
@@ -27,6 +30,8 @@ x-app: &app
 
 x-rdf: &rdf
   image: mtw-mesh:${MTW_VERSION:-1.8.0}
+  # RDF preparation sets ownership for Fuseki, which overrides this below.
+  user: "0:0"
   environment:
     JAVA_TOOL_OPTIONS: --add-modules=jdk.incubator.vector ${MTW_JAVA_OPTIONS:--Xms256m -Xmx8g}
     MTW_CONFIG: /app/instance/conf/mtw.ini

@@ -509,6 +509,141 @@ def _flash_change(message: str, category: str, propose: bool) -> None:
         flash(message, category)
 
 
+def _concept_edit_fields(action: str) -> dict:
+    """Prepare relationship, note and translation flags for a changed concept."""
+    change = {"operation": "clear_notrx"}
+    rel = request.form.get("concept-rel", "").strip()
+    if rel in ("narrowerConcept", "broaderConcept", "relatedConcept"):
+        change["rel"] = rel
+        change["operation"] = "insert" if action == "insert" else "upsert"
+        if request.form.get("concept-tnote"):
+            change["cnote"] = mtu.sanitize_input(request.form["concept-tnote"])
+    if request.form.get("concept-notrx"):
+        change["operation"] = "set_notrx"
+        change["notrx"] = "notrx"
+    else:
+        change["notrx"] = "ok"
+    return change
+
+
+def _prepare_concept_change(
+    dui: str, pref_concept: str, concept: str, action: str, params: dict
+) -> tuple:
+    """Build operations and the old audit snapshot under the caller's edit locks."""
+    form_changed = request.form["form_changed"].strip()
+    concept_list = []
+    term_list = []
+    event = ""
+    if action in ("delete", "purge") and app.config["TARGET_NS"] in concept:
+        form_changed = "true"
+        event = action + "_concept"
+        concept_list.append({"concept": concept, "operation": action})
+        params["old"] = mtu.getParamsForAudit(dui, concept, params["cui"])
+    elif action not in ("delete", "purge") and form_changed == "true":
+        event = action + "_concept"
+        params["old"] = (
+            {}
+            if action == "insert"
+            else mtu.getParamsForAudit(dui, concept, params["cui"])
+        )
+        change = _concept_edit_fields(action)
+        change.update(dui=dui, pref_concept=pref_concept, concept=concept)
+        concept_list.append(change)
+        if change["operation"] == "set_notrx":
+            event = "set_notrx"
+        else:
+            term_list = mtu.getTermList(request.form, concept, dui)
+    return form_changed, event, concept_list, term_list
+
+
+def _validate_concept_terms(
+    action: str, previous: dict | None, term_list: list
+) -> None:
+    """Check the submitted revision and ownership before filtering any terms."""
+    if action == "insert":
+        if any(term["operation"] != "insert" for term in term_list):
+            abort(409, "A new concept cannot modify existing terms.")
+        return
+    if not previous or "terms" not in previous:
+        abort(503, "Cannot verify the current concept. Reload the page.")
+    revision = request.form.get("concept_revision")
+    if revision is not None and revision != mtu.revision(previous):
+        abort(409, "Concept changed. Reload the page.")
+    owned = {term.get("rt") for term in previous["terms"]}
+    if any(
+        term["operation"] != "insert" and term["turi"] not in owned
+        for term in term_list
+    ):
+        abort(409, "The term no longer belongs to this concept.")
+
+
+def _filter_concept_terms(dui: str, previous: dict, term_list: list) -> list | None:
+    """Warn about duplicates and return None when no valid partial save remains."""
+    term_list, duplicates = mtu.filter_duplicate_terms(term_list)
+    term_list, stored_duplicates = term_lookup.filter_conflicts(term_list, dui)
+    duplicates.extend(stored_duplicates)
+    if not duplicates:
+        return term_list
+    warning = "Duplicate terms skipped: " + "; ".join(dict.fromkeys(duplicates)) + "."
+    if not term_list or not mtu.has_unique_preferred_term(
+        previous.get("terms", []), term_list
+    ):
+        warning += " No changes saved."
+        if term_list:
+            warning += " Select one valid preferred term."
+        flash(warning, "warning")
+        return None
+    flash(warning, "warning")
+    return term_list
+
+
+def _record_concept_change(
+    dui: str, action: str, event: str, params: dict, propose: bool, label: str
+) -> bool:
+    """Capture the written RDF and record its audit before reporting success."""
+    params["new"] = mtu.getParamsForAudit(dui, params["curi"], params["cui"])
+    if event != "purge_concept" and "terms" not in params["new"]:
+        _report_audit_failure(dui, event)
+        return False
+    try:
+        detail = mtu.getAuditDetail(event, params)
+    except Exception:
+        detail = event
+    tstate = (
+        "pending"
+        if propose
+        else {"delete": "deleted", "purge": "purged"}.get(action, "updated")
+    )
+    return _record_rdf_change(
+        label=label,
+        detail=detail,
+        opid=params["cui"],
+        dui=dui,
+        event=event,
+        tstate=tstate,
+        params=json.dumps(params),
+    )
+
+
+def _flash_concept_result(
+    result_ok: bool, event: str, label: str, concept: str, propose: bool
+) -> None:
+    messages = {
+        "insert_concept": ("Concept CREATED : ", "info"),
+        "update_concept": ("Concept UPDATED : ", "success"),
+        "set_notrx": ("Concept set as NOT Translatable : ", "warning"),
+        "delete_concept": ("Concept DELETED : ", "secondary"),
+        "purge_concept": ("Concept PURGED : ", "primary"),
+    }
+    if result_ok and event in messages:
+        message, category = messages[event]
+        _flash_change(message + label, category, propose)
+        return
+    msg = "Operation FAILED for Concept : " + concept
+    flash(msg, "danger")
+    app.logger.error(f"[update_concept] {msg}")
+
+
 @app.route("/update_concept/dui:<dui>/pref:<pref>", methods=["POST"])
 @login_required
 @mtu.editing()
@@ -548,108 +683,17 @@ def update_concept(dui, pref):
         return redirect(url_for("search", dui=dui))
 
     with mtu.concept_edit_lock(concept), term_lookup.edit_session():
-        form_changed = request.form["form_changed"].strip()
         propose = _is_proposal(default=action != "purge")
-
-        params = {}
-        params["cui"] = cui
-        params["curi"] = concept
-        concept_list = []
-        term_list = []
-        event = ""
-
-        skip_terms = False
-
-        if action in ["delete", "purge"] and app.config["TARGET_NS"] in concept:
-            form_changed = "true"
-            event = action + "_concept"
-
-            cd = {}
-            cd["concept"] = concept
-            cd["operation"] = action
-            concept_list.append(cd)
-            params["old"] = mtu.getParamsForAudit(dui, concept, cui)
-
-        elif action not in ["delete", "purge"] and form_changed == "true":
-            # Source concepts and disabled relationship controls omit concept-rel.
-            # These edits still clear the concept's notTranslatable flag.
-            cd = {"operation": "clear_notrx"}
-
-            if action == "insert":
-                event = "insert_concept"
-                params["old"] = {}
-            else:
-                event = "update_concept"
-                params["old"] = mtu.getParamsForAudit(dui, concept, cui)
-
-            if request.form.get("concept-rel"):
-                rel = request.form["concept-rel"].strip()
-                if rel in ["narrowerConcept", "broaderConcept", "relatedConcept"]:
-                    cd["rel"] = rel
-                    if action == "insert":
-                        cd["operation"] = "insert"
-                    else:
-                        cd["operation"] = "upsert"
-
-                    if request.form.get("concept-tnote"):
-                        cn = request.form["concept-tnote"]
-                        cd["cnote"] = mtu.sanitize_input(cn)
-
-            if request.form.get("concept-notrx"):
-                event = "set_notrx"
-                cd["operation"] = "set_notrx"
-                cd["notrx"] = "notrx"
-                skip_terms = True
-            else:
-                cd["notrx"] = "ok"
-
-            if cd:
-                cd["dui"] = dui
-                cd["pref_concept"] = pref_concept
-                cd["concept"] = concept
-                concept_list.append(cd)
-
-            if not skip_terms:
-                term_list = mtu.getTermList(request.form, concept, dui)
-
-        # pp.pprint(concept_list)
-        # pp.pprint(term_list)
+        params = {"cui": cui, "curi": concept}
+        form_changed, event, concept_list, term_list = _prepare_concept_change(
+            dui, pref_concept, concept, action, params
+        )
 
         if form_changed == "true":
-            if action != "insert":
-                previous = params.get("old")
-                if not previous or "terms" not in previous:
-                    abort(503, "Cannot verify the current concept. Reload the page.")
-                revision = request.form.get("concept_revision")
-                if revision is not None and revision != mtu.revision(previous):
-                    abort(409, "Concept changed. Reload the page.")
-                owned = {term.get("rt") for term in previous["terms"]}
-                if any(
-                    t["operation"] != "insert" and t["turi"] not in owned
-                    for t in term_list
-                ):
-                    abort(409, "The term no longer belongs to this concept.")
-            elif any(t["operation"] != "insert" for t in term_list):
-                abort(409, "A new concept cannot modify existing terms.")
-
-            term_list, duplicates = mtu.filter_duplicate_terms(term_list)
-            term_list, stored_duplicates = term_lookup.filter_conflicts(term_list, dui)
-            duplicates.extend(stored_duplicates)
-            if duplicates:
-                warning = (
-                    "Duplicate terms skipped: "
-                    + "; ".join(dict.fromkeys(duplicates))
-                    + "."
-                )
-                if not term_list or not mtu.has_unique_preferred_term(
-                    params.get("old", {}).get("terms", []), term_list
-                ):
-                    warning += " No changes saved."
-                    if term_list:
-                        warning += " Select one valid preferred term."
-                    flash(warning, "warning")
-                    return redirect(url_for("search", dui=dui))
-                flash(warning, "warning")
+            _validate_concept_terms(action, params.get("old"), term_list)
+            term_list = _filter_concept_terms(dui, params.get("old", {}), term_list)
+            if term_list is None:
+                return redirect(url_for("search", dui=dui))
 
             result_ok = sparql.updateSparqlBatch(
                 "concept",
@@ -659,62 +703,11 @@ def update_concept(dui, pref):
                 cache=cache,
             )
 
-            if result_ok:
-                params["new"] = mtu.getParamsForAudit(dui, concept, cui)
-                if event != "purge_concept" and "terms" not in params["new"]:
-                    _report_audit_failure(dui, event)
-                    return redirect(url_for("search", dui=dui))
-                # pp.pprint(params)
-
-                try:
-                    detail = mtu.getAuditDetail(event, params)
-                except Exception as err:  # noqa: F841
-                    detail = event
-
-                if propose:
-                    tstate = "pending"
-                elif action == "delete":
-                    tstate = "deleted"
-                elif action == "purge":
-                    tstate = "purged"
-                else:
-                    tstate = "updated"
-
-                if not _record_rdf_change(
-                    label=label,
-                    detail=detail,
-                    opid=cui,
-                    dui=dui,
-                    event=event,
-                    tstate=tstate,
-                    params=json.dumps(params),
-                ):
-                    return redirect(url_for("search", dui=dui))
-
-            if result_ok and event == "insert_concept":
-                msg = "Concept CREATED : " + label
-                _flash_change(msg, "info", propose)
-
-            elif result_ok and event == "update_concept":
-                msg = "Concept UPDATED : " + label
-                _flash_change(msg, "success", propose)
-
-            elif result_ok and event == "set_notrx":
-                msg = "Concept set as NOT Translatable : " + label
-                _flash_change(msg, "warning", propose)
-
-            elif result_ok and event == "delete_concept":
-                msg = "Concept DELETED : " + label
-                _flash_change(msg, "secondary", propose)
-
-            elif result_ok and event == "purge_concept":
-                msg = "Concept PURGED : " + label
-                _flash_change(msg, "primary", propose)
-
-            else:
-                msg = "Operation FAILED for Concept : " + concept
-                flash(msg, "danger")
-                app.logger.error(f"[update_concept] {msg}")
+            if result_ok and not _record_concept_change(
+                dui, action, event, params, propose, label
+            ):
+                return redirect(url_for("search", dui=dui))
+            _flash_concept_result(result_ok, event, label, concept, propose)
 
     return redirect(url_for("search", dui=dui))
 
@@ -1046,6 +1039,79 @@ def _save_concept_notes(
             )
 
 
+def _load_pending_proposal(apid: str) -> dict | None:
+    """Load one eligible proposal while the caller holds its resolution lock."""
+    try:
+        audit = mdb.getAuditRecord(apid)
+    except mdb.AuditConflict:
+        abort(
+            409,
+            "Multiple audit records have this identifier. Contact an administrator.",
+        )
+    if audit and (
+        audit["tstate"] != "pending"
+        or audit.get("resolvedby")
+        or audit["otype"] not in ("concept", "descriptor")
+    ):
+        abort(409, "This record is not a pending translation proposal.")
+    return audit
+
+
+def _persist_audit_decision(
+    apid: str,
+    audit: dict,
+    tstate: str,
+    note: str,
+    cui: str,
+    rollback_message: str | None,
+) -> bool:
+    """Commit the decision and report conflicts or failures after RDF rollback."""
+    event = audit["event"]
+    try:
+        upd_err = mdb.updateAuditResolved(
+            apid, tstate=tstate, resolvedby=session["uname"], note=note
+        )
+    except mdb.AuditConflict:
+        if rollback_message:
+            _report_audit_failure(audit["dui"], event)
+            abort(
+                409,
+                "RDF changed but the audit decision conflicted. Contact an administrator.",
+            )
+        abort(409, "The proposal changed. Reload the page.")
+
+    if not upd_err:
+        return True
+    if rollback_message:
+        _report_audit_failure(audit["dui"], event)
+        return False
+    msg = "Audit FAILED for : " + event + " | cui: " + cui + " | tstate: " + tstate
+    flash(msg, "danger")
+    app.logger.error(msg)
+    return False
+
+
+def _audit_decision_response(
+    dui: str,
+    apid: str,
+    tstate: str,
+    event: str,
+    rollback_message: str | None,
+    backlink: str,
+):
+    """Show the completed decision and select its existing navigation target."""
+    if rollback_message:
+        flash(rollback_message, "success")
+        return redirect(url_for("search", dui=dui))
+    if tstate == "rejected":
+        msg = event.upper() + " marked as REJECTED - revert the changes manually !"
+        flash(msg, "warning")
+        return redirect(url_for("search", dui=dui, tab="history", apid=apid))
+    if backlink == "ref":
+        return redirect(ref_redirect())
+    return redirect(url_for("search", dui=dui, tab="history"))
+
+
 @app.route("/update_audit/", methods=["POST"])
 @login_required
 @mtu.editing()
@@ -1067,32 +1133,15 @@ def update_audit():
     backlink = request.form.get("backlink", "").strip()
 
     with mtu.proposal_lock(apid), ExitStack() as edits:
-        try:
-            audit = mdb.getAuditRecord(apid)
-        except mdb.AuditConflict:
-            abort(
-                409,
-                "Multiple audit records have this identifier. Contact an administrator.",
-            )
-
+        audit = _load_pending_proposal(apid)
         if not audit:
             msg = "Update FAILED : No Audit record found for : " + apid
             flash(msg, "danger")
             app.logger.error(msg)
             return redirect(url_for("search", dui=dui))
 
-        if (
-            audit["tstate"] != "pending"
-            or audit.get("resolvedby")
-            or audit["otype"] not in ("concept", "descriptor")
-        ):
-            abort(409, "This record is not a pending translation proposal.")
         event = audit["event"]
-
-        if appr == "true":
-            tstate = "approved"
-        else:
-            tstate = "rejected"
+        tstate = "approved" if appr == "true" else "rejected"
 
         rollback_message = None
         if tstate == "rejected" and event in rollback.AUTOMATIC_EVENTS:
@@ -1105,48 +1154,14 @@ def update_audit():
                 )
                 return redirect(url_for("search", dui=audit["dui"], tab="history"))
 
-        try:
-            upd_err = mdb.updateAuditResolved(
-                apid, tstate=tstate, resolvedby=session["uname"], note=note
-            )
-        except mdb.AuditConflict:
-            if rollback_message:
-                _report_audit_failure(audit["dui"], event)
-                abort(
-                    409,
-                    "RDF changed but the audit decision conflicted. Contact an administrator.",
-                )
-            abort(409, "The proposal changed. Reload the page.")
-
-        if upd_err:
-            if rollback_message:
-                _report_audit_failure(audit["dui"], event)
-                return redirect(url_for("search", dui=dui))
-            msg = (
-                "Audit FAILED for : "
-                + event
-                + " | cui: "
-                + cui
-                + " | tstate: "
-                + tstate
-            )
-            flash(msg, "danger")
-            app.logger.error(msg)
+        if not _persist_audit_decision(
+            apid, audit, tstate, note, cui, rollback_message
+        ):
             return redirect(url_for("search", dui=dui))
 
-        if rollback_message:
-            flash(rollback_message, "success")
-            return redirect(url_for("search", dui=dui))
-
-        if tstate == "rejected":
-            msg = event.upper() + " marked as REJECTED - revert the changes manually !"
-            flash(msg, "warning")
-            return redirect(url_for("search", dui=dui, tab="history", apid=apid))
-
-        if backlink == "ref":
-            return redirect(ref_redirect())
-        else:
-            return redirect(url_for("search", dui=dui, tab="history"))
+        return _audit_decision_response(
+            dui, apid, tstate, event, rollback_message, backlink
+        )
 
 
 @app.route("/compare/", defaults={"dui": ""}, methods=["GET"])
@@ -1466,6 +1481,50 @@ def browse(top, tn, action):
     )
 
 
+def _update_search_filters() -> None:
+    """Store recognized search filters and retain previous values otherwise."""
+    filters = {
+        "show": ("sshow", ("all", "translated", "todo", "scn", "ntx", "notpref")),
+        "status": (
+            "sstatus",
+            ("all", "active", "revised", "deleted", "new", "notpref"),
+        ),
+        "lang": ("slang", ("all", "source", "target")),
+        "scr": ("scr", ("yes", "no")),
+        "qtp": ("qtp", ("def", "all", "notes")),
+    }
+    for argument, (key, allowed) in filters.items():
+        value = request.args.get(argument)
+        if value and value.strip() in allowed:
+            session[key] = value.strip()
+
+
+def _get_search_hits(text_query: str | None, hits_key: str) -> tuple | None:
+    """Run the current query or reuse cached hits; return None on backend failure."""
+    if not text_query:
+        hits = cache.get(hits_key)
+        return (hits, hits["metadata"]["hits_cnt"]) if hits else ({}, 0)
+
+    data = shared_sparql.getSparqlData(
+        "search",
+        query=text_query,
+        show=session.get("sshow"),
+        status=session.get("sstatus"),
+        slang=session.get("slang"),
+        scr=session.get("scr"),
+        qtp=session.get("qtp"),
+    )
+    if not data:
+        return None
+    hits = sparql.parseSparqlData(data)
+    if hits:
+        hits_cnt = hits["metadata"]["hits_cnt"]
+        cache.set(hits_key, hits)
+        return hits, hits_cnt
+    flash("Nothing found", "warning")
+    return hits, 0
+
+
 @app.route("/search/", defaults={"dui": "", "action": ""}, methods=["GET"])
 @app.route("/search/dui:<dui>", defaults={"action": ""}, methods=["GET"])
 @app.route("/search/do:<action>", defaults={"dui": ""}, methods=["GET"])
@@ -1483,30 +1542,7 @@ def search(dui, action):
         text_query = mtu.sanitize_text_query(tq)
         session["q"] = text_query
 
-    if request.args.get("show"):
-        show = request.args.get("show").strip()
-        if show in ["all", "translated", "todo", "scn", "ntx", "notpref"]:
-            session["sshow"] = show
-
-    if request.args.get("status"):
-        status = request.args.get("status").strip()
-        if status in ["all", "active", "revised", "deleted", "new", "notpref"]:
-            session["sstatus"] = status
-
-    if request.args.get("lang"):
-        slang = request.args.get("lang").strip()
-        if slang in ["all", "source", "target"]:
-            session["slang"] = slang
-
-    if request.args.get("scr"):
-        scr = request.args.get("scr").strip()
-        if scr in ["yes", "no"]:
-            session["scr"] = scr
-
-    if request.args.get("qtp"):
-        qtp = request.args.get("qtp").strip()
-        if qtp in ["def", "all", "notes"]:
-            session["qtp"] = qtp
+    _update_search_filters()
 
     if action == "clear":
         session.pop("q", None)
@@ -1525,8 +1561,6 @@ def search(dui, action):
     descriptor = []
     concepts = {}
     tree = {}
-    hits = {}
-    hits_cnt = 0
     dview = ""
     adview = None
 
@@ -1615,43 +1649,16 @@ def search(dui, action):
                 404,
             )
 
-    if text_query:
-        data = shared_sparql.getSparqlData(
-            "search",
-            # "search_old",
-            query=text_query,
-            show=session.get("sshow"),
-            status=session.get("sstatus"),
-            slang=session.get("slang"),
-            scr=session.get("scr"),
-            qtp=session.get("qtp"),
+    result = _get_search_hits(text_query, hits_key)
+    if result is None:
+        msg = "SEARCH : No response received from backend"
+        flash(msg, "danger")
+        app.logger.error(msg)
+        return (
+            render_template("errors/error_page.html", errcode=500, error=msg),
+            500,
         )
-        if data:
-            # app.logger.debug(json.dumps(data))
-            started = timer()
-            hits = sparql.parseSparqlData(data)
-            # pp.pprint(hits)
-            if hits:
-                hits_cnt = hits["metadata"]["hits_cnt"]
-                cache.set(hits_key, hits)
-            else:
-                msg = "Nothing found"
-                flash(msg, "warning")
-
-        else:
-            msg = "SEARCH : No response received from backend"
-            flash(msg, "danger")
-            app.logger.error(msg)
-            return (
-                render_template("errors/error_page.html", errcode=500, error=msg),
-                500,
-            )
-
-    else:
-        cached_hits = cache.get(hits_key)
-        if cached_hits:
-            hits_cnt = cached_hits["metadata"]["hits_cnt"]
-            hits = cached_hits
+    hits, hits_cnt = result
 
     show_elapsed(t0, started=t0, tag="before_render")
 
@@ -1674,9 +1681,7 @@ def search(dui, action):
         adview=adview,
         translation_prompt=(
             # Preserve plain text here. The page embeds this result with tojson.
-            render_template(
-                "prompt_trx.txt", adview=adview, descriptor=descriptor
-            )
+            render_template("prompt_trx.txt", adview=adview, descriptor=descriptor)
             if adview
             else None
         ),

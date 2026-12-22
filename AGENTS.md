@@ -154,6 +154,9 @@ correlation identifier fields when available.
 - Check Python with Flake8.
 - Use `pytest` for automated testing.
 - Add type annotations to new public functions.
+- Prefer `isinstance(value, ExpectedType)` for type checks.
+  When replacing a `type()` check, preserve validation requirements, including
+  rejection of `bool` values where an integer is required.
 - Prefer `pathlib.Path` to `os.path`.
 - Use application factories where practical.
 - Keep route handlers small.

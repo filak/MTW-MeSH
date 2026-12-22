@@ -122,9 +122,6 @@ class Selection {
     filter(callback) {
         return new Selection(this.items.filter(item => callback.call(item)));
     }
-    first() {
-        return new Selection(this.items.slice(0, 1));
-    }
     closest(selector) {
         assert.equal(selector, '.collapse');
         return this;

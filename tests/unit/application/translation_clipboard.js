@@ -5,8 +5,8 @@ const mode = process.argv[3];
 const prompt = 'Prompt: "žluťoučký" & <record>\nNext line';
 const handlers = new Map();
 const hidden = new Map();
-const timers = new Map();
-let timerId = 0;
+const frames = new Map();
+let frameId = 0;
 let copied;
 
 function $(selector) {
@@ -40,23 +40,29 @@ vm.runInNewContext(fs.readFileSync(process.argv[2], 'utf8'), {
         navigator,
         location: {
             search: ''
+        },
+        requestAnimationFrame(callback) {
+            frames.set(++frameId, callback);
+            return frameId;
+        },
+        cancelAnimationFrame(id) {
+            frames.delete(id);
         }
-    },
-    setTimeout(callback, delay) {
-        assert.equal(delay, 150);
-        timers.set(++timerId, callback);
-        return timerId;
-    },
-    clearTimeout(id) {
-        timers.delete(id);
     }
 });
 
-function showPendingAlert() {
-    assert.equal(timers.size, 1);
-    const callbacks = [...timers.values()];
-    timers.clear();
+function paintFrame() {
+    assert.equal(frames.size, 1);
+    const callbacks = [...frames.values()];
+    frames.clear();
     callbacks.forEach(callback => callback());
+}
+
+function showPendingAlert() {
+    paintFrame();
+    assert.equal(hidden.get('#translation-prompt-copied'), true);
+    paintFrame();
+    assert.equal(frames.size, 0);
 }
 (async () => {
     const click = handlers.get('#copy-translation-prompt:click');
@@ -77,6 +83,14 @@ function showPendingAlert() {
         const dismiss = handlers.get('#dismiss-translation-prompt-copied:click');
         assert.ok(dismiss);
         dismiss();
+        assert.equal(hidden.get('#translation-prompt-copied'), true);
+        await click();
+        dismiss();
+        assert.equal(frames.size, 0);
+        await click();
+        paintFrame();
+        dismiss();
+        assert.equal(frames.size, 0);
         assert.equal(hidden.get('#translation-prompt-copied'), true);
         await click();
         showPendingAlert();

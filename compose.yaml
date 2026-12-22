@@ -16,6 +16,7 @@ x-fuseki: &fuseki
 services:
   fuseki:
     <<: *fuseki
+    user: ${MTW_UID:-1000}:${MTW_GID:-1000}
     command: [rdf, serve, --ui]
     ports:
       - "127.0.0.1:${MTW_FUSEKI_PORT:-3030}:3030"
@@ -30,6 +31,8 @@ services:
 
   mtw:
     <<: *fuseki
+    # Preparation and offline tools set ownership for the runtime user.
+    user: "0:0"
     profiles: [tools]
     environment:
       <<: *rdf-environment

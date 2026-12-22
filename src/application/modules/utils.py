@@ -147,7 +147,8 @@ def valid_counter(data: object) -> bool:
         data.get(key) for key in ("cpid_count", "issued", "issued_for")
     )
     return (
-        type(count) is int
+        isinstance(count, int)
+        and not isinstance(count, bool)
         and count >= 0
         and all(
             isinstance(items, list)

@@ -15,7 +15,7 @@ $(document).ready(function() {
         $('#translation-prompt-copy-failed').prop('hidden', true);
         try {
             const prompt = JSON.parse($('#translation-prompt').text());
-            await navigator.clipboard.writeText(prompt);
+            await window.navigator.clipboard.writeText(prompt);
             promptCopiedTimer = setTimeout(function() {
                 $('#translation-prompt-copied').prop('hidden', false);
             }, 150);

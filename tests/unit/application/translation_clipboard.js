@@ -37,11 +37,11 @@ vm.runInNewContext(fs.readFileSync(process.argv[2], 'utf8'), {
     document: {},
     URLSearchParams,
     window: {
+        navigator,
         location: {
             search: ''
         }
     },
-    navigator,
     setTimeout(callback, delay) {
         assert.equal(delay, 150);
         timers.set(++timerId, callback);

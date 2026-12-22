@@ -669,7 +669,7 @@ def update_concept(dui, pref):
 
                 try:
                     detail = mtu.getAuditDetail(event, params)
-                except:  # noqa: E722
+                except Exception as err:  # noqa: F841
                     detail = event
 
                 if propose:

@@ -285,7 +285,7 @@ def loadJsonFile(fpath, default=None):
     try:
         with open(str(fpath), mode="r", encoding="utf-8") as json_file:
             return json.load(json_file)
-    except:  # noqa: E722
+    except Exception as err:  # noqa: F841
         return default
 
 
@@ -343,7 +343,7 @@ def readDataTsv(input_file):
                         else:
                             data.append(line)
 
-    except:  # noqa: E722
+    except Exception as err:  # noqa: F841
         print("ERROR reading file : ", input_file)
         raise
 

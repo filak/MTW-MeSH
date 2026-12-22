@@ -66,6 +66,10 @@ Build one versioned complete-installation image on `app`; other services reuse i
 Build from a pinned Git revision or an explicit local source context.
 Share one optional `.env` and safe `.env.example` between Compose installations.
 Keep build, mount, runtime identity, and service settings separate from secrets.
+Default the shared image to the non-root identity `1000:1000`.
+Run app, worker, and Fuseki with the configured `MTW_UID` and `MTW_GID`.
+Explicitly run Compose preparation and offline tools as root to initialize
+mounted storage and assign ownership to the configured runtime identity.
 Pass public overrides through the CLI configuration resolver. Use the prepared
 instance INI for RDF source settings and validate metadata before loading.
 

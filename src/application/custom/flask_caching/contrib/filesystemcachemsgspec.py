@@ -167,7 +167,7 @@ class FileSystemCacheMsgspec(BaseCache):
                 if remove:
                     os.remove(fname)
                     nremoved += 1
-            except Exception:
+            except Exception as err:  # noqa: F841
                 pass
         self._update_count(value=len(self._list_dir()))
         logger.debug("evicted %d key(s)", nremoved)

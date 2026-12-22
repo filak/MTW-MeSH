@@ -112,7 +112,7 @@ def loadTextFile(fpath):
     try:
         with open(str(fpath), mode="r", encoding="utf-8") as text_file:
             return text_file.read()
-    except:  # noqa: E722
+    except Exception as err:  # noqa: F841
         return ""
 
 

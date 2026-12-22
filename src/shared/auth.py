@@ -138,7 +138,7 @@ def decodeApiToken(token, secret, salt=None, max_age=10):
     s = URLSafeTimedSerializer(secret, salt=salt)
     try:
         return s.loads(token, max_age=max_age)
-    except:  # noqa: E722
+    except Exception as err:  # noqa: F841
         return False
 
 

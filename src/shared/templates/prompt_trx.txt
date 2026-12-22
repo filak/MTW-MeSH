@@ -1,4 +1,3 @@
-{# djlint:off #}
 {% from "target_language.html" import target_language with context %}
 CHAT TITLE
 Use the following chat title:
@@ -190,4 +189,3 @@ INPUT RECORD
 {% if adview %}
     {{ adview }}
 {% endif %}
-{# djlint:on #}

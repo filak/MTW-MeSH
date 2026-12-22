@@ -9,7 +9,6 @@ import json
 import pprint
 import re
 import requests
-from markupsafe import Markup
 
 from contextlib import closing, ExitStack
 from mtw.locking import busy
@@ -1676,7 +1675,7 @@ def search(dui, action):
         translation_prompt=(
             # Preserve plain text here. The page embeds this result with tojson.
             render_template(
-                "prompt_trx.html", adview=Markup(adview), descriptor=descriptor
+                "prompt_trx.txt", adview=adview, descriptor=descriptor
             )
             if adview
             else None

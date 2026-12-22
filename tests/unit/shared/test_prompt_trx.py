@@ -27,9 +27,9 @@ def test_translation_prompt_uses_configured_language(language_code, language):
 
     with app.app_context():
         prompt = render_template(
-            "prompt_trx.html", adview="Record D000001", descriptor=descriptor
+            "prompt_trx.txt", adview="Record D000001", descriptor=descriptor
         )
-        empty_prompt = render_template("prompt_trx.html", descriptor=descriptor)
+        empty_prompt = render_template("prompt_trx.txt", descriptor=descriptor)
 
     assert "MeSH - Heart Diseases" in prompt
     assert "MeSH - Heart Diseases" in empty_prompt

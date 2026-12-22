@@ -8,7 +8,6 @@ from pathlib import Path
 
 import pytest
 from flask import Flask, render_template
-from markupsafe import Markup
 
 from shared.resources import register_shared_templates
 
@@ -52,12 +51,13 @@ def test_prompt_embedding(available, language_code, language):
     for endpoint in ("compare",):
         app.add_url_rule(f"/{endpoint}/", endpoint=endpoint)
     record = '</script><img src=x onerror=alert(1)> & "žluťoučký"\nNext line'
+    label = '</script><svg onload=alert(2)> & "Heart Diseases"'
     with app.test_request_context():
         prompt = (
             render_template(
-                "prompt_trx.html",
-                adview=Markup(record),
-                descriptor={"labels": {"en": "Heart Diseases"}},
+                "prompt_trx.txt",
+                adview=record,
+                descriptor={"labels": {"en": label}},
             )
             if available
             else None
@@ -72,6 +72,7 @@ def test_prompt_embedding(available, language_code, language):
     elements.feed(html)
     assert elements.disabled is not available
     assert "<img" not in html
+    assert "<svg" not in html
     assert 'href="https://example.org/authority/D000001/view"' in html
     assert 'href="https://meshb.nlm.nih.gov/record/ui?ui=D000001"' in html
     if available:
@@ -80,7 +81,7 @@ def test_prompt_embedding(available, language_code, language):
         assert f"Write the entire response in {language} language:" in json.loads(
             elements.payload
         )
-        assert "MeSH - Heart Diseases" in json.loads(elements.payload)
+        assert f"MeSH - {label}" in json.loads(elements.payload)
     else:
         assert elements.payload == ""
 

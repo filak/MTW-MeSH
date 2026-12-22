@@ -15,6 +15,7 @@ $(document).ready(function() {
         $('#translation-prompt-copy-failed').prop('hidden', true);
         try {
             const prompt = JSON.parse($('#translation-prompt').text());
+            // eslint-disable-next-line n/no-unsupported-features/node-builtins -- This uses the browser Clipboard API.
             await window.navigator.clipboard.writeText(prompt);
             promptCopiedTimer = setTimeout(function() {
                 $('#translation-prompt-copied').prop('hidden', false);

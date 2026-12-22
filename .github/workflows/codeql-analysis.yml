@@ -8,7 +8,10 @@ on:
       - 'README.md'
       - 'docker/**'
       - 'docs/**'
+      - 'instance/db/**'
+      - 'instance/resources/**'
       - 'specs/**'
+      - 'tests/**'
       - '.codex/**'
       - '.vscode/**'
   pull_request:
@@ -18,7 +21,10 @@ on:
       - 'README.md'
       - 'docker/**'
       - 'docs/**'
+      - 'instance/db/**'
+      - 'instance/resources/**'
       - 'specs/**'
+      - 'tests/**'
       - '.codex/**'
       - '.vscode/**'
 

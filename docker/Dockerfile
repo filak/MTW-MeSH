@@ -30,8 +30,13 @@ COPY src ./src
 COPY instance/conf/mtw.ini instance/conf/mesh.ttl instance/conf/mesh_tree_top_cs.json instance/conf/mesh_tree_top_fr.json instance/conf/norm_chars_table.tsv.txt ./instance/conf/
 COPY instance/conf/cred/mtw.secrets.example.ini ./instance/conf/cred/
 COPY instance/resources ./instance/resources
-RUN pip install --no-cache-dir . && rm -rf /app/instance /app/src && mkdir -p /app/instance
+RUN pip install --no-cache-dir . && rm -rf /app/instance /app/src \
+    && groupadd --gid 1000 mtw \
+    && useradd --uid 1000 --gid mtw --create-home mtw \
+    && mkdir -p /app/instance /backups \
+    && chown mtw:mtw /app/instance /data /management /backups
 ENV MTW_INSTANCE_DIR=/app/instance MTW_BACKUP_DIR=/backups
 EXPOSE 3030 5900
+USER 1000:1000
 ENTRYPOINT ["mtw"]
 CMD ["rdf", "serve"]
